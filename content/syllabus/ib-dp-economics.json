@@ -1,0 +1,51 @@
+{
+  "board": { "id": "ib", "name": "International Baccalaureate", "short_name": "IB", "position": 0 },
+  "subject": { "id": "economics", "name": "Economics", "position": 0 },
+  "qualification": {
+    "id": "ib-dp-econ",
+    "name": "IB Diploma Programme Economics",
+    "short_name": "IBDP Economics",
+    "code": null,
+    "levels": ["SL", "HL"],
+    "syllabus_version": "Guide for first assessment 2022",
+    "status": "draft",
+    "position": 2
+  },
+  "units": [
+    {
+      "code": "1",
+      "title": "Introduction to economics",
+      "topics": [
+        {
+          "code": "choice-and-opportunity-cost",
+          "title": "Scarcity, choice and opportunity cost",
+          "outcomes": [
+            { "code": "opportunity-cost", "statement": "Explain opportunity cost using everyday and economic choices.", "levels": ["SL", "HL"], "concept": "opportunity-cost" }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "2",
+      "title": "Microeconomics",
+      "topics": [
+        {
+          "code": "elasticity-of-demand",
+          "title": "Elasticity of demand",
+          "outcomes": [
+            { "code": "ped-calculate", "statement": "Calculate price elasticity of demand and interpret its value.", "levels": ["SL", "HL"], "concept": "price-elasticity-of-demand" }
+          ]
+        },
+        {
+          "code": "demand",
+          "title": "Demand",
+          "outcomes": [
+            { "code": "demand-shifts", "statement": "Explain and draw shifts of the demand curve caused by non-price determinants.", "levels": ["SL", "HL"], "concept": "shifts-in-demand" }
+          ]
+        }
+      ]
+    },
+    { "code": "3", "title": "Macroeconomics", "topics": [] },
+    { "code": "4", "title": "The global economy", "topics": [] }
+  ]
+}

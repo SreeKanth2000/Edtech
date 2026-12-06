@@ -1,0 +1,60 @@
+{
+  "board": { "id": "cie", "name": "Cambridge International", "short_name": "Cambridge", "position": 1 },
+  "subject": { "id": "economics", "name": "Economics", "position": 0 },
+  "qualification": {
+    "id": "cie-al-9708",
+    "name": "Cambridge International AS & A Level Economics (9708)",
+    "short_name": "AS & A Level Economics",
+    "code": "9708",
+    "levels": ["AS", "A"],
+    "syllabus_version": "To be confirmed",
+    "status": "draft",
+    "position": 1
+  },
+  "units": [
+    {
+      "code": "1",
+      "title": "Basic economic ideas and resource allocation",
+      "levels": ["AS"],
+      "topics": [
+        {
+          "code": "opportunity-cost",
+          "title": "Scarcity, choice and opportunity cost",
+          "outcomes": [
+            { "code": "opportunity-cost", "statement": "Explain opportunity cost and its role in decision making.", "levels": ["AS"], "concept": "opportunity-cost" }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "2",
+      "title": "The price system and the microeconomy",
+      "levels": ["AS"],
+      "topics": [
+        {
+          "code": "demand",
+          "title": "Demand and the demand curve",
+          "outcomes": [
+            { "code": "demand-shifts", "statement": "Distinguish movements along the demand curve from shifts of the curve.", "levels": ["AS"], "concept": "shifts-in-demand" }
+          ]
+        },
+        {
+          "code": "price-elasticity-of-demand",
+          "title": "Price elasticity of demand",
+          "outcomes": [
+            { "code": "ped-calculate", "statement": "Calculate and interpret price elasticity of demand, and explain its determinants.", "levels": ["AS"], "concept": "price-elasticity-of-demand" }
+          ]
+        }
+      ]
+    },
+    { "code": "3", "title": "Government microeconomic intervention", "levels": ["AS"], "topics": [] },
+    { "code": "4", "title": "The macroeconomy", "levels": ["AS"], "topics": [] },
+    { "code": "5", "title": "Government macroeconomic intervention", "levels": ["AS"], "topics": [] },
+    { "code": "6", "title": "International economic issues", "levels": ["AS"], "topics": [] },
+    { "code": "7", "title": "The price system and the microeconomy", "levels": ["A"], "topics": [] },
+    { "code": "8", "title": "Government microeconomic intervention", "levels": ["A"], "topics": [] },
+    { "code": "9", "title": "The macroeconomy", "levels": ["A"], "topics": [] },
+    { "code": "10", "title": "Government macroeconomic intervention", "levels": ["A"], "topics": [] },
+    { "code": "11", "title": "International economic issues", "levels": ["A"], "topics": [] }
+  ]
+}

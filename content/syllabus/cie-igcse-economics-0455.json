@@ -1,0 +1,53 @@
+{
+  "board": { "id": "cie", "name": "Cambridge International", "short_name": "Cambridge", "position": 1 },
+  "subject": { "id": "economics", "name": "Economics", "position": 0 },
+  "qualification": {
+    "id": "cie-igcse-0455",
+    "name": "Cambridge IGCSE Economics (0455)",
+    "short_name": "IGCSE Economics",
+    "code": "0455",
+    "levels": ["Core", "Extended"],
+    "syllabus_version": "2027-2029",
+    "status": "draft",
+    "position": 0
+  },
+  "units": [
+    {
+      "code": "1",
+      "title": "The basic economic problem",
+      "topics": [
+        {
+          "code": "opportunity-cost",
+          "title": "Opportunity cost",
+          "outcomes": [
+            { "code": "opportunity-cost", "statement": "Define opportunity cost and apply it to choices made by consumers, workers, producers and governments.", "levels": [], "concept": "opportunity-cost" }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "2",
+      "title": "The allocation of resources",
+      "topics": [
+        {
+          "code": "demand",
+          "title": "Demand",
+          "outcomes": [
+            { "code": "demand-shifts", "statement": "Draw and explain shifts in the demand curve.", "levels": [], "concept": "shifts-in-demand" }
+          ]
+        },
+        {
+          "code": "price-elasticity-of-demand",
+          "title": "Price elasticity of demand",
+          "outcomes": [
+            { "code": "ped-calculate", "statement": "Calculate price elasticity of demand and say whether demand is elastic or inelastic.", "levels": [], "concept": "price-elasticity-of-demand" }
+          ]
+        }
+      ]
+    },
+    { "code": "3", "title": "Microeconomic decision makers", "topics": [] },
+    { "code": "4", "title": "Government and the macroeconomy", "topics": [] },
+    { "code": "5", "title": "Economic development", "topics": [] },
+    { "code": "6", "title": "International trade and globalisation", "topics": [] }
+  ]
+}

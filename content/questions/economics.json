@@ -1,0 +1,55 @@
+[
+  {
+    "id": "econ-ped-001",
+    "boards": ["ib-dp-econ", "cie-igcse-0455", "cie-al-9708"],
+    "outcome": "price-elasticity-of-demand",
+    "type": "calculation",
+    "level": ["SL", "HL", "Core", "Extended", "AS"],
+    "stem": "Riverbend Cycles raises the price of its city bike from $200 to $220. Weekly sales fall from 500 to 425. Calculate the price elasticity of demand.",
+    "answer": "-1.5",
+    "marks": 2,
+    "markscheme": "1 mark for the percentage changes (-15% and +10%); 1 mark for -1.5.",
+    "explanation": "%ΔQd = -15%, %ΔP = +10%, so PED = -15 / 10 = -1.5 (elastic).",
+    "source": "original",
+    "reviewed_by": null,
+    "syllabus_version": { "cie-igcse-0455": "2027-2029" }
+  },
+  {
+    "id": "econ-ped-002",
+    "boards": ["ib-dp-econ", "cie-igcse-0455", "cie-al-9708"],
+    "outcome": "price-elasticity-of-demand",
+    "type": "mcq",
+    "level": ["SL", "HL", "Core", "Extended", "AS"],
+    "stem": "The price elasticity of demand for bus tickets in a town is -0.4. What does this tell us?",
+    "options": [
+      { "id": "a", "label": "Demand is price elastic: a price rise will increase total revenue." },
+      { "id": "b", "label": "Demand is price inelastic: a price rise will increase total revenue." },
+      { "id": "c", "label": "Demand is price inelastic: a price rise will reduce total revenue." },
+      { "id": "d", "label": "Demand is unit elastic: total revenue will not change." }
+    ],
+    "answer": "b",
+    "marks": 1,
+    "explanation": "The value is between 0 and -1, so demand is inelastic. Quantity falls proportionally less than price rises, so total revenue increases.",
+    "source": "original",
+    "reviewed_by": null
+  },
+  {
+    "id": "econ-opp-001",
+    "boards": ["ib-dp-econ", "cie-igcse-0455", "cie-al-9708"],
+    "outcome": "opportunity-cost",
+    "type": "mcq",
+    "level": ["SL", "HL", "Core", "Extended", "AS"],
+    "stem": "Asha can either work a Saturday shift at a café for $60 or spend the day at a free music festival, which she would prefer to her other options. She chooses the shift. What is the opportunity cost of her choice?",
+    "options": [
+      { "id": "a", "label": "The $60 she earns" },
+      { "id": "b", "label": "Nothing, because the festival is free" },
+      { "id": "c", "label": "The day at the music festival" },
+      { "id": "d", "label": "The cost of travelling to the café" }
+    ],
+    "answer": "c",
+    "marks": 1,
+    "explanation": "Opportunity cost is the next best alternative given up. Choosing the shift means giving up the festival, even though the festival has no price.",
+    "source": "original",
+    "reviewed_by": null
+  }
+]

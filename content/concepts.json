@@ -1,0 +1,17 @@
+[
+  {
+    "id": "opportunity-cost",
+    "name": "Opportunity cost",
+    "summary": "The value of the next best alternative given up when a choice is made."
+  },
+  {
+    "id": "price-elasticity-of-demand",
+    "name": "Price elasticity of demand",
+    "summary": "How strongly the quantity demanded responds to a change in the good's own price."
+  },
+  {
+    "id": "shifts-in-demand",
+    "name": "Shifts in demand",
+    "summary": "Changes in conditions other than the good's own price move the whole demand curve."
+  }
+]

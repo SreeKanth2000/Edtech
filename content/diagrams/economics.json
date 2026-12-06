@@ -1,0 +1,20 @@
+[
+  {
+    "id": "econ-dgm-demand-shift-001",
+    "boards": ["ib-dp-econ", "cie-igcse-0455", "cie-al-9708"],
+    "outcome": "shifts-in-demand",
+    "title": "Rising incomes and the market for bicycles",
+    "level": ["SL", "HL", "Core", "Extended", "AS"],
+    "task": {
+      "kind": "supply-demand",
+      "market": "Bicycles (a normal good)",
+      "given": ["S", "D1"],
+      "prompt": "Average incomes in the town rise. Show the effect on the market for bicycles, and mark the new equilibrium price and quantity."
+    },
+    "answer": {
+      "shift": { "curve": "D", "direction": "right" },
+      "price": "up",
+      "quantity": "up"
+    }
+  }
+]

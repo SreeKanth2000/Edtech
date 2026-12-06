@@ -1,10 +1,12 @@
-# [BRAND] — K-12 online academy
+# [BRAND] — IBDP, IGCSE and A Level Economics
 
-Production web platform for an online K-12 academy in India: students buy and take
-courses, teachers build and grade them, the owner runs everything from an admin panel.
+Web portal for IBDP Economics, Cambridge IGCSE Economics (0455) and Cambridge AS & A Level
+Economics (9708): a public website, a student hub, a teacher hub and a school admin area.
+The requirements are in [docs/requirements.pdf](docs/requirements.pdf).
 
-**Status:** Milestone 1 (Foundation) is complete. See the product spec for the full
-build plan.
+**Principle:** courses are data. Boards, qualifications, the syllabus tree, concepts,
+questions and diagram tasks live in reviewed files under `content/` and are loaded into the
+database, so adding a board or subject means new content, not new code.
 
 ## Stack
 
@@ -13,7 +15,8 @@ build plan.
 | App | Next.js 15 (App Router), TypeScript, Tailwind CSS 4 |
 | Database, auth, files | Supabase (Postgres + Row Level Security, Auth, Storage) |
 | Payments | Razorpay (Milestone 4) |
-| Video | Mux (Milestone 3) |
+| Video | Cloudflare Stream |
+| AI (tutor, question writing, marking feedback) | AI model API, with a monthly spend limit |
 | SMS (parent consent OTP) | MSG91 |
 | Hosting | Vercel |
 
@@ -43,7 +46,11 @@ cp .env.example .env.local
 3. Run the migration: open **SQL Editor**, paste
    `supabase/migrations/20261206000001_init.sql`, run it. (Or with the Supabase CLI:
    `supabase link` then `supabase db push`.)
-4. Optional, for local testing only: run `supabase/seed.sql` for sample courses.
+4. Run `supabase/migrations/20261207000001_curriculum.sql` the same way (migrations run in
+   file-name order).
+5. Load the syllabus and content: `npm run content:import` (only approved questions and
+   diagrams). On a test database, `npm run content:import -- --drafts` loads the drafts too.
+6. Optional, for local testing only: run `supabase/seed.sql` for sample courses.
 
 ### 3. Configure Supabase Auth
 
@@ -122,6 +129,25 @@ Change `src/config/brand.ts` and the colour tokens at the top of `src/app/global
 | `npm run build` | Production build (also type-checks and lints) |
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
+| `npm test` | Unit tests (Vitest), including the content checks |
+| `npm run content:check` | Validates every file in `content/` (no database needed) |
+| `npm run content:import` | Loads `content/` into the database (needs the service role key) |
+
+## Content
+
+```
+content/
+  concepts.json   shared concepts used across boards
+  syllabus/       one file per qualification: board, units, topics, learning outcomes
+  questions/      question bank (format from the technical plan)
+  diagrams/       diagram tasks and their expected answers
+  topics/         notes in Markdown, one folder per subject
+```
+
+Every question and diagram stays a draft until a reviewer signs it off (set
+`"review_state": "approved"` or fill `reviewed_by`). Only approved items are imported into a
+production database. All sample items in this repository are drafts, and the syllabus files
+must be checked against each board's current published syllabus before launch.
 
 ## Deploying
 
