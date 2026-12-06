@@ -3,6 +3,7 @@ import { brand } from "@/config/brand";
 import { Hero, HERO_SUB } from "@/components/marketing/hero";
 import { Journey } from "@/components/marketing/journey";
 import { PlanetWorld } from "@/components/marketing/planet-world";
+import { Subjects } from "@/components/marketing/subjects";
 
 export const metadata: Metadata = {
   title: { absolute: `${brand.name}: Online courses for Class 1 to 12 (CBSE, ICSE, State)` },
@@ -12,9 +13,13 @@ export const metadata: Metadata = {
 /** The homepage (Milestone 2 spec). Sections are added step by step. */
 export default function Home() {
   return (
-    <PlanetWorld>
-      <Hero />
-      <Journey />
-    </PlanetWorld>
+    <>
+      {/* The 3D planet lives behind the hero and journey; later sections sit on opaque paper so its render loop can pause. */}
+      <PlanetWorld>
+        <Hero />
+        <Journey />
+      </PlanetWorld>
+      <Subjects />
+    </>
   );
 }
