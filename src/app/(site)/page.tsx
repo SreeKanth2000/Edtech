@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { brand } from "@/config/brand";
-import { HowItWorks } from "@/components/marketing/how-it-works";
 import { BoardsTicker } from "@/components/marketing/boards-ticker";
+import { Faq } from "@/components/marketing/faq";
 import { FeaturedCourses } from "@/components/marketing/featured-courses";
 import { Hero, HERO_SUB } from "@/components/marketing/hero";
+import { HowItWorks } from "@/components/marketing/how-it-works";
 import { Journey } from "@/components/marketing/journey";
 import { PlanetWorld } from "@/components/marketing/planet-world";
+import { PricingPreview } from "@/components/marketing/pricing-preview";
 import { Subjects } from "@/components/marketing/subjects";
 
 export const metadata: Metadata = {
@@ -26,6 +28,8 @@ export default function Home() {
       <HowItWorks />
       <FeaturedCourses />
       <BoardsTicker />
+      <PricingPreview />
+      <Faq />
     </>
   );
 }

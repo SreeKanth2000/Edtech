@@ -176,6 +176,26 @@ html[data-loader="on"] [data-reveal="intro"]:not([data-revealed]) {
   animation: bob 2.6s ease-in-out infinite;
 }
 
+/* Sticker wobble on hover ("Most popular"). */
+@keyframes wobble {
+  0%,
+  100% {
+    rotate: 8deg;
+  }
+  25% {
+    rotate: -6deg;
+  }
+  50% {
+    rotate: 12deg;
+  }
+  75% {
+    rotate: 2deg;
+  }
+}
+.group:hover .sticker-wobble {
+  animation: wobble 0.7s ease-in-out;
+}
+
 /* First-visit loader: shown only when the boot script set data-loader="on".
    Failsafe: if scripts never run, it gets out of the way after 4 s. */
 .site-loader {
