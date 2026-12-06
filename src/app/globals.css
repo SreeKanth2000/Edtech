@@ -99,6 +99,10 @@ body {
 [data-tone="day"] {
   --bg: transparent;
 }
+/* The opening book: the CSS stand-in steps aside once the 3D book is showing. */
+html[data-scene="3d"] [data-css-cover] {
+  opacity: 0;
+}
 /* Dawn chapter: a soft paper veil keeps body text readable over the forest. */
 [data-seg="6"] > section {
   background: linear-gradient(180deg, rgb(255 249 240 / 0) 0%, rgb(255 249 240 / 0.66) 14%, rgb(255 249 240 / 0.66) 86%, rgb(255 249 240 / 0) 100%);

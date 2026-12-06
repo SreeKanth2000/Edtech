@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { crumple, edgeMaterial, edges, hash, overDomControl, PAPER, paperMaterial, upTo } from "./paper";
-import { backOut, introProgress, smooth, stage } from "./state";
+import { backOut, coverRise, introProgress, stage } from "./state";
 import { ramp } from "./story";
 
 export const PLANET_RADIUS = 1.6;
@@ -322,14 +322,15 @@ export function Planet({
 
     // Intro: scale 0.6 → 1 with a spin (back.out), then a gentle float.
     const e = backOut(introProgress(0, 1.1));
-    // It rises out of the opening book at the entrance, and sinks back in at the finale.
-    const rise = stage.frozen ? 0 : 1 - smooth(introProgress(0.15, 1.4));
+    // It rises out of the book once the cover is opened, and sinks back in at the finale.
+    const up = coverRise();
+    const rise = 1 - up;
     const sink = ramp(stage.story, 7.55, 8.2);
-    root.current.scale.setScalar((0.6 + 0.4 * e) * p.squash * (1 - sink * 0.9) + 0.0001);
-    root.current.rotation.y = (1 - e) * -Math.PI + sink * Math.PI;
+    root.current.scale.setScalar((0.6 + 0.4 * e) * p.squash * (0.15 + 0.85 * backOut(up, 1.2)) * (1 - sink * 0.9) + 0.0001);
+    root.current.rotation.y = (1 - e) * -Math.PI + sink * Math.PI - rise * 1.6;
     stage.planetY = stage.frozen ? 0 : Math.sin(t * ((Math.PI * 2) / 6)) * 0.08;
-    root.current.position.y = stage.planetY - rise * 1.8 - sink * 2.3;
-    root.current.visible = sink < 0.995;
+    root.current.position.y = stage.planetY - rise * 2.2 - sink * 2.3;
+    root.current.visible = sink < 0.995 && up > 0.01;
 
     trees.forEach((_, i) => {
       const g = treeRefs.current[i];

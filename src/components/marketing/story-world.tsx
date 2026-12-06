@@ -47,7 +47,8 @@ export function StoryWorld({ children }: { children: React.ReactNode }) {
           sky.style.background = bg;
           lastSky = bg;
         }
-        if (still) still.style.visibility = s > 1.2 ? "hidden" : "";
+        // The illustration is the hero's stand-in: hidden on the cover (the CSS book shows there) and past Chapter I.
+        if (still) still.style.visibility = s > 1 || stage.cover < 0.5 ? "hidden" : "";
       };
       update();
       gsap.ticker.add(update);

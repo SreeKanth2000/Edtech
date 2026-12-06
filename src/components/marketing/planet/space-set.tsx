@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { SUBJECTS } from "../subjects-data";
 import { OrbitLine } from "./cosmos";
 import { crumple, hash, overDomControl } from "./paper";
-import { SPACE_C } from "./sky-dome";
+import { HOME_ORBIT, SPACE_C, SPACE_K } from "./sky-dome";
 import { stage } from "./state";
 import { ramp } from "./story";
 
@@ -153,12 +153,12 @@ function atmosphereMaterial(color: string): THREE.ShaderMaterial {
 
 type PlanetDef = { style: Style; size: number; orbit: number; period: number; phase: number; tilt: number; ring?: string[]; moons?: number };
 const PLANETS: PlanetDef[] = [
-  { style: "bands", size: 1.0, orbit: 5.4, period: 70, phase: 0.6, tilt: 0.08, ring: ["#bcd6ff", "#ffffff", "#8fb0ff"] },
-  { style: "earth", size: 0.8, orbit: 7.3, period: 90, phase: 2.5, tilt: -0.06, moons: 1 },
-  { style: "storm", size: 1.15, orbit: 9.2, period: 110, phase: 4.4, tilt: 0.1 },
-  { style: "desert", size: 0.7, orbit: 11.0, period: 130, phase: 1.4, tilt: -0.04, ring: ["#ffe0a0", "#c8963a"] },
-  { style: "crystal", size: 0.75, orbit: 12.8, period: 150, phase: 3.3, tilt: 0.12, moons: 2 },
-  { style: "tech", size: 0.85, orbit: 14.6, period: 170, phase: 5.4, tilt: -0.1, ring: ["#7ff0ff", "#22b8cf"] },
+  { style: "bands", size: 1.0, orbit: 4.9, period: 70, phase: 0.6, tilt: 0.08, ring: ["#bcd6ff", "#ffffff", "#8fb0ff"] },
+  { style: "earth", size: 0.8, orbit: 6.5, period: 90, phase: 2.5, tilt: -0.06, moons: 1 },
+  { style: "storm", size: 1.15, orbit: 12.3, period: 110, phase: 4.4, tilt: 0.1 },
+  { style: "desert", size: 0.7, orbit: 10.6, period: 130, phase: 1.4, tilt: -0.04, ring: ["#ffe0a0", "#c8963a"] },
+  { style: "crystal", size: 0.75, orbit: 13.9, period: 150, phase: 3.3, tilt: 0.12, moons: 2 },
+  { style: "tech", size: 0.85, orbit: 15.4, period: 170, phase: 5.4, tilt: -0.1, ring: ["#7ff0ff", "#22b8cf"] },
 ];
 
 function SubjectPlanet({ def, index, onSelect }: { def: PlanetDef; index: number; onSelect: (slug: string) => void }) {
@@ -210,7 +210,9 @@ function SubjectPlanet({ def, index, onSelect }: { def: PlanetDef; index: number
     const sp = spring.current;
     sp.v += (160 * ((hovered || isFocus ? 1.28 : 1) - sp.s) - 11 * sp.v) * dt;
     sp.s += sp.v * dt;
-    c.scale.setScalar(sp.s * def.size);
+    // They come up out of the dark as the camera pulls back from the globe.
+    const grow = ramp(stage.story, 0.95 + index * 0.05, 1.35 + index * 0.05);
+    c.scale.setScalar(sp.s * def.size * grow + 0.0001);
     atmo.uniforms.uPower.value += ((hovered || isFocus ? 2.2 : 1) - atmo.uniforms.uPower.value) * (1 - Math.exp(-dt * 6));
   });
 
@@ -333,7 +335,7 @@ function KnowledgeSun() {
   });
   return (
     <>
-      <pointLight intensity={260} distance={70} decay={2} color="#ffd9a0" />
+      <pointLight intensity={820} distance={75} decay={2} color="#ffd9a0" />
       <mesh material={surface}>
         <sphereGeometry args={[2.3, 48, 32]} />
       </mesh>
@@ -386,16 +388,11 @@ function AsteroidBelt({ count }: { count: number }) {
  * that subject's courses.
  */
 export function SpaceSet({ asteroids, onSelectSubject }: { asteroids: number; onSelectSubject: (slug: string) => void }) {
-  const root = useRef<THREE.Group>(null);
-  useFrame(() => {
-    if (!root.current) return;
-    // The system gathers itself as the camera arrives.
-    const k = 0.7 + 0.3 * ramp(stage.story, 1.3, 1.9);
-    root.current.scale.setScalar(k);
-  });
   return (
-    <group ref={root} position={SPACE_C}>
+    <group position={SPACE_C} scale={SPACE_K}>
       <KnowledgeSun />
+      {/* The globe's own orbit: home is one world among the others. */}
+      <OrbitLine radius={HOME_ORBIT} color="#ffd25e" opacity={0.4} delay={0} />
       {PLANETS.map((def, i) => (
         <SubjectPlanet key={i} def={def} index={i} onSelect={onSelectSubject} />
       ))}

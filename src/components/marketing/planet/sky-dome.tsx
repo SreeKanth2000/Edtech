@@ -6,8 +6,17 @@ import * as THREE from "three";
 import { introProgress, stage } from "./state";
 import { mixPalette, newPalette, PALETTES, skyAt, smoothstep, type Palette } from "./story";
 
-/** Where each chapter's world sits. Far enough apart that only one is ever in view. */
-export const SPACE_C = new THREE.Vector3(0, 52, -26);
+/**
+ * Where each chapter's world sits. The solar system is built around the
+ * globe: the globe (at the origin) is its home planet, on an orbit of its own
+ * between the subject planets, so Chapter II is a slow pull back from the
+ * globe until the whole system is in view. The forest is far away.
+ */
+export const SPACE_K = 2; // the system's scale (it was designed at 1; the globe needs it bigger)
+export const HOME_ORBIT = 8.5; // the globe's orbit, in system units
+// Off to the camera's left at the end of Chapter I: the sun drifts into view as the camera pulls back.
+const HOME_ANGLE = THREE.MathUtils.degToRad(40);
+export const SPACE_C = new THREE.Vector3(-Math.cos(HOME_ANGLE), 0, Math.sin(HOME_ANGLE)).multiplyScalar(HOME_ORBIT * SPACE_K);
 export const FOREST_C = new THREE.Vector3(36, -30, -48);
 
 /** The sky this frame (read by lights, stars and anything that tints with the time of day). */

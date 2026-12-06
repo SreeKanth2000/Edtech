@@ -8,7 +8,7 @@ import { crumple, edgeMaterial, edges, hash, PAPER, paperMaterial } from "./pape
 import { PLANET_RADIUS } from "./planet";
 import { brand } from "@/config/brand";
 import { glowGeometry, glowPointsMaterial, linear } from "./glow";
-import { backOut, introProgress, smooth, stage } from "./state";
+import { backOut, coverOpen, introProgress, smooth, stage } from "./state";
 import { ramp } from "./story";
 
 /** The open storybook the planet floats above (world units, before the book's own scale). */
@@ -49,12 +49,19 @@ function coverTexture(): THREE.CanvasTexture {
   g.lineWidth = 3;
   g.strokeRect(46, 46, 420, 568);
   const family = getComputedStyle(document.documentElement).getPropertyValue("--font-fredoka").trim() || "sans-serif";
-  g.fillStyle = "#fff6d8";
+  // Cream lettering with a deep coral outline, so it reads on the cover in daylight.
   g.textAlign = "center";
-  g.font = `700 64px ${family}, sans-serif`;
-  g.fillText(brand.name, 256, 400, 400);
+  g.lineJoin = "round";
+  g.strokeStyle = "#b8443a";
+  g.fillStyle = "#fff6d8";
+  g.font = `700 70px ${family}, sans-serif`;
+  g.lineWidth = 12;
+  g.strokeText(brand.name, 256, 404, 400);
+  g.fillText(brand.name, 256, 404, 400);
   g.font = `600 30px ${family}, sans-serif`;
-  g.fillText("Learn smarter, play harder.", 256, 456, 400);
+  g.lineWidth = 7;
+  g.strokeText("Learn smarter, play harder.", 256, 458, 400);
+  g.fillText("Learn smarter, play harder.", 256, 458, 400);
   // A little planet and stars, embossed in gold.
   g.fillStyle = "#ffd25e";
   g.beginPath();
@@ -112,12 +119,14 @@ const POPUPS = [
  * flips back and forth in a breeze, pop-up scenery folds up off the pages, a
  * soft beam of light rises to the planet, and letters float up out of the book.
  */
-/** How open the book is: it opens during the first-visit entrance and closes in the finale. */
+/** How open the book is: closed on the cover at the top of the page, opened by scrolling, closed again in the finale. */
 function openness(): number {
-  const open = stage.frozen ? 1 : smooth(introProgress(0.05, 1.1));
   const closed = ramp(stage.story, 8.1, 8.55);
-  return Math.min(open, 1 - closed);
+  return Math.min(coverOpen(), 1 - closed);
 }
+
+/** The closed book slides over so its cover sits centred (book units → world: the right half's centre). */
+const CLOSED_SHIFT = (BOOK.pageW / 2 + 0.06) * BOOK.scale;
 
 const HINGE_Y = PAGE_TOP - 0.01;
 
@@ -152,12 +161,15 @@ export function StoryBook({ letters, interactive }: { letters: number; interacti
     const e = smooth(introProgress(0.15, 1));
     book.current.position.y = BOOK.y - (1 - e) * 1.2;
     const o = openness();
+    book.current.position.x = -(1 - o) * CLOSED_SHIFT;
     // The left half hinges over the spine to open and close the book.
     if (leftHalf.current) leftHalf.current.rotation.z = -(1 - o) * (Math.PI - 2 * V);
     if (page.current) page.current.visible = o > 0.985;
     if (extras.current) extras.current.visible = o > 0.6 || stage.warm;
     const finale = ramp(stage.story, 8.45, 8.9);
-    coverMat.emissiveIntensity = finale * (0.35 + (stage.frozen ? 0 : Math.sin(performance.now() / 600) * 0.08));
+    // The cover glows softly while closed: a little at the start, more under the finale's stars.
+    const glow = Math.max(finale, (1 - o) * 0.2 * (stage.story < 4 ? 1 : 0));
+    coverMat.emissiveIntensity = glow * (0.35 + (stage.frozen ? 0 : Math.sin(performance.now() / 600) * 0.08));
     book.current.rotation.y = finale * -0.25;
     pops.current.forEach((g, i) => {
       if (!g) return;
@@ -482,7 +494,9 @@ function FinaleMotes() {
   useFrame((state) => {
     const p = ref.current;
     if (!p) return;
-    const k = ramp(stage.story, 8.35, 8.75);
+    // Rising off the closed cover at the start of the page, and again at the end.
+    const opening = stage.story < 4 ? (1 - coverOpen()) * smooth(introProgress(0.8, 1.5)) : 0;
+    const k = Math.max(ramp(stage.story, 8.35, 8.75), opening);
     p.visible = k > 0.01 || stage.warm;
     if (!p.visible) return;
     mat.uniforms.uOpacity.value = k;

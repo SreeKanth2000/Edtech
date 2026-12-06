@@ -17,6 +17,7 @@ export function ChapterBreak({
   title,
   line,
   tone,
+  long = false,
 }: {
   seg: 1 | 3 | 5 | 7;
   numeral: string;
@@ -24,6 +25,8 @@ export function ChapterBreak({
   line: string;
   /** The destination sky: light text on night skies, ink on day skies. */
   tone: "night" | "day";
+  /** A longer pause, for a slow camera move (the pull back from the globe into space). */
+  long?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
 
@@ -50,7 +53,7 @@ export function ChapterBreak({
   );
 
   return (
-    <div ref={root} data-seg={seg} aria-hidden className="relative grid h-[105svh] place-items-center px-6 md:h-[120svh]">
+    <div ref={root} data-seg={seg} aria-hidden className={`relative grid place-items-center px-6 ${long ? "h-[190svh] md:h-[230svh]" : "h-[105svh] md:h-[120svh]"}`}>
       <div data-card className={`sticky top-[38svh] text-center ${tone === "night" ? "text-[#eef1fb] [text-shadow:0_2px_18px_rgb(11_19_48/0.85),0_0_4px_rgb(11_19_48/0.6)]" : "text-[#1b2340] [text-shadow:0_1px_16px_rgb(255_249_240/0.95),0_0_3px_rgb(255_249_240/0.8)]"}`}>
         <p data-part className="font-display text-sm font-semibold tracking-[0.35em] uppercase opacity-75">
           Chapter {numeral}

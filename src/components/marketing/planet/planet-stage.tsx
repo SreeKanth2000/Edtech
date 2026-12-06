@@ -83,6 +83,17 @@ export function PlanetStage({
   const use3D = tier !== null && tier !== "low" && !fallback;
   const showIllustration = !use3D || !ready;
 
+  // Lets page CSS hide stand-ins (the CSS book cover) while the 3D scene is showing.
+  const showing3D = use3D && ready;
+  useEffect(() => {
+    const d = document.documentElement;
+    if (showing3D) d.dataset.scene = "3d";
+    else delete d.dataset.scene;
+    return () => {
+      delete d.dataset.scene;
+    };
+  }, [showing3D]);
+
   return (
     <div
       data-scene-root

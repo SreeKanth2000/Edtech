@@ -1,8 +1,8 @@
 /**
  * The homepage story: one world, five chapters, driven by scroll.
  *
- *   s 0 → 1   Chapter I    the planet and its storybook (hero + journey), day
- *   s 1 → 2   (flight)     up through the clouds into space
+ *   s 0 → 1   Chapter I    the closed storybook opens; the planet rises (hero + journey), day
+ *   s 1 → 2   (pull back)  away from the globe until the solar system around it is in view
  *   s 2 → 3   Chapter II   among the stars (Subjects), night
  *   s 3 → 4   (flight)     a shooting star leads down into the forest
  *   s 4 → 5   Chapter III  the whispering forest (How it works, Courses), dusk
@@ -74,8 +74,8 @@ export const PALETTES = {
 /** Sky keyframes along the story: each change happens inside a break's flight window. */
 const KEYS: [number, Palette][] = [
   [0, PALETTES.day],
-  [1.22, PALETTES.day],
-  [1.78, PALETTES.space],
+  [1.04, PALETTES.day],
+  [1.72, PALETTES.space],
   [3.22, PALETTES.space],
   [3.78, PALETTES.dusk],
   [5.22, PALETTES.dusk],

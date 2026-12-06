@@ -19,6 +19,7 @@ import { SpaceSet } from "./space-set";
 import { Starfield } from "./starfield";
 import { now, stage } from "./state";
 import { StoryBook } from "./storybook";
+import { ramp } from "./story";
 import { TIER_BUDGET } from "./tier";
 
 export type SceneProps = {
@@ -64,26 +65,34 @@ export default function PlanetScene({ tier, frozen, active, eventSource, onReady
         <Lightformer form="circle" intensity={2} color="#ffd25e" position={[0, -4, 3]} scale={3} />
       </Environment>
 
-      {/* Chapter I (and home again in Chapter V): the planet on its storybook. */}
-      <Gate show={(s) => s < 1.85 || s > 7.15}>
+      {/* Chapter I (and home again in Chapter V): the planet on its storybook. The globe
+          stays on through Chapter II, where it is the solar system's home planet. */}
+      <Gate show={(s) => s < 3.85 || s > 7.15}>
         <Parallax frozen={frozen}>
           <Planet trees={budget.trees} critters={budget.critters} draggable={interactive && hasFinePointer()}>
             <JourneyProps />
           </Planet>
-          <StoryBook letters={budget.letters} interactive={interactive} />
-          <Gate show={(s) => s < 1.85}>
-            <PaperObjects count={budget.objects} onSelect={onSelectSubject} interactive />
-            <Bubbles count={budget.bubbles} transmission={budget.transmission} interactive={interactive} />
-            <Cosmos stars={budget.stars} extras={budget.extras} interactive={interactive} />
-            <Creatures flocks={budget.birds} interactive={interactive} />
+          {/* As the camera pulls back from the globe, the book and everything around it fold into it. */}
+          <Gate show={(s) => s < 1.6 || s > 7.15}>
+            <FoldAway extras={false}>
+              <StoryBook letters={budget.letters} interactive={interactive} />
+            </FoldAway>
+            <Gate show={(s) => s < 1.6}>
+              <FoldAway extras>
+                <PaperObjects count={budget.objects} onSelect={onSelectSubject} interactive />
+                <Bubbles count={budget.bubbles} transmission={budget.transmission} interactive={interactive} />
+                <Cosmos stars={budget.stars} extras={budget.extras} interactive={interactive} />
+                <Creatures flocks={budget.birds} interactive={interactive} />
+              </FoldAway>
+            </Gate>
           </Gate>
         </Parallax>
       </Gate>
 
       <Starfield count={budget.starCount} galaxy={budget.galaxy} />
 
-      {/* Chapter II: among the stars. */}
-      <Gate show={(s) => s > 1.15 && s < 3.85}>
+      {/* Chapter II: among the stars, around the globe. */}
+      <Gate show={(s) => s > 0.92 && s < 3.85}>
         <SpaceSet asteroids={budget.asteroids} onSelectSubject={onSelectSubject} />
       </Gate>
 
@@ -107,6 +116,25 @@ function Gate({ show, children }: { show: (s: number) => boolean; children: Reac
   return <group ref={ref}>{children}</group>;
 }
 
+/**
+ * Scales Chapter I's surroundings in and out around the globe: the extras
+ * spring out once the book has opened, and everything folds into the globe
+ * as the camera pulls back into space (and unfolds again on the way home).
+ */
+function FoldAway({ extras, children }: { extras: boolean; children: React.ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    const s = stage.story;
+    let k = s < 4 ? 1 - ramp(s, 1.0, 1.45) : ramp(s, 7.25, 7.8);
+    if (extras) k *= stage.frozen ? (stage.cover > 0.3 ? 1 : 0) : ramp(stage.cover, 0.45, 0.95);
+    g.scale.setScalar(Math.max(k, 0.0001));
+    g.visible = k > 0.002 || stage.warm;
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
 /** Chapter I: the planet world tilts up to 6° toward the pointer, eased. */
 function Parallax({ children, frozen }: { children: React.ReactNode; frozen: boolean }) {
   const group = useRef<THREE.Group>(null);
@@ -114,7 +142,7 @@ function Parallax({ children, frozen }: { children: React.ReactNode; frozen: boo
   useFrame(({ pointer }, delta) => {
     if (!group.current || frozen) return;
     const k = 1 - Math.exp(-delta * 3);
-    const on = stage.story < 1.2 ? 1 : 0;
+    const on = stage.story < 1 ? 1 : 0;
     group.current.rotation.y += (pointer.x * max * on - group.current.rotation.y) * k;
     group.current.rotation.x += (-pointer.y * max * on - group.current.rotation.x) * k;
   });

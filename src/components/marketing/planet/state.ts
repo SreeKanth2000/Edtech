@@ -15,6 +15,8 @@ export const stage = {
    * home, 8 finale. Set by the story director from scroll.
    */
   story: 0,
+  /** The opening book cover: 0 closed (top of the page) → 1 fully opened, the hero in place. Set by BookCover. */
+  cover: 0,
   /** Subject row hovered or open in the Subjects section (index), or -1. */
   focusSubject: -1,
   /** True for a frame or two at start-up so every set compiles its shaders before the first flight. */
@@ -40,4 +42,18 @@ export function smooth(t: number): number {
 export function introProgress(delay: number, dur: number): number {
   if (stage.frozen) return 1;
   return Math.min(Math.max((now() - stage.introAt - delay) / dur, 0), 1);
+}
+
+const clamp = (x: number) => Math.min(Math.max(x, 0), 1);
+
+/** How far the opening book has opened (0 closed → 1 open). Reduced motion: a cut half way. */
+export function coverOpen(): number {
+  if (stage.frozen) return stage.cover > 0.3 ? 1 : 0;
+  return smooth(clamp((stage.cover - 0.1) / 0.5));
+}
+
+/** The globe rising out of the opened book (0 hidden in the pages → 1 in place). */
+export function coverRise(): number {
+  if (stage.frozen) return stage.cover > 0.3 ? 1 : 0;
+  return smooth(clamp((stage.cover - 0.32) / 0.5));
 }

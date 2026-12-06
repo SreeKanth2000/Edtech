@@ -3,10 +3,10 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo } from "react";
 import * as THREE from "three";
-import { FOREST_C, SPACE_C } from "./sky-dome";
+import { FOREST_C, SPACE_C, SPACE_K } from "./sky-dome";
 import { planetPositions } from "./space-set";
-import { introProgress, smooth, stage } from "./state";
-import { clamp01, smoothstep } from "./story";
+import { coverOpen, introProgress, smooth, stage } from "./state";
+import { clamp01, ramp, smoothstep } from "./story";
 
 /** Chapter I: hero, then the three journey stops (homepage spec §4). stage.journey runs 0 → 3. */
 const STOPS: [number, number, number][] = [
@@ -20,11 +20,21 @@ const act1Curve = new THREE.CatmullRomCurve3(STOPS.map((p) => new THREE.Vector3(
 type Pose = { pos: THREE.Vector3; target: THREE.Vector3; offX: number; offY: number };
 const newPose = (): Pose => ({ pos: new THREE.Vector3(), target: new THREE.Vector3(), offX: 0, offY: 0 });
 
+/** The opening shot: close over the closed storybook's cover (the book slides to centre when closed). */
+const COVER_TARGET = new THREE.Vector3(0, -2.25, 0.2);
+const COVER_POS = new THREE.Vector3(0, 2.15, 4.3);
+const coverPose = newPose();
+
+/** 1 while the camera is on the cover, 0 once the book is open and the hero is in place. */
+export function onCover(): number {
+  return 1 - (stage.frozen ? coverOpen() : ramp(stage.cover, 0.12, 1));
+}
+
 /** Each world's camera move, f = 0..1 through its chapter. offX/offY are fractions of the screen. */
 const ACTS: { from: number; to: number; pose: (f: number, out: Pose, phone: boolean) => void }[] = [
   {
     from: 0,
-    to: 1.22,
+    to: 1,
     pose: (_f, out, phone) => {
       const j = THREE.MathUtils.clamp(stage.journey, 0, STOPS.length - 1);
       const seg = Math.min(Math.floor(j), STOPS.length - 2);
@@ -32,16 +42,28 @@ const ACTS: { from: number; to: number; pose: (f: number, out: Pose, phone: bool
       out.target.set(0, 0, 0);
       out.offX = phone ? 0 : -0.15;
       out.offY = phone ? THREE.MathUtils.lerp(-0.25, 0.1, Math.min(j, 1)) : 0;
+      // The page opens on the book's cover; scrolling opens it and the camera rises to the hero.
+      const w = onCover();
+      if (w > 0) {
+        coverPose.pos.copy(COVER_POS);
+        coverPose.target.copy(COVER_TARGET);
+        const e = w * w * (3 - 2 * w);
+        out.pos.lerp(coverPose.pos, e);
+        out.target.lerp(coverPose.target, e);
+        out.offX *= 1 - e;
+        out.offY *= 1 - e;
+      }
     },
   },
   {
     // Chapter II: a slow arc around the subject planets, the sun of knowledge at the centre.
-    from: 1.78,
+    from: 1.88,
     to: 3.22,
     pose: (f, out, phone) => {
       const a = -0.55 + f * 0.95;
-      out.pos.set(SPACE_C.x + Math.sin(a) * 26, SPACE_C.y + 9 - f * 2.5, SPACE_C.z + Math.cos(a) * 26);
-      out.target.set(SPACE_C.x, SPACE_C.y - 1, SPACE_C.z);
+      const k = SPACE_K;
+      out.pos.set(SPACE_C.x + Math.sin(a) * 26 * k, SPACE_C.y + (9 - f * 2.5) * k, SPACE_C.z + Math.cos(a) * 26 * k);
+      out.target.set(SPACE_C.x, SPACE_C.y - k, SPACE_C.z);
       out.offX = phone ? 0 : -0.2;
       out.offY = phone ? 0.24 : 0; // phones: the system rides in the top half, above the heading
     },
@@ -93,6 +115,27 @@ const B = newPose();
 const ctrl = new THREE.Vector3();
 const tangent = new THREE.Vector3();
 const ahead = new THREE.Vector3();
+const back = new THREE.Vector3();
+
+/**
+ * Chapter I → II: no flight, a slow pull back. The camera backs straight away
+ * from the globe (still looking at it) while it shrinks to one planet among
+ * many, then eases round until the sun sits at the centre of the view.
+ */
+function zoomOut(s: number, prev: Pose, next: Pose, out: Pose, cut: boolean) {
+  const raw = clamp01((s - ACTS[0].to) / (ACTS[1].from - ACTS[0].to));
+  // A long ease-in-out: the start is barely a drift, like a real camera dolly.
+  let t = raw * raw * raw * (raw * (raw * 6 - 15) + 10);
+  if (cut) t = t < 0.5 ? 0 : 1;
+  back.subVectors(prev.pos, prev.target).normalize();
+  ctrl.copy(prev.pos).addScaledVector(back, 30);
+  const u = 1 - t;
+  out.pos.copy(prev.pos).multiplyScalar(u * u).addScaledVector(ctrl, 2 * u * t).addScaledVector(next.pos, t * t);
+  // Keep the globe centred for the first part, then turn to the sun.
+  out.target.lerpVectors(prev.target, next.target, smoothstep((t - 0.25) / 0.7));
+  out.offX = THREE.MathUtils.lerp(prev.offX, next.offX, t);
+  out.offY = THREE.MathUtils.lerp(prev.offY, next.offY, t);
+}
 
 /**
  * The camera at story position s. Inside a chapter it follows that world's
@@ -109,6 +152,12 @@ export function poseAt(s: number, out: Pose, phone: boolean, cut = false): Pose 
       }
       // Flying from the previous act to this one.
       const prev = ACTS[i - 1];
+      if (i === 1) {
+        prev.pose(1, A, phone);
+        act.pose(0, B, phone);
+        zoomOut(s, A, B, out, cut);
+        return out;
+      }
       let t = smoothstep((s - prev.to) / (act.from - prev.to));
       if (cut) t = t < 0.5 ? 0 : 1;
       prev.pose(1, A, phone);
@@ -143,7 +192,7 @@ export function CameraRig() {
     poseAt(s, pose, phone, stage.frozen);
 
     // Chapter I only: the first-visit entrance swoops down onto the opening book.
-    const act1 = 1 - smoothstep((s - 1.22) / 0.2);
+    const act1 = 1 - smoothstep((s - 1) / 0.25);
     const entrance = act1 * (1 - smoothstep(introProgress(0, 2.4)));
     pose.pos.addScaledVector(new THREE.Vector3(0, 7, 6), entrance * entrance);
     pose.target.y -= 2.6 * entrance;
@@ -158,7 +207,9 @@ export function CameraRig() {
     const halfWidthTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (w / h);
     const fit = Math.max(1, 2.5 / (halfWidthTan * 11));
     camera.position.copy(pose.target).add(pose.pos.clone().sub(pose.target).multiplyScalar(fit));
-    if (s < 1.22) camera.position.copy(pose.pos).multiplyScalar(fit); // Chapter I framing is relative to the planet
+    // Chapter I's framing is relative to the planet (blended out as the camera pulls back, and on the cover).
+    const planetFrame = act1 * (1 - onCover());
+    if (planetFrame > 0) camera.position.lerp(tmp.aim.copy(pose.pos).multiplyScalar(fit), planetFrame);
 
     // Gentle pointer parallax outside Chapter I (which tilts the planet itself).
     if (!stage.frozen) {

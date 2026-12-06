@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { brand } from "@/config/brand";
+import { BookCover } from "@/components/marketing/book-cover";
 import { BoardsTicker } from "@/components/marketing/boards-ticker";
 import { ChapterBreak } from "@/components/marketing/chapter-break";
 import { Faq } from "@/components/marketing/faq";
@@ -18,7 +19,8 @@ export const metadata: Metadata = {
 };
 
 /**
- * The homepage as one illustrated story in five chapters (see
+ * The homepage as one illustrated story in five chapters, opening on a
+ * closed storybook (BookCover) and closing it again at the end (see
  * components/marketing/planet/story.ts). One 3D world sits behind every
  * section; chapter breaks carry the camera between its places. Night
  * chapters switch the page palette with data-tone so text stays readable.
@@ -27,11 +29,12 @@ export default function Home() {
   return (
     <StoryWorld>
       <div data-seg="0" data-tone="day">
+        <BookCover />
         <Hero />
         <Journey />
       </div>
 
-      <ChapterBreak seg={1} numeral="II" title="Among the *s*tars" line="Every subject is a world of its own." tone="night" />
+      <ChapterBreak seg={1} numeral="II" title="Among the *s*tars" line="Every subject is a world of its own." tone="night" long />
       <div data-seg="2" data-tone="night">
         <Subjects />
       </div>
