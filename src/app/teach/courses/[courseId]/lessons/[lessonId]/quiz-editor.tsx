@@ -11,7 +11,7 @@ type Quiz = { id: string; pass_percent: number; questions: Question[] } | null;
 export function QuizEditor({ lessonId, quiz }: { lessonId: string; quiz: Quiz }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState("");
+  const [error] = useState("");
 
   // Create quiz if it doesn't exist yet
   const createQuiz = () => {
@@ -137,7 +137,7 @@ function AddQuestionForm({ quizId, nextPosition, onDone }: { quizId: string; nex
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [correctIdx, setCorrectIdx] = useState(0);
   const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState("");
+  const [error] = useState("");
 
   const submit = () => {
     if (!prompt.trim() || opts.some((o) => !o.trim())) { setError("Fill in all fields."); return; }
