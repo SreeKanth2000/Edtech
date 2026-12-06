@@ -58,7 +58,7 @@ const ACTS: { from: number; to: number; pose: (f: number, out: Pose, phone: bool
   {
     // Chapter II: a slow arc around the subject planets, the sun of knowledge at the centre.
     from: 1.88,
-    to: 3.22,
+    to: 3.1,
     pose: (f, out, phone) => {
       const a = -0.55 + f * 0.95;
       const k = SPACE_K;
@@ -70,7 +70,7 @@ const ACTS: { from: number; to: number; pose: (f: number, out: Pose, phone: bool
   },
   {
     // Chapter III: walking down the gutter of the forest book, between its two pages.
-    from: 3.78,
+    from: 3.92,
     to: 5.22,
     pose: (f, out) => {
       const z = 10 - f * 17;
@@ -116,6 +116,56 @@ const ctrl = new THREE.Vector3();
 const tangent = new THREE.Vector3();
 const ahead = new THREE.Vector3();
 const back = new THREE.Vector3();
+const dirA = new THREE.Vector3();
+const dirB = new THREE.Vector3();
+const HIGH = new THREE.Vector3();
+
+/** Chapter II → III: where the camera passes through the clouds and the forest takes over. */
+const DIVE_SWAP = 0.6;
+const GLOBE_SKIM = 1.6 * 1.3; // just above the globe (PLANET_RADIUS): the clouds cover the rest
+
+/** 0..1 through the Chapter II → III dive. */
+export function diveT(s: number): number {
+  return clamp01((s - ACTS[1].to) / (ACTS[2].from - ACTS[1].to));
+}
+
+/** 0..1: how thick the cloud layer in front of the camera is during the dive (0 with reduced motion). */
+export function diveCloud(s: number): number {
+  if (stage.frozen || s < ACTS[1].to || s > ACTS[2].from) return 0;
+  const t = diveT(s);
+  return Math.min(smoothstep((t - 0.3) / 0.22), 1 - smoothstep((t - 0.66) / 0.22));
+}
+
+/**
+ * Chapter II → III: back into our own globe. The camera turns from the sun to
+ * the home planet and dives at it (distance shrinking geometrically, so the
+ * speed feels constant, like a real zoom), plunges into a cloud layer at its
+ * surface, and comes out of the clouds descending over the forest.
+ */
+function diveIn(s: number, prev: Pose, next: Pose, out: Pose, cut: boolean) {
+  let t = diveT(s);
+  if (cut) t = t < 0.5 ? 0 : 1;
+  if (t < DIVE_SWAP) {
+    const a = t / DIVE_SWAP;
+    const e = a * a * (3 - 2 * a);
+    const d0 = prev.pos.length();
+    dirA.copy(prev.pos).normalize();
+    dirB.copy(dirA).add(HIGH.set(0, 0.7, 0)).normalize(); // come down onto the land from above
+    out.pos.copy(dirA).lerp(dirB, e).normalize().multiplyScalar(d0 * Math.pow(GLOBE_SKIM / d0, e));
+    out.target.copy(prev.target).lerp(HIGH.set(0, 0, 0), smoothstep(a / 0.45));
+    out.offX = THREE.MathUtils.lerp(prev.offX, 0, e);
+    out.offY = THREE.MathUtils.lerp(prev.offY, 0, e);
+    return;
+  }
+  // Out of the clouds, high over the forest, sinking down to the path.
+  const b = (t - DIVE_SWAP) / (1 - DIVE_SWAP);
+  const e = 1 - Math.pow(1 - b, 3);
+  HIGH.set(FOREST_C.x, FOREST_C.y + 34, FOREST_C.z + 30);
+  out.pos.copy(HIGH).lerp(next.pos, e);
+  out.target.set(FOREST_C.x, FOREST_C.y, FOREST_C.z - 2).lerp(next.target, smoothstep(b));
+  out.offX = 0;
+  out.offY = 0;
+}
 
 /**
  * Chapter I → II: no flight, a slow pull back. The camera backs straight away
@@ -152,10 +202,10 @@ export function poseAt(s: number, out: Pose, phone: boolean, cut = false): Pose 
       }
       // Flying from the previous act to this one.
       const prev = ACTS[i - 1];
-      if (i === 1) {
+      if (i === 1 || i === 2) {
         prev.pose(1, A, phone);
         act.pose(0, B, phone);
-        zoomOut(s, A, B, out, cut);
+        (i === 1 ? zoomOut : diveIn)(s, A, B, out, cut);
         return out;
       }
       let t = smoothstep((s - prev.to) / (act.from - prev.to));

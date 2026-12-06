@@ -32,7 +32,7 @@ const wind = {
 };
 
 /** Arrival progress: the forest grows out of the pages as the camera flies in. */
-const growAt = (s: number) => ramp(s, 3.35, 3.95);
+const growAt = (s: number) => ramp(s, 3.6, 4.05);
 
 export function ForestSet({ budget, interactive }: { budget: ForestBudget; interactive: boolean }) {
   const camera = useThree((s) => s.camera);
@@ -322,7 +322,7 @@ function PaperTree({ spot, index }: { spot: TreeSpot; index: number }) {
     const g = group.current;
     if (!g) return;
     // Pop-up: each tree hinges up off the page, a beat after its neighbour.
-    const p = stage.frozen ? (stage.story > 3.5 ? 1 : 0) : ramp(stage.story, 3.4 + (index % 8) * 0.035, 3.75 + (index % 8) * 0.035);
+    const p = stage.frozen ? (stage.story > 3.5 ? 1 : 0) : ramp(stage.story, 3.62 + (index % 8) * 0.035, 3.95 + (index % 8) * 0.035);
     g.rotation.x = -(1 - p) * (Math.PI / 2) * (spot.z > 0 ? -1 : 1);
     g.scale.setScalar(0.2 + 0.8 * p);
     g.visible = p > 0.001;
@@ -1045,4 +1045,4 @@ function DawnSeeds({ count }: { count: number }) {
 }
 
 /** Used by the scene to show the forest only around its chapters. */
-export const FOREST_RANGE = { from: 3.15, to: 7.85 } as const;
+export const FOREST_RANGE = { from: 3.5, to: 7.85 } as const;

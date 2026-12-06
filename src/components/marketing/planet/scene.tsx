@@ -9,6 +9,7 @@ import { intro } from "../site-status";
 import { Bubbles } from "./bubbles";
 import { CameraRig } from "./camera-rig";
 import { Cosmos } from "./cosmos";
+import { DiveClouds } from "./dive-clouds";
 import { Creatures } from "./creatures";
 import { FOREST_RANGE, ForestSet } from "./forest-set";
 import { JourneyProps } from "./journey-props";
@@ -67,7 +68,7 @@ export default function PlanetScene({ tier, frozen, active, eventSource, onReady
 
       {/* Chapter I (and home again in Chapter V): the planet on its storybook. The globe
           stays on through Chapter II, where it is the solar system's home planet. */}
-      <Gate show={(s) => s < 3.85 || s > 7.15}>
+      <Gate show={(s) => s < 3.62 || s > 7.15}>
         <Parallax frozen={frozen}>
           <Planet trees={budget.trees} critters={budget.critters} draggable={interactive && hasFinePointer()}>
             <JourneyProps />
@@ -92,7 +93,7 @@ export default function PlanetScene({ tier, frozen, active, eventSource, onReady
       <Starfield count={budget.starCount} galaxy={budget.galaxy} />
 
       {/* Chapter II: among the stars, around the globe. */}
-      <Gate show={(s) => s > 0.92 && s < 3.85}>
+      <Gate show={(s) => s > 0.92 && s < 3.62}>
         <SpaceSet asteroids={budget.asteroids} onSelectSubject={onSelectSubject} />
       </Gate>
 
@@ -101,6 +102,7 @@ export default function PlanetScene({ tier, frozen, active, eventSource, onReady
         <ForestSet budget={budget.forest} interactive={interactive} />
       </Gate>
 
+      <DiveClouds />
       <CameraRig />
       <Lifecycle onReady={onReady} onLowFrameRate={onLowFrameRate} frozen={frozen} />
     </Canvas>

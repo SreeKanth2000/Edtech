@@ -39,7 +39,7 @@ export default function Home() {
         <Subjects />
       </div>
 
-      <ChapterBreak seg={3} numeral="III" title="The whispering *f*orest" line="Follow the path, one small step at a time." tone="night" />
+      <ChapterBreak seg={3} numeral="III" title="The whispering *f*orest" line="Follow the path, one small step at a time." tone="night" long />
       <div data-seg="4" data-tone="night">
         <HowItWorks />
         <FeaturedCourses />
