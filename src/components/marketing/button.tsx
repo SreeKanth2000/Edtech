@@ -1,0 +1,58 @@
+import Link from "next/link";
+import type { ComponentProps } from "react";
+import { Magnetic } from "./magnetic";
+
+type Variant = "primary" | "secondary" | "sun";
+type Size = "md" | "lg";
+
+const base =
+  "group/btn relative inline-flex items-center justify-center gap-2 rounded-full font-display font-semibold " +
+  "transition-[transform,box-shadow,background-color] duration-200 select-none " +
+  "focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-brand-strong " +
+  "active:translate-y-[3px]";
+
+const sizes: Record<Size, string> = {
+  md: "min-h-12 px-6 text-base",
+  lg: "min-h-14 px-8 text-lg",
+};
+
+/** Chunky buttons: a darker "paper edge" shadow underneath that flattens when pressed. */
+const variants: Record<Variant, string> = {
+  primary:
+    "bg-brand-strong text-white shadow-[0_5px_0_0_#0f3f94,0_14px_28px_-10px_rgba(26,95,214,0.6)] " +
+    "hover:-translate-y-0.5 hover:shadow-[0_7px_0_0_#0f3f94,0_18px_34px_-10px_rgba(26,95,214,0.65)] active:shadow-[0_2px_0_0_#0f3f94]",
+  secondary:
+    "bg-surface text-ink ring-2 ring-ink/12 shadow-[0_5px_0_0_rgba(27,35,64,0.12)] " +
+    "hover:-translate-y-0.5 hover:ring-ink/25 active:shadow-[0_2px_0_0_rgba(27,35,64,0.12)]",
+  sun:
+    "bg-accent text-ink shadow-[0_5px_0_0_#c9921a,0_14px_28px_-10px_rgba(201,146,26,0.6)] " +
+    "hover:-translate-y-0.5 hover:shadow-[0_7px_0_0_#c9921a,0_18px_34px_-10px_rgba(201,146,26,0.65)] active:shadow-[0_2px_0_0_#c9921a]",
+};
+
+type Props = ComponentProps<typeof Link> & {
+  variant?: Variant;
+  size?: Size;
+  /** Magnetic pull; on by default for primary and sun buttons. */
+  magnetic?: boolean;
+};
+
+/**
+ * Marketing-site button link. Primary and "sun" buttons are magnetic and burst
+ * paper on click. The label sits in data-magnetic-label so it moves a little
+ * further than the button.
+ */
+export function MarketingButton({ variant = "primary", size = "md", magnetic, className = "", children, ...props }: Props) {
+  const isLoud = variant !== "secondary";
+  const link = (
+    <Link
+      className={`${base} ${sizes[size]} ${variants[variant]} ${className}`}
+      data-burst={isLoud ? "" : undefined}
+      {...props}
+    >
+      <span data-magnetic-label className="inline-flex items-center gap-2">
+        {children}
+      </span>
+    </Link>
+  );
+  return (magnetic ?? isLoud) ? <Magnetic>{link}</Magnetic> : link;
+}

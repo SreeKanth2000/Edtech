@@ -1,5 +1,7 @@
 import "lenis/dist/lenis.css";
+import { Cursor } from "@/components/marketing/cursor";
 import { Loader } from "@/components/marketing/loader";
+import { PaperBurst } from "@/components/marketing/paper-burst";
 import { BOOT_SCRIPT } from "@/components/marketing/site-status";
 import { SmoothScroll } from "@/components/marketing/smooth-scroll";
 
@@ -17,6 +19,8 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
       <SmoothScroll>
         <Loader />
         {children}
+        <Cursor />
+        <PaperBurst />
       </SmoothScroll>
     </div>
   );

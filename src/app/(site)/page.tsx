@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { brand } from "@/config/brand";
 import { ButtonLink } from "@/components/ui";
+import { MarketingButton } from "@/components/marketing/button";
 import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
 
 /**
@@ -36,10 +37,12 @@ export default async function Home() {
         </h1>
         <p className="mt-5 max-w-xl text-lg text-muted">{brand.description}</p>
         <div className="mt-8 flex flex-wrap gap-3">
-          <ButtonLink href="/signup">Start learning</ButtonLink>
-          <ButtonLink href="/courses" variant="secondary">
+          <MarketingButton href="/signup" size="lg">
+            Start learning
+          </MarketingButton>
+          <MarketingButton href="/courses" variant="secondary" size="lg">
             Browse courses
-          </ButtonLink>
+          </MarketingButton>
         </div>
       </main>
       <footer className="mx-auto w-full max-w-6xl px-5 py-8 text-sm text-muted">
