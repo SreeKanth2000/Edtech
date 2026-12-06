@@ -1,6 +1,6 @@
 "use client";
 
-import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
+import { Environment, Lightformer } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
@@ -10,6 +10,10 @@ import { PaperObjects } from "./paper-objects";
 import { JourneyProps } from "./journey-props";
 import { Planet } from "./planet";
 import { CameraRig } from "./camera-rig";
+import { Cosmos } from "./cosmos";
+import { Creatures } from "./creatures";
+import { StoryBook } from "./storybook";
+import { hasFinePointer } from "@/lib/motion";
 import { now, stage } from "./state";
 import { TIER_BUDGET } from "./tier";
 import { SKY_BOTTOM, SKY_MID, SKY_TOP } from "./sky";
@@ -54,13 +58,15 @@ export default function PlanetScene({ tier, frozen, active, eventSource, onReady
       </Environment>
 
       <Parallax frozen={frozen}>
-        <Planet>
+        <Planet trees={budget.trees} critters={budget.critters} draggable={!frozen && hasFinePointer()}>
           <JourneyProps />
         </Planet>
+        <StoryBook letters={budget.letters} interactive={!frozen} />
+        <Cosmos stars={budget.stars} extras={budget.extras} interactive={!frozen} />
+        <Creatures flocks={budget.birds} interactive={!frozen} />
         <PaperObjects count={budget.objects} onSelect={onSelectSubject} interactive />
         <Bubbles count={budget.bubbles} transmission={budget.transmission} interactive={!frozen} />
       </Parallax>
-      <ContactShadows position={[0, -2.3, 0]} opacity={0.16} scale={7} blur={3} far={3.2} frames={budget.shadowFrames} color="#1b2340" />
 
       <CameraRig />
       <Lifecycle onReady={onReady} onLowFrameRate={onLowFrameRate} frozen={frozen} />

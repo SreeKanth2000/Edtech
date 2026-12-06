@@ -9,6 +9,8 @@ export const stage = {
   introAt: Number.POSITIVE_INFINITY,
   /** Reduced motion: no orbit, float, drift or parallax. */
   frozen: false,
+  /** The planet's current float offset (y), for things that react to it. */
+  planetY: 0,
 };
 
 export const now = () => performance.now() / 1000;

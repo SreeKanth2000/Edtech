@@ -5,6 +5,7 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { crumple, edgeMaterial, edges, overDomControl, PAPER, paperMaterial } from "./paper";
+import { OrbitLine } from "./cosmos";
 import { stopWeight } from "./journey-props";
 import { backOut, introProgress, stage } from "./state";
 
@@ -160,6 +161,7 @@ function Orbiter({
 
   return (
     <group rotation={def.tilt}>
+      <OrbitLine radius={def.radius} />
       <group ref={carrier}>
         <group ref={body}>
           <PaperModel parts={parts} />

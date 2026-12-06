@@ -30,6 +30,15 @@ export function PlanetIllustration({ variant = "hero", className = "" }: { varia
       {/* shadow */}
       <ellipse cx="300" cy="520" rx="150" ry="18" fill="#1b2340" opacity="0.1" />
 
+      {/* sun and the open storybook the planet floats above */}
+      <g stroke="rgba(27,35,64,0.12)">
+        <circle cx="520" cy="80" r="34" fill="#ffd25e" />
+        <polygon points="104,548 300,568 496,548 506,566 300,590 94,566" fill="#ff8a7e" />
+        <polygon points="128,500 300,522 300,578 108,552" fill="#fffaf2" />
+        <polygon points="300,522 472,500 492,552 300,578" fill="#f7efe1" />
+      </g>
+      <ellipse cx="300" cy="528" rx="120" ry="12" fill="#ffc83d" opacity="0.35" />
+
       {/* orbits */}
       <ellipse cx="300" cy="300" rx="265" ry="80" fill="none" stroke="#1b2340" strokeOpacity="0.12" strokeDasharray="4 10" transform="rotate(-14 300 300)" />
       <ellipse cx="300" cy="300" rx="240" ry="120" fill="none" stroke="#1b2340" strokeOpacity="0.1" strokeDasharray="4 10" transform="rotate(22 300 300)" />

@@ -40,6 +40,6 @@ export function detectTier(): Tier {
 
 /** Per-tier scene budget. */
 export const TIER_BUDGET = {
-  high: { objects: 6, bubbles: 10, transmission: true, dpr: 1.75, shadowFrames: Infinity, antialias: true },
-  medium: { objects: 4, bubbles: 6, transmission: false, dpr: 1.5, shadowFrames: 1, antialias: false },
+  high: { objects: 6, bubbles: 10, transmission: true, dpr: 1.75, antialias: true, trees: 34, critters: 4, birds: 2, letters: 18, stars: 9, extras: true },
+  medium: { objects: 4, bubbles: 6, transmission: false, dpr: 1.5, antialias: false, trees: 20, critters: 3, birds: 1, letters: 10, stars: 5, extras: false },
 } as const;
