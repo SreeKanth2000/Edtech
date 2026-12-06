@@ -1,0 +1,132 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/app-shell";
+import { requireRole } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = { title: "Course" };
+
+type Lesson = {
+  id: string;
+  title: string;
+  kind: string;
+  duration_sec: number | null;
+  is_free_preview: boolean;
+  position: number;
+  completed: boolean;
+};
+
+type Chapter = {
+  id: string;
+  title: string;
+  position: number;
+  lessons: Lesson[];
+};
+
+export default async function CoursePage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const user = await requireRole("student");
+  const supabase = await createClient();
+
+  // Verify enrolment and fetch course
+  const { data: course } = await supabase
+    .from("courses")
+    .select("id, title, subject, qualification_id, description")
+    .eq("slug", slug)
+    .eq("status", "published")
+    .single();
+  if (!course) notFound();
+
+  const { data: enrolment } = await supabase
+    .from("enrolments")
+    .select("id")
+    .eq("student_id", user.id)
+    .eq("course_id", course.id)
+    .single();
+  if (!enrolment) notFound(); // not enrolled → 404 (no info leak)
+
+  // Chapters and lessons
+  const { data: chapters } = await supabase
+    .from("chapters")
+    .select("id, title, position, lessons(id, title, kind, duration_sec, is_free_preview, position)")
+    .eq("course_id", course.id)
+    .order("position")
+    .order("position", { referencedTable: "lessons" });
+
+  // Progress: which lessons has this student completed?
+  const { data: progress } = await supabase
+    .from("lesson_progress")
+    .select("lesson_id")
+    .eq("student_id", user.id)
+    .eq("completed", true);
+  const done = new Set((progress ?? []).map((p) => p.lesson_id as string));
+
+  const chapterList: Chapter[] = (chapters ?? []).map((ch) => ({
+    id: ch.id,
+    title: ch.title,
+    position: ch.position,
+    lessons: ((ch.lessons as Lesson[] | null) ?? []).map((l) => ({
+      ...l,
+      completed: done.has(l.id),
+    })),
+  }));
+
+  const totalLessons = chapterList.reduce((n, ch) => n + ch.lessons.length, 0);
+  const completedLessons = chapterList.reduce((n, ch) => n + ch.lessons.filter((l) => l.completed).length, 0);
+  const pct = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+
+  const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
+
+  return (
+    <>
+      <PageHeader
+        title={course.title}
+        description={course.qualification_id ?? course.subject}
+      />
+
+      {/* Progress bar */}
+      <div className="mb-8 rounded-2xl border border-line bg-surface p-5">
+        <div className="mb-2 flex justify-between text-sm">
+          <span className="font-medium">{completedLessons} / {totalLessons} lessons complete</span>
+          <span className="font-semibold text-brand-strong">{pct}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-line">
+          <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+
+      {/* Chapter list */}
+      <div className="space-y-6">
+        {chapterList.map((ch) => (
+          <div key={ch.id} className="rounded-2xl border border-line bg-surface">
+            <h2 className="border-b border-line px-5 py-4 font-semibold">{ch.title}</h2>
+            <ul className="divide-y divide-line">
+              {ch.lessons.map((l) => (
+                <li key={l.id}>
+                  <Link
+                    href={`/learn/courses/${slug}/lessons/${l.id}`}
+                    className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-line/30"
+                  >
+                    {/* Completion dot */}
+                    <span
+                      className={`size-2.5 shrink-0 rounded-full ${l.completed ? "bg-brand" : "border-2 border-line bg-surface"}`}
+                      aria-label={l.completed ? "Completed" : "Not completed"}
+                    />
+                    <span className="flex-1 text-sm font-medium">{l.title}</span>
+                    <span className="text-xs text-muted">{kindLabel[l.kind] ?? l.kind}</span>
+                    {l.duration_sec && (
+                      <span className="text-xs text-muted tabular-nums">
+                        {Math.round(l.duration_sec / 60)} min
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
