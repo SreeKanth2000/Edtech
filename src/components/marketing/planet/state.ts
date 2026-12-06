@@ -3,7 +3,7 @@
  * Plain object, read every frame inside useFrame: no React re-renders.
  */
 export const stage = {
-  /** Scroll journey: 0 hero, 1 Classes 1–5, 2 Classes 6–8, 3 Classes 9–12. Set by the journey section. */
+  /** Scroll journey: 0 hero, 1 IGCSE, 2 AS & A Level, 3 IBDP. Set by the journey section. */
   journey: 0,
   /** performance.now() / 1000 when the scene's intro started; Infinity before. */
   introAt: Number.POSITIVE_INFINITY,

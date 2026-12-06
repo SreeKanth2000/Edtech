@@ -26,7 +26,7 @@ function PaperIcon({ color, glyph }: { color: string; glyph: string }) {
 }
 
 /**
- * Subjects (spec §5): six full-width rows, one open at a time. Opening a row
+ * Subjects (spec §5): one full-width row per qualification, one open at a time. Opening a row
  * unfolds its panel like paper (rotateX -90° → 0°, back.out, 0.6 s). Each row
  * is a disclosure button; its panel is a region labelled by that button.
  */
@@ -71,7 +71,7 @@ export function Subjects() {
   return (
     <section ref={root} id="subjects" className="relative z-10 bg-bg" onMouseLeave={() => (stage.focusSubject = open ?? -1)}>
       <div className="container-site section-pad">
-        <SplitHeading text="Every subject, *o*ne place." className="font-display text-h2 font-semibold tracking-tight text-ink" />
+        <SplitHeading text="Three syllabi, *o*ne place." className="font-display text-h2 font-semibold tracking-tight text-ink" />
 
         <Reveal as="ul" stagger={0.06} className="mt-10 border-t-2 border-ink/10 md:mt-14 lg:max-w-[60%]">
           {SUBJECTS.map((s, i) => {
@@ -131,13 +131,13 @@ export function Subjects() {
                     >
                       <p className="text-body text-ink/85">{s.body}</p>
                       <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {s.classes.map((c) => (
+                        {s.chips.map((c) => (
                           <span key={c} className="rounded-full bg-surface px-3 py-1 font-display text-sm font-semibold text-ink ring-1 ring-ink/10">
                             {c}
                           </span>
                         ))}
                         <Link
-                          href={`/courses?subject=${s.slug}`}
+                          href={`/courses?qualification=${s.slug}`}
                           className="link-draw ml-auto font-display font-semibold text-brand-strong"
                         >
                           View {s.name} courses <span aria-hidden>→</span>

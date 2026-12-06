@@ -6,9 +6,9 @@ import { SplitHeading } from "./reveal";
 import { bootFlags } from "./site-status";
 
 const STEPS = [
-  { title: "Pick your class", body: "Choose your class, board and subject. Watch a free lesson first.", art: "map" },
+  { title: "Pick your syllabus", body: "Choose IBDP, IGCSE or AS & A Level Economics. Watch a free lesson first.", art: "map" },
   { title: "Learn at your pace", body: "Short videos, clear notes and examples you can pause and replay.", art: "book" },
-  { title: "Practise and grow", body: "Quizzes after every chapter and a progress bar that keeps you going.", art: "trophy" },
+  { title: "Practise and grow", body: "Quizzes after every topic, exam-style questions and a progress bar that keeps you going.", art: "trophy" },
 ] as const;
 
 /* ---------- Paper illustrations (HTML panels so they can fold in 3D) ---------- */

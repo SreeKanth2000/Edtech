@@ -124,7 +124,7 @@ export function SiteFooter() {
       <div className="container-site">
         <div className="flex flex-col gap-2 border-t-2 border-ink/6 py-6 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
           <p>
-            © {new Date().getFullYear()} {brand.name}
+            © {new Date().getFullYear()} {brand.name}. {brand.notice}
           </p>
           <p>
             Need help?{" "}

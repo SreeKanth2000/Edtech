@@ -6,14 +6,17 @@ import { useRef, useState } from "react";
 import { formatINR } from "@/lib/money";
 import { DUR, EASE, gsap, hasFinePointer, REVEAL, STAGGER, useGSAP } from "@/lib/motion";
 import { bootFlags } from "./site-status";
+import { SUBJECTS } from "./subjects-data";
 
 export type CourseCardData = {
   id: string;
   href: string;
   title: string;
   summary: string;
-  classLabel: string;
+  /** Chips on the card, e.g. "IGCSE Economics" and "Cambridge". */
+  qualificationLabel: string;
   board: string;
+  /** Qualification id (or, for older courses, the subject name): picks the cover colour. */
   subject: string;
   pricePaise?: number;
   thumbnail?: string | null;
@@ -30,7 +33,8 @@ const SUBJECT_COLOR: [RegExp, string][] = [
   [/hindi/i, "#b98cff"],
   [/comput|coding|program/i, "#22b8cf"],
 ];
-const colorFor = (subject: string) => SUBJECT_COLOR.find(([re]) => re.test(subject))?.[1] ?? "#2f80ff";
+const colorFor = (subject: string) =>
+  SUBJECTS.find((s) => s.slug === subject)?.color ?? SUBJECT_COLOR.find(([re]) => re.test(subject))?.[1] ?? "#2f80ff";
 
 /** A paper-pattern cover for courses without a thumbnail: folded triangles in the subject's colour. */
 function PaperCover({ subject }: { subject: string }) {
@@ -106,7 +110,7 @@ function TiltCard({ course }: { course: CourseCardData }) {
       </div>
       <div className="flex flex-1 flex-col p-5 md:p-6">
         <div className="flex flex-wrap gap-1.5">
-          {[course.classLabel, course.board].map((chip) => (
+          {[course.qualificationLabel, course.board].filter(Boolean).map((chip) => (
             <span key={chip} className="rounded-full bg-bg px-2.5 py-0.5 font-display text-xs font-semibold text-muted ring-1 ring-ink/8">
               {chip}
             </span>

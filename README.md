@@ -46,7 +46,8 @@ cp .env.example .env.local
 3. Run the migration: open **SQL Editor**, paste
    `supabase/migrations/20261206000001_init.sql`, run it. (Or with the Supabase CLI:
    `supabase link` then `supabase db push`.)
-4. Run `supabase/migrations/20261207000001_curriculum.sql` the same way (migrations run in
+4. Run `supabase/migrations/20261207000001_curriculum.sql` and then
+   `supabase/migrations/20261208000001_qualification_summary.sql` the same way (migrations run in
    file-name order).
 5. Load the syllabus and content: `npm run content:import` (only approved questions and
    diagrams). On a test database, `npm run content:import -- --drafts` loads the drafts too.

@@ -1,16 +1,29 @@
 import Link from "next/link";
+import { catalogueEntry } from "@/lib/content/catalogue";
 import { createClient } from "@/lib/supabase/server";
 import { CourseRail, type CourseCardData } from "./course-cards";
 import { SplitHeading } from "./reveal";
 
-const BOARD_LABEL: Record<string, string> = { CBSE: "CBSE", ICSE: "ICSE", STATE: "State board", OTHER: "Other board" };
-
 /** Placeholders shown until the first course is published. Clearly labelled, no prices. */
 const SAMPLES: CourseCardData[] = [
-  { id: "s1", href: "/courses", title: "Number systems and patterns", summary: "A preview of how a course card will look.", classLabel: "Class 6", board: "CBSE", subject: "maths", sample: true },
-  { id: "s2", href: "/courses", title: "Light, shadows and reflection", summary: "A preview of how a course card will look.", classLabel: "Class 7", board: "ICSE", subject: "science", sample: true },
-  { id: "s3", href: "/courses", title: "Reading and writing well", summary: "A preview of how a course card will look.", classLabel: "Class 4", board: "State board", subject: "english", sample: true },
+  sample("s1", "cie-igcse-0455", "Markets, demand and supply"),
+  sample("s2", "cie-al-9708", "Price elasticity of demand"),
+  sample("s3", "ib-dp-econ", "Introduction to economics"),
 ];
+
+function sample(id: string, qualification: string, title: string): CourseCardData {
+  const q = catalogueEntry(qualification);
+  return {
+    id,
+    href: `/courses?qualification=${qualification}`,
+    title,
+    summary: "A preview of how a course card will look.",
+    qualificationLabel: q?.shortName ?? "",
+    board: q?.boardShort ?? "",
+    subject: qualification,
+    sample: true,
+  };
+}
 
 /** Up to 6 published courses, newest first, with a "Free preview" flag. Falls back to samples on any error. */
 async function loadCourses(): Promise<CourseCardData[]> {
@@ -18,7 +31,7 @@ async function loadCourses(): Promise<CourseCardData[]> {
     const supabase = await createClient();
     const { data: courses, error } = await supabase
       .from("courses")
-      .select("id, slug, title, summary, class_level, subject, board, price_paise, thumbnail_url")
+      .select("id, slug, title, summary, qualification_id, subject, price_paise, thumbnail_url")
       .eq("status", "published")
       .order("created_at", { ascending: false })
       .limit(6);
@@ -32,18 +45,21 @@ async function loadCourses(): Promise<CourseCardData[]> {
       .in("course_id", courses.map((c) => c.id));
     const withPreview = new Set((previews ?? []).map((p) => p.course_id as string));
 
-    return courses.map((c) => ({
-      id: c.id,
-      href: `/courses/${c.slug}`,
-      title: c.title,
-      summary: c.summary,
-      classLabel: `Class ${c.class_level}`,
-      board: BOARD_LABEL[c.board] ?? c.board,
-      subject: c.subject,
-      pricePaise: c.price_paise,
-      thumbnail: c.thumbnail_url,
-      freePreview: withPreview.has(c.id),
-    }));
+    return courses.map((c) => {
+      const q = c.qualification_id ? catalogueEntry(c.qualification_id) : undefined;
+      return {
+        id: c.id,
+        href: `/courses/${c.slug}`,
+        title: c.title,
+        summary: c.summary,
+        qualificationLabel: q?.shortName ?? c.subject,
+        board: q?.boardShort ?? "",
+        subject: c.qualification_id ?? c.subject,
+        pricePaise: c.price_paise,
+        thumbnail: c.thumbnail_url,
+        freePreview: withPreview.has(c.id),
+      };
+    });
   } catch {
     return SAMPLES;
   }

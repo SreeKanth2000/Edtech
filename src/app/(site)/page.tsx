@@ -14,7 +14,7 @@ import { StoryWorld } from "@/components/marketing/story-world";
 import { Subjects } from "@/components/marketing/subjects";
 
 export const metadata: Metadata = {
-  title: { absolute: `${brand.name}: Online courses for Class 1 to 12 (CBSE, ICSE, State)` },
+  title: { absolute: `${brand.name}: Online Economics courses for IBDP, IGCSE and A Level` },
   description: HERO_SUB,
 };
 
@@ -34,7 +34,7 @@ export default function Home() {
         <Journey />
       </div>
 
-      <ChapterBreak seg={1} numeral="II" title="Among the *s*tars" line="Every subject is a world of its own." tone="night" long />
+      <ChapterBreak seg={1} numeral="II" title="Among the *s*tars" line="Every syllabus is a world of its own." tone="night" long />
       <div data-seg="2" data-tone="night">
         <Subjects />
       </div>
@@ -45,7 +45,7 @@ export default function Home() {
         <FeaturedCourses />
       </div>
 
-      <ChapterBreak seg={5} numeral="IV" title="First *l*ight" line="Every board, every class, ready when you are." tone="day" />
+      <ChapterBreak seg={5} numeral="IV" title="First *l*ight" line="Every syllabus, every topic, ready when you are." tone="day" />
       <div data-seg="6" data-tone="day">
         <BoardsTicker />
         <PricingPreview />

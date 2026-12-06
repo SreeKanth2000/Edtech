@@ -2,7 +2,7 @@ import { MarketingButton } from "./button";
 import { Reveal, SplitHeading } from "./reveal";
 
 export const HERO_SUB =
-  "Short video lessons, notes and quizzes from expert teachers, built for your class and your board.";
+  "Short video lessons, notes, quizzes and exam practice from expert teachers, mapped to your Economics syllabus.";
 
 /**
  * Hero (spec §3). Server-rendered: the text and buttons are in the HTML and
@@ -21,7 +21,7 @@ export function Hero() {
           <Reveal mode="intro">
             <p className="inline-flex flex-wrap items-center gap-x-2 rounded-full bg-surface/80 px-4 py-2 font-display text-sm font-medium text-ink shadow-[0_4px_16px_-8px_rgba(27,35,64,0.3)] ring-1 ring-ink/8 backdrop-blur">
               <span className="size-2 rounded-full bg-mint" aria-hidden />
-              Classes 1 to 12 · CBSE · ICSE · State boards
+              Economics · IBDP · IGCSE · AS & A Level
             </p>
           </Reveal>
 

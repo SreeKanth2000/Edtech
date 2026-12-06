@@ -149,17 +149,16 @@ function atmosphereMaterial(color: string): THREE.ShaderMaterial {
   });
 }
 
-// ---------- The six subject planets ----------
+// ---------- One planet per qualification (IGCSE, AS & A Level, IBDP) ----------
 
 type PlanetDef = { style: Style; size: number; orbit: number; period: number; phase: number; tilt: number; ring?: string[]; moons?: number };
-const PLANETS: PlanetDef[] = [
+const PLANET_LOOKS: PlanetDef[] = [
   { style: "bands", size: 1.0, orbit: 4.9, period: 70, phase: 0.6, tilt: 0.08, ring: ["#bcd6ff", "#ffffff", "#8fb0ff"] },
-  { style: "earth", size: 0.8, orbit: 6.5, period: 90, phase: 2.5, tilt: -0.06, moons: 1 },
-  { style: "storm", size: 1.15, orbit: 12.3, period: 110, phase: 4.4, tilt: 0.1 },
-  { style: "desert", size: 0.7, orbit: 10.6, period: 130, phase: 1.4, tilt: -0.04, ring: ["#ffe0a0", "#c8963a"] },
-  { style: "crystal", size: 0.75, orbit: 13.9, period: 150, phase: 3.3, tilt: 0.12, moons: 2 },
-  { style: "tech", size: 0.85, orbit: 15.4, period: 170, phase: 5.4, tilt: -0.1, ring: ["#7ff0ff", "#22b8cf"] },
+  { style: "crystal", size: 0.9, orbit: 10.6, period: 120, phase: 2.6, tilt: 0.12, moons: 2 },
+  { style: "storm", size: 1.15, orbit: 14.6, period: 160, phase: 4.6, tilt: 0.1, ring: ["#ffd0c8", "#ff8a7a"] },
 ];
+/** One planet per row in the subjects section (extra rows reuse the looks). */
+const PLANETS: PlanetDef[] = SUBJECTS.map((_, i) => PLANET_LOOKS[i % PLANET_LOOKS.length]);
 
 function SubjectPlanet({ def, index, onSelect }: { def: PlanetDef; index: number; onSelect: (slug: string) => void }) {
   const subject = SUBJECTS[index];
@@ -381,11 +380,11 @@ function AsteroidBelt({ count }: { count: number }) {
 }
 
 /**
- * Chapter II, "Among the stars": every subject is a world. Six planets
+ * Chapter II, "Among the stars": every qualification is a world. Three planets
  * (procedural surfaces, glowing atmospheres, rings, moons) orbit a living
  * sun inside an asteroid belt. Hover or focus a subject row and its planet
  * swells and glows while the camera leans toward it; click a planet to open
- * that subject's courses.
+ * that qualification's courses.
  */
 export function SpaceSet({ asteroids, onSelectSubject }: { asteroids: number; onSelectSubject: (slug: string) => void }) {
   return (

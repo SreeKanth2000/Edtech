@@ -1,0 +1,61 @@
+import igcse from "../../../content/syllabus/cie-igcse-economics-0455.json";
+import alevel from "../../../content/syllabus/cie-as-a-level-economics-9708.json";
+import ibdp from "../../../content/syllabus/ib-dp-economics.json";
+
+/**
+ * The qualifications the public site offers, read from content/syllabus at
+ * build time (safe in client components: no Node APIs, no Zod). The files are
+ * validated by `npm run content:check` and the tests, so this only reshapes them.
+ * Adding a qualification means adding its syllabus file here and in content/.
+ */
+export type CatalogueEntry = {
+  id: string;
+  name: string;
+  shortName: string;
+  boardName: string;
+  boardShort: string;
+  subjectName: string;
+  code: string | null;
+  levels: string[];
+  syllabusVersion: string;
+  summary: string;
+  unitCount: number;
+};
+
+type SyllabusJson = {
+  board: { name: string; short_name: string };
+  subject: { name: string };
+  qualification: {
+    id: string;
+    name: string;
+    short_name: string;
+    code: string | null;
+    levels: string[];
+    syllabus_version: string;
+    position: number;
+    summary?: string;
+  };
+  units: unknown[];
+};
+
+const toEntry = (s: SyllabusJson): CatalogueEntry => ({
+  id: s.qualification.id,
+  name: s.qualification.name,
+  shortName: s.qualification.short_name,
+  boardName: s.board.name,
+  boardShort: s.board.short_name,
+  subjectName: s.subject.name,
+  code: s.qualification.code,
+  levels: s.qualification.levels,
+  syllabusVersion: s.qualification.syllabus_version,
+  summary: s.qualification.summary ?? "",
+  unitCount: s.units.length,
+});
+
+/** In the order set by each file's qualification.position (IGCSE, AS & A Level, IBDP). */
+export const CATALOGUE: CatalogueEntry[] = ([igcse, alevel, ibdp] as SyllabusJson[])
+  .slice()
+  .sort((a, b) => a.qualification.position - b.qualification.position)
+  .map(toEntry);
+
+export const catalogueEntry = (id: string) => CATALOGUE.find((q) => q.id === id);

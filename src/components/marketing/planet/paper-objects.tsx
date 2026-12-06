@@ -103,12 +103,12 @@ export type PaperObjectDef = {
 
 /** Orbits: radius 2.6–3.4, tilt within ±25°, period 14–24 s. Order = what the medium tier keeps first. */
 export const PAPER_OBJECTS: PaperObjectDef[] = [
-  { key: "book", label: "English", subject: "english", build: book, radius: 2.7, tilt: [0.32, 0, 0.18], period: 18, phase: 0.4, spin: [0.2, 0.5, 0.1] },
-  { key: "atom", label: "Science", subject: "science", build: atom, radius: 3.2, tilt: [-0.36, 0, -0.12], period: 22, phase: 2.0, spin: [0.6, 0.4, 0.3] },
-  { key: "globe", label: "Geography", subject: "social-science", build: globe, radius: 2.95, tilt: [0.12, 0, -0.42], period: 16, phase: 3.6, spin: [0, 0.6, 0] },
-  { key: "pencil", label: "Maths", subject: "maths", build: pencil, radius: 3.4, tilt: [-0.2, 0, 0.38], period: 24, phase: 5.0, spin: [0.3, 0.2, 0.5] },
-  { key: "abacus", label: "Mental maths", subject: "maths", build: abacus, radius: 2.6, tilt: [0.42, 0, -0.06], period: 14, phase: 1.2, spin: [0.1, 0.45, 0.05] },
-  { key: "plane", label: "Projects", subject: "computer-science", build: paperPlane, radius: 3.05, tilt: [-0.1, 0, 0.28], period: 20, phase: 4.3, spin: [0, 0, 0] },
+  { key: "book", label: "IGCSE notes", subject: "cie-igcse-0455", build: book, radius: 2.7, tilt: [0.32, 0, 0.18], period: 18, phase: 0.4, spin: [0.2, 0.5, 0.1] },
+  { key: "atom", label: "A Level essays", subject: "cie-al-9708", build: atom, radius: 3.2, tilt: [-0.36, 0, -0.12], period: 22, phase: 2.0, spin: [0.6, 0.4, 0.3] },
+  { key: "globe", label: "IB global economy", subject: "ib-dp-econ", build: globe, radius: 2.95, tilt: [0.12, 0, -0.42], period: 16, phase: 3.6, spin: [0, 0.6, 0] },
+  { key: "pencil", label: "IGCSE diagrams", subject: "cie-igcse-0455", build: pencil, radius: 3.4, tilt: [-0.2, 0, 0.38], period: 24, phase: 5.0, spin: [0.3, 0.2, 0.5] },
+  { key: "abacus", label: "A Level calculations", subject: "cie-al-9708", build: abacus, radius: 2.6, tilt: [0.42, 0, -0.06], period: 14, phase: 1.2, spin: [0.1, 0.45, 0.05] },
+  { key: "plane", label: "IB Internal Assessment", subject: "ib-dp-econ", build: paperPlane, radius: 3.05, tilt: [-0.1, 0, 0.28], period: 20, phase: 4.3, spin: [0, 0, 0] },
 ];
 
 const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
@@ -145,7 +145,7 @@ function Orbiter({
     }
     if (def.key === "plane") body.current.rotation.set(0, -a, Math.sin(a * 2) * 0.25); // fly along the orbit
     // Pops out from behind the planet, 0.08 s apart, after the planet's own intro.
-    // Stop 2 of the journey (Classes 6–8): the atom and globe grow larger.
+    // Stop 2 of the journey (AS & A Level): the atom and globe grow larger.
     const grow = def.key === "atom" || def.key === "globe" ? 1 + 0.7 * stopWeight(2) : 1;
     const target = backOut(introProgress(0.5 + index * 0.08, 0.6)) * (hovered ? 1.15 : 1) * grow;
     scale.current += (target - scale.current) * Math.min(1, delta * 12);

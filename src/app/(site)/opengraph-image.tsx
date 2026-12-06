@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { brand } from "@/config/brand";
 
-export const alt = `${brand.name}: Learn smarter, play harder. Online courses for Class 1 to 12.`;
+export const alt = `${brand.name}: Learn smarter, play harder. Economics for IBDP, IGCSE and A Level.`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -61,7 +61,7 @@ export default function OpengraphImage() {
             <span>play harder.</span>
           </div>
           <div style={{ display: "flex", marginTop: 28, fontSize: 32, color: "#5a6380" }}>
-            Online courses for Class 1 to 12 · CBSE, ICSE, State
+            Economics · IBDP · IGCSE · AS & A Level
           </div>
         </div>
         <Planet />

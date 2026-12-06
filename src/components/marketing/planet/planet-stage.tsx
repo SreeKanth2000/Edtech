@@ -78,7 +78,7 @@ export function PlanetStage({
     setFallback(true);
     sceneReady.fire();
   }, []);
-  const onSelectSubject = useCallback((subject: string) => router.push(`/courses?subject=${subject}`), [router]);
+  const onSelectSubject = useCallback((subject: string) => router.push(`/courses?qualification=${subject}`), [router]);
 
   const use3D = tier !== null && tier !== "low" && !fallback;
   const showIllustration = !use3D || !ready;

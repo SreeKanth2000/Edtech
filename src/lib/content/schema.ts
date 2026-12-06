@@ -49,6 +49,8 @@ export const syllabusFileSchema = z.object({
     syllabus_version: z.string().min(1),
     status: review.default("draft"),
     position: z.number().int().default(0),
+    /** One or two sentences for the public site. */
+    summary: z.string().default(""),
   }),
   units: z.array(unitSchema),
 });

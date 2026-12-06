@@ -13,36 +13,36 @@ import { scrollToTarget, useLenis } from "./smooth-scroll";
 
 const STOPS = [
   {
-    rail: "1–5",
-    label: "Classes 1 to 5",
+    rail: "IGCSE",
+    label: "Cambridge IGCSE Economics (0455)",
     title: "Curious *b*eginnings.",
-    body: "Strong foundations in reading, numbers and the world around us, through short lessons and playful practice.",
-    cta: "See Class 1–5 courses",
-    href: "/courses?classes=1-5",
+    body: "The basic economic problem, markets and the role of government, through short lessons, worked diagrams and quick quizzes.",
+    cta: "See IGCSE courses",
+    href: "/courses?qualification=cie-igcse-0455",
     still: "beginnings",
   },
   {
-    rail: "6–8",
-    label: "Classes 6 to 8",
+    rail: "A Level",
+    label: "Cambridge AS & A Level Economics (9708)",
     title: "Build real *u*nderstanding.",
-    body: "Concepts explained step by step, with regular quizzes that show exactly what's clicked and what needs another look.",
-    cta: "See Class 6–8 courses",
-    href: "/courses?classes=6-8",
+    body: "Concepts explained step by step, then data response and essay practice that show exactly what's clicked and what needs another look.",
+    cta: "See AS & A Level courses",
+    href: "/courses?qualification=cie-al-9708",
     still: "understanding",
   },
   {
-    rail: "9–12",
-    label: "Classes 9 to 12",
-    title: "Ace the *b*oards.",
-    body: "Board-exam focus, chapter tests and mock exams, with teachers who answer your doubts.",
-    cta: "See Class 9–12 courses",
-    href: "/courses?classes=9-12",
+    rail: "IBDP",
+    label: "IB Diploma Programme Economics",
+    title: "Ace the *e*xams.",
+    body: "SL and HL papers, timed past-paper style practice and Internal Assessment support, with teachers who answer your doubts.",
+    cta: "See IBDP courses",
+    href: "/courses?qualification=ib-dp-econ",
     still: "boards",
   },
 ] as const;
 
 /**
- * Scroll journey, Class 1 to Class 12 (spec §4). The server renders three
+ * Scroll journey, IGCSE to AS & A Level to IBDP (spec §4). The server renders three
  * ordinary stacked sections with still images: that is also the version for
  * reduced motion and low-tier devices. Otherwise the section pins for 300%
  * of the viewport (200% on phones) and scroll drives the 3D camera through
@@ -61,7 +61,7 @@ export function Journey() {
 function Heading() {
   return (
     <h2 className="font-display text-sm font-medium tracking-[0.14em] text-brand-strong uppercase">
-      Your journey · Class 1 to Class 12
+      Your journey · IGCSE to A Level and IBDP
     </h2>
   );
 }
@@ -171,7 +171,7 @@ function PinnedJourney() {
   };
 
   return (
-    <section ref={root} id="journey" aria-label="Your journey, Class 1 to Class 12" className="relative h-svh overflow-hidden">
+    <section ref={root} id="journey" aria-label="Your journey, IGCSE to A Level and IBDP" className="relative h-svh overflow-hidden">
       <div className="container-site relative flex h-full flex-col justify-end pb-6 md:justify-center md:pb-0">
         <div className="relative md:w-[min(42%,30rem)]">
           <div className="sr-only md:not-sr-only md:mb-5">

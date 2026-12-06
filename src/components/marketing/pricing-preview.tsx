@@ -11,20 +11,20 @@ const SAMPLE_PLANS = [
     name: "Single course",
     price: "₹1,499",
     per: "per course",
-    points: ["One subject, one class", "Video lessons, notes and quizzes", "Free preview lessons before you pay", "Ask doubts under any lesson"],
+    points: ["One course for your syllabus", "Video lessons, notes and quizzes", "Free preview lessons before you pay", "Ask doubts under any lesson"],
   },
   {
     name: "Subject bundle",
     price: "₹3,999",
     per: "per bundle",
     popular: true,
-    points: ["Every course in one subject for your class", "Chapter tests and mock exams", "Progress tracking for every chapter", "Ask doubts under any lesson"],
+    points: ["Every course for one syllabus level", "Topic tests and mock exams", "Progress tracking for every chapter", "Ask doubts under any lesson"],
   },
   {
     name: "Full class pack",
     price: "₹7,999",
     per: "per class",
-    points: ["All subjects for one class", "Everything in the subject bundle", "One payment, one GST invoice"],
+    points: ["Every course for your syllabus, all levels", "Everything in the subject bundle", "One payment, one GST invoice"],
   },
 ] as const;
 

@@ -9,12 +9,12 @@ const link = "link-draw font-semibold text-brand-strong";
 /** Draft answers (spec §10). Anything that depends on a business decision links to its policy page. */
 const QUESTIONS: { q: string; a: ReactNode }[] = [
   {
-    q: "Which classes and boards do you cover?",
-    a: "Classes 1 to 12, for CBSE, ICSE and State boards. Each course page shows its exact board.",
+    q: "Which syllabi do you cover?",
+    a: "Economics for the IB Diploma Programme (SL and HL), Cambridge IGCSE (0455) and Cambridge International AS & A Level (9708). Each course page shows its exact syllabus.",
   },
   {
     q: "How do the courses work?",
-    a: "Recorded video lessons, notes and quizzes, chapter by chapter, at your own pace.",
+    a: "Recorded video lessons, notes and quizzes, topic by topic, at your own pace, with exam-style practice mapped to the syllabus.",
   },
   {
     q: "Can I try before I buy?",

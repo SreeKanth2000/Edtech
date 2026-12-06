@@ -5,8 +5,8 @@ import { gsap, ScrollTrigger, useGSAP } from "@/lib/motion";
 import { bootFlags } from "./site-status";
 
 const ROWS = [
-  ["CBSE", "ICSE", "ISC", "State boards", "Class 1 to 12"],
-  ["Maths", "Science", "English", "Social Science", "Hindi", "Computer Science"],
+  ["IBDP Economics", "Cambridge IGCSE 0455", "Cambridge AS & A Level 9708", "SL and HL", "Core and Extended"],
+  ["Microeconomics", "Macroeconomics", "The global economy", "Diagrams", "Data response", "Essays"],
 ];
 
 /** Chip colours cycle through the brand palette; each pair passes contrast for large bold text. */
