@@ -91,6 +91,32 @@ body {
   font-family: var(--font-sans);
 }
 
+/* ---------- Marketing site ---------- */
+
+/* First-visit loader: shown only when the boot script set data-loader="on".
+   Failsafe: if scripts never run, it gets out of the way after 4 s. */
+.site-loader {
+  display: none;
+}
+html[data-loader="on"] {
+  overflow: hidden;
+  animation: loader-failsafe-scroll 0s 4s forwards;
+}
+html[data-loader="on"] .site-loader {
+  display: block;
+  animation: loader-failsafe 0s 4s forwards;
+}
+@keyframes loader-failsafe {
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes loader-failsafe-scroll {
+  to {
+    overflow: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

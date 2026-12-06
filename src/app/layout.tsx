@@ -20,9 +20,11 @@ export const metadata: Metadata = {
   description: brand.description,
 };
 
+// suppressHydrationWarning on <html>: the marketing pages' boot script sets
+// data-motion / data-loader on it before React hydrates.
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} ${accent.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${display.variable} ${body.variable} ${accent.variable}`}>
       <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );

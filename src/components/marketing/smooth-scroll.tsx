@@ -39,6 +39,8 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
       anchors: { offset: -88 },
       autoRaf: false,
     });
+    // The first-visit loader owns the screen until it finishes; it calls start().
+    if (document.documentElement.dataset.loader === "on") instance.stop();
     instance.on("scroll", ScrollTrigger.update);
     const tick = (time: number) => instance.raf(time * 1000);
     gsap.ticker.add(tick);
