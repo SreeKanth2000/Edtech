@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { brand } from "@/config/brand";
 import { Hero, HERO_SUB } from "@/components/marketing/hero";
+import { Journey } from "@/components/marketing/journey";
 import { PlanetWorld } from "@/components/marketing/planet-world";
 
 export const metadata: Metadata = {
@@ -13,6 +14,7 @@ export default function Home() {
   return (
     <PlanetWorld>
       <Hero />
+      <Journey />
     </PlanetWorld>
   );
 }

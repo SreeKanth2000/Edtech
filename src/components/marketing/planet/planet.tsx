@@ -70,7 +70,8 @@ function buildPlanet() {
 const treeGeo = crumple(new THREE.ConeGeometry(0.06, 0.17, 5), 0.02, 3);
 const trunkGeo = new THREE.CylinderGeometry(0.015, 0.02, 0.06, 5);
 
-export function Planet() {
+/** The planet. Children sit in its floating but non-spinning group (journey props). */
+export function Planet({ children }: { children?: React.ReactNode }) {
   const spin = useRef<THREE.Group>(null);
   const root = useRef<THREE.Group>(null);
   const { geo, land } = useMemo(buildPlanet, []);
@@ -109,6 +110,7 @@ export function Planet() {
         ))}
         <School dir={school} />
       </group>
+      {children}
     </group>
   );
 }

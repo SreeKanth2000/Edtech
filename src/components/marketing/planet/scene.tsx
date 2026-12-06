@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { intro } from "../site-status";
 import { Bubbles } from "./bubbles";
 import { PaperObjects } from "./paper-objects";
+import { JourneyProps } from "./journey-props";
 import { Planet } from "./planet";
 import { CameraRig } from "./camera-rig";
 import { now, stage } from "./state";
@@ -53,7 +54,9 @@ export default function PlanetScene({ tier, frozen, active, eventSource, onReady
       </Environment>
 
       <Parallax frozen={frozen}>
-        <Planet />
+        <Planet>
+          <JourneyProps />
+        </Planet>
         <PaperObjects count={budget.objects} onSelect={onSelectSubject} interactive />
         <Bubbles count={budget.bubbles} transmission={budget.transmission} interactive={!frozen} />
       </Parallax>

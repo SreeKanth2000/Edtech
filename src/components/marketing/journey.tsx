@@ -1,0 +1,227 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { DUR, EASE, gsap, ScrollTrigger, useGSAP } from "@/lib/motion";
+import { Accent } from "./accent";
+import { MarketingButton } from "./button";
+import { PlanetIllustration } from "./planet/planet-illustration";
+import { stage } from "./planet/state";
+import { detectTier } from "./planet/tier";
+import { Reveal } from "./reveal";
+import { bootFlags } from "./site-status";
+import { scrollToTarget, useLenis } from "./smooth-scroll";
+
+const STOPS = [
+  {
+    rail: "1–5",
+    label: "Classes 1 to 5",
+    title: "Curious *b*eginnings.",
+    body: "Strong foundations in reading, numbers and the world around us, through short lessons and playful practice.",
+    cta: "See Class 1–5 courses",
+    href: "/courses?classes=1-5",
+    still: "beginnings",
+  },
+  {
+    rail: "6–8",
+    label: "Classes 6 to 8",
+    title: "Build real *u*nderstanding.",
+    body: "Concepts explained step by step, with regular quizzes that show exactly what's clicked and what needs another look.",
+    cta: "See Class 6–8 courses",
+    href: "/courses?classes=6-8",
+    still: "understanding",
+  },
+  {
+    rail: "9–12",
+    label: "Classes 9 to 12",
+    title: "Ace the *b*oards.",
+    body: "Board-exam focus, chapter tests and mock exams, with teachers who answer your doubts.",
+    cta: "See Class 9–12 courses",
+    href: "/courses?classes=9-12",
+    still: "boards",
+  },
+] as const;
+
+/**
+ * Scroll journey, Class 1 to Class 12 (spec §4). The server renders three
+ * ordinary stacked sections with still images: that is also the version for
+ * reduced motion and low-tier devices. Otherwise the section pins for 300%
+ * of the viewport (200% on phones) and scroll drives the 3D camera through
+ * three stops while the matching text panel slides in.
+ */
+export function Journey() {
+  const [pinned, setPinned] = useState(false);
+
+  useEffect(() => {
+    if (bootFlags().motionOk && detectTier() !== "low") setPinned(true);
+  }, []);
+
+  return pinned ? <PinnedJourney /> : <StaticJourney />;
+}
+
+function Heading() {
+  return (
+    <h2 className="font-display text-sm font-medium tracking-[0.14em] text-brand-strong uppercase">
+      Your journey · Class 1 to Class 12
+    </h2>
+  );
+}
+
+function StopText({ stop, as: Tag = "h3" }: { stop: (typeof STOPS)[number]; as?: "h3" }) {
+  return (
+    <>
+      <p className="font-display text-base font-medium text-muted">{stop.label}</p>
+      <Tag className="mt-2 font-display text-h2 font-semibold tracking-tight text-ink">
+        <Accent text={stop.title} />
+      </Tag>
+      <p className="mt-4 max-w-[28rem] text-body text-muted">{stop.body}</p>
+      <div className="mt-7">
+        <MarketingButton href={stop.href} variant="secondary">
+          {stop.cta}
+        </MarketingButton>
+      </div>
+    </>
+  );
+}
+
+/** Reduced motion / low tier / no JS: three stacked sections, each with a still of its scene. */
+function StaticJourney() {
+  return (
+    <section id="journey" className="relative bg-bg">
+      <div className="container-site section-pad">
+        <Heading />
+        <div className="mt-10 space-y-24 md:space-y-32">
+          {STOPS.map((stop, i) => (
+            <Reveal key={stop.rail} className={`grid items-center gap-10 md:grid-cols-2 ${i % 2 ? "md:[&>*:first-child]:order-2" : ""}`}>
+              <div>
+                <StopText stop={stop} />
+              </div>
+              <PlanetIllustration variant={stop.still} className="mx-auto w-full max-w-[420px]" />
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Pinned, scroll-driven journey over the 3D planet. */
+function PinnedJourney() {
+  const root = useRef<HTMLElement>(null);
+  const pin = useRef<ScrollTrigger | null>(null);
+  const [active, setActive] = useState(0);
+  const lenis = useLenis();
+
+  useGSAP(
+    () => {
+      const phone = window.innerWidth < 768;
+      // Hero → first stop as the section scrolls up into view.
+      ScrollTrigger.create({
+        trigger: root.current,
+        start: "top bottom",
+        end: "top top",
+        onUpdate: (s) => {
+          if (!pin.current?.isActive) stage.journey = s.progress;
+        },
+      });
+      // Pinned: stops 1 → 3.
+      pin.current = ScrollTrigger.create({
+        trigger: root.current,
+        start: "top top",
+        end: phone ? "+=200%" : "+=300%",
+        pin: true,
+        anticipatePin: 1,
+        onUpdate: (s) => {
+          stage.journey = 1 + 2 * s.progress;
+          setActive(Math.round(s.progress * 2));
+        },
+        onLeave: () => (stage.journey = 3),
+      });
+      ScrollTrigger.refresh();
+      return () => {
+        stage.journey = 0;
+        pin.current = null;
+      };
+    },
+    { scope: root },
+  );
+
+  // Cross-fade the panels and slide them 24 px.
+  useGSAP(
+    () => {
+      gsap.utils.toArray<HTMLElement>("[data-stop]", root.current).forEach((panel, i) => {
+        gsap.to(panel, {
+          opacity: i === active ? 1 : 0,
+          y: i === active ? 0 : i < active ? -24 : 24,
+          duration: DUR.base,
+          ease: EASE.inOut,
+          overwrite: true,
+        });
+      });
+    },
+    { scope: root, dependencies: [active] },
+  );
+
+  const goTo = (i: number) => {
+    const st = pin.current;
+    if (!st) return;
+    scrollToTarget(lenis, st.start + ((st.end - st.start) * i) / 2 + 2);
+  };
+
+  return (
+    <section ref={root} id="journey" aria-label="Your journey, Class 1 to Class 12" className="relative h-svh overflow-hidden">
+      <div className="container-site relative flex h-full flex-col justify-end pb-6 md:justify-center md:pb-0">
+        <div className="relative md:w-[min(42%,30rem)]">
+          <div className="mb-5 hidden md:block">
+            <Heading />
+          </div>
+          {/* Panels stack in one grid cell; only the active one is visible and focusable. */}
+          <div className="grid">
+            {STOPS.map((stop, i) => (
+              <div
+                key={stop.rail}
+                data-stop
+                inert={i !== active}
+                aria-hidden={i !== active}
+                style={{ opacity: i === 0 ? 1 : 0 }}
+                className="[grid-area:1/1] rounded-3xl bg-surface/88 p-6 shadow-[0_20px_50px_-30px_rgba(27,35,64,0.45)] ring-1 ring-ink/6 backdrop-blur-md md:bg-transparent md:p-0 md:shadow-none md:ring-0 md:backdrop-blur-none"
+              >
+                <StopText stop={stop} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Progress rail: three labelled dots; click to jump to a stop. */}
+      <nav aria-label="Journey stops" className="absolute top-[30%] right-[clamp(12px,3vw,40px)] -translate-y-1/2 md:top-1/2 md:right-[clamp(20px,4vw,56px)]">
+        <ol className="relative flex flex-col items-end gap-6">
+          <span aria-hidden className="absolute top-2 right-[7px] bottom-2 w-0.5 rounded-full bg-ink/10" />
+          {STOPS.map((stop, i) => (
+            <li key={stop.rail}>
+              <button
+                type="button"
+                onClick={() => goTo(i)}
+                aria-current={i === active ? "step" : undefined}
+                aria-label={`Go to ${stop.label}`}
+                className="group relative flex items-center gap-3 rounded-full py-1 pl-2"
+              >
+                <span
+                  className={`font-display text-sm font-semibold tabular-nums transition-colors ${
+                    i === active ? "text-ink" : "text-muted group-hover:text-ink"
+                  }`}
+                >
+                  {stop.rail}
+                </span>
+                <span
+                  className={`relative block size-4 rounded-full border-2 transition-all duration-300 ${
+                    i === active ? "scale-110 border-brand-strong bg-brand-strong" : "border-ink/30 bg-surface group-hover:border-ink/60"
+                  }`}
+                />
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+    </section>
+  );
+}

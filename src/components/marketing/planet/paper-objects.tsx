@@ -5,6 +5,7 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { crumple, edgeMaterial, edges, overDomControl, PAPER, paperMaterial } from "./paper";
+import { stopWeight } from "./journey-props";
 import { backOut, introProgress, stage } from "./state";
 
 type Part = { geo: THREE.BufferGeometry; color: string; position?: [number, number, number]; rotation?: [number, number, number] };
@@ -143,7 +144,9 @@ function Orbiter({
     }
     if (def.key === "plane") body.current.rotation.set(0, -a, Math.sin(a * 2) * 0.25); // fly along the orbit
     // Pops out from behind the planet, 0.08 s apart, after the planet's own intro.
-    const target = backOut(introProgress(0.5 + index * 0.08, 0.6)) * (hovered ? 1.15 : 1);
+    // Stop 2 of the journey (Classes 6–8): the atom and globe grow larger.
+    const grow = def.key === "atom" || def.key === "globe" ? 1 + 0.7 * stopWeight(2) : 1;
+    const target = backOut(introProgress(0.5 + index * 0.08, 0.6)) * (hovered ? 1.15 : 1) * grow;
     scale.current += (target - scale.current) * Math.min(1, delta * 12);
     carrier.current.scale.setScalar(scale.current);
   });
