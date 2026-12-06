@@ -1,8 +1,17 @@
+import { CATALOGUE } from "@/lib/content/catalogue";
 import { MarketingButton } from "./button";
 import { Reveal, SplitHeading } from "./reveal";
 
 export const HERO_SUB =
   "Short video lessons, notes, quizzes and exam practice from expert teachers, mapped to your Economics syllabus.";
+
+/** Facts only, derived from the syllabus files: no invented student counts or results. */
+const HERO_FACTS = [
+  { value: String(CATALOGUE.length), label: "Economics qualifications" },
+  { value: String(CATALOGUE.reduce((n, q) => n + q.unitCount, 0)), label: "syllabus units mapped" },
+  { value: "Free", label: "preview lessons" },
+  { value: "Q&A", label: "with teachers under every lesson" },
+];
 
 /**
  * Hero (spec §3). Server-rendered: the text and buttons are in the HTML and
@@ -46,6 +55,15 @@ export function Hero() {
             <MarketingButton href="/courses" variant="secondary" size="lg" className="w-full sm:w-auto">
               Browse courses
             </MarketingButton>
+          </Reveal>
+
+          <Reveal as="ul" mode="intro" delay={0.55} stagger={0.06} className="mt-8 grid max-w-[30rem] grid-cols-2 gap-2 sm:grid-cols-4 md:max-w-none">
+            {HERO_FACTS.map((f) => (
+              <li key={f.label} className="rounded-2xl bg-surface/80 px-3 py-2.5 ring-1 ring-ink/8 backdrop-blur">
+                <p className="font-display text-lg leading-tight font-semibold text-ink">{f.value}</p>
+                <p className="text-xs leading-snug text-muted">{f.label}</p>
+              </li>
+            ))}
           </Reveal>
         </div>
       </div>

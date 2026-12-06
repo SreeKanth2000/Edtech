@@ -56,7 +56,86 @@ const QUESTIONS: { q: string; a: ReactNode }[] = [
       </>
     ),
   },
+  {
+    q: "Are assignments marked by a real teacher?",
+    a: "Yes. Upload your answer and your teacher marks it, with written feedback you can see in your grades.",
+  },
+  {
+    q: "Can I see how I'm doing?",
+    a: "Your dashboard shows finished lessons, quiz scores and assignment marks for every course you're enrolled in.",
+  },
+  {
+    q: "Which syllabus version do you follow?",
+    a: "IGCSE 0455 follows the 2027–2029 syllabus and IB DP Economics the guide for first assessment 2022. Each course page names its version.",
+  },
+  {
+    // TODO(owner): confirm who teaches each qualification, then name them here.
+    q: "Who are the teachers?",
+    a: "Economics teachers experienced with the IB and Cambridge syllabi. Each course page introduces its teacher.",
+  },
 ];
+
+/** One column of the two-column accordion; `start` offsets the ids so open state is shared. */
+function Column({
+  items,
+  start,
+  open,
+  setOpen,
+  uid,
+}: {
+  items: typeof QUESTIONS;
+  start: number;
+  open: number | null;
+  setOpen: (i: number | null) => void;
+  uid: string;
+}) {
+  return (
+    <Reveal as="ul" stagger={0.05} className="border-t-2 border-ink/10">
+      {items.map(({ q, a }, k) => {
+        const i = start + k;
+        const isOpen = open === i;
+        return (
+          <li key={q} className="border-b-2 border-ink/10">
+            <h3>
+              <button
+                type="button"
+                id={`${uid}-b${i}`}
+                aria-expanded={isOpen}
+                aria-controls={`${uid}-p${i}`}
+                onClick={() => setOpen(isOpen ? null : i)}
+                className="group flex w-full items-center justify-between gap-6 py-4 text-left font-display text-lg font-semibold text-ink focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-strong md:py-5"
+              >
+                <span className="transition-colors group-hover:text-brand-strong">{q}</span>
+                <span
+                  aria-hidden
+                  className={`relative grid size-9 shrink-0 place-items-center rounded-full transition-[background-color,rotate] duration-300 ${
+                    isOpen ? "rotate-45 bg-accent" : "bg-ink/6 group-hover:bg-ink/10"
+                  }`}
+                >
+                  <span className="absolute h-0.5 w-3.5 rounded-full bg-ink" />
+                  <span className="absolute h-3.5 w-0.5 rounded-full bg-ink" />
+                </span>
+              </button>
+            </h3>
+            <div
+              id={`${uid}-p${i}`}
+              role="region"
+              aria-labelledby={`${uid}-b${i}`}
+              inert={!isOpen}
+              className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+              }`}
+            >
+              <div className="overflow-hidden">
+                <p className="max-w-[60ch] pr-12 pb-5 text-body text-muted">{a}</p>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </Reveal>
+  );
+}
 
 /**
  * FAQ (spec §10): same accessible disclosure pattern as Subjects, one open at
@@ -65,56 +144,19 @@ const QUESTIONS: { q: string; a: ReactNode }[] = [
 export function Faq() {
   const uid = useId();
   const [open, setOpen] = useState<number | null>(null);
+  const half = Math.ceil(QUESTIONS.length / 2);
 
   return (
     <section id="faq" className="relative z-10 scroll-mt-20 bg-bg">
-      <div className="container-site section-pad grid gap-10 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-16">
-        <div>
-          <SplitHeading text="Questions, *a*nswered." className="font-display text-h2 font-semibold tracking-tight text-ink md:sticky md:top-28" />
+      <div className="container-site section-pad-compact">
+        <SplitHeading text="Questions, *a*nswered." className="font-display text-h2 font-semibold tracking-tight text-ink" />
+        <div className="mt-8 grid gap-x-12 md:mt-10 md:grid-cols-2 md:items-start">
+          <Column items={QUESTIONS.slice(0, half)} start={0} open={open} setOpen={setOpen} uid={uid} />
+          {/* On phones the second column continues the first list, so drop its top rule. */}
+          <div className="-mt-0.5 md:mt-0">
+            <Column items={QUESTIONS.slice(half)} start={half} open={open} setOpen={setOpen} uid={uid} />
+          </div>
         </div>
-        <Reveal as="ul" stagger={0.05} className="border-t-2 border-ink/10">
-          {QUESTIONS.map(({ q, a }, i) => {
-            const isOpen = open === i;
-            return (
-              <li key={q} className="border-b-2 border-ink/10">
-                <h3>
-                  <button
-                    type="button"
-                    id={`${uid}-b${i}`}
-                    aria-expanded={isOpen}
-                    aria-controls={`${uid}-p${i}`}
-                    onClick={() => setOpen(isOpen ? null : i)}
-                    className="group flex w-full items-center justify-between gap-6 py-5 text-left font-display text-lg font-semibold text-ink focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-strong md:py-6 md:text-xl"
-                  >
-                    <span className="transition-colors group-hover:text-brand-strong">{q}</span>
-                    <span
-                      aria-hidden
-                      className={`relative grid size-9 shrink-0 place-items-center rounded-full transition-[background-color,rotate] duration-300 ${
-                        isOpen ? "rotate-45 bg-accent" : "bg-ink/6 group-hover:bg-ink/10"
-                      }`}
-                    >
-                      <span className="absolute h-0.5 w-3.5 rounded-full bg-ink" />
-                      <span className="absolute h-3.5 w-0.5 rounded-full bg-ink" />
-                    </span>
-                  </button>
-                </h3>
-                <div
-                  id={`${uid}-p${i}`}
-                  role="region"
-                  aria-labelledby={`${uid}-b${i}`}
-                  inert={!isOpen}
-                  className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                    isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                  }`}
-                >
-                  <div className="overflow-hidden">
-                    <p className="max-w-[60ch] pr-12 pb-6 text-body text-muted">{a}</p>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </Reveal>
       </div>
     </section>
   );

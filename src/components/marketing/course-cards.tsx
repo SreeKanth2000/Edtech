@@ -180,7 +180,7 @@ export function CourseRail({ courses }: { courses: CourseCardData[] }) {
   };
 
   return (
-    <div className="mt-10 md:mt-14">
+    <div className="mt-8 md:mt-10">
       <ul
         ref={list}
         data-reveal="scroll"

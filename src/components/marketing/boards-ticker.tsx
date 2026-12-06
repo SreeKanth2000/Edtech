@@ -97,7 +97,7 @@ export function BoardsTicker() {
   );
 
   return (
-    <section ref={root} aria-labelledby="ticker-h" className="relative z-10 overflow-hidden bg-bg py-12 md:py-20">
+    <section ref={root} aria-labelledby="ticker-h" className="relative z-10 overflow-hidden bg-bg py-8 md:py-12">
       <h2 id="ticker-h" className="sr-only">
         Boards and subjects we cover
       </h2>

@@ -45,7 +45,7 @@ export function BookCover() {
   );
 
   return (
-    <section ref={root} aria-hidden data-cover className="relative h-[170svh] md:h-[190svh]">
+    <section ref={root} aria-hidden data-cover className="relative h-[125svh] md:h-[135svh]">
       <div className="sticky top-0 flex h-svh items-center justify-center overflow-hidden">
         {/* CSS stand-in for the 3D book. */}
         <div data-css-cover className="relative aspect-[3/4] w-[min(64vw,46svh,340px)] transition-opacity duration-700 [perspective:1400px]">

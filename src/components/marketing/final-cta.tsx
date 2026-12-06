@@ -10,7 +10,7 @@ import { Reveal, SplitHeading } from "./reveal";
  */
 export function FinalCta() {
   return (
-    <section className="relative z-10 flex min-h-[150svh] flex-col justify-end pb-[18svh] md:min-h-[170svh]">
+    <section className="relative z-10 flex min-h-[105svh] flex-col justify-end pb-[12svh] md:min-h-[115svh]">
       <div className="container-site relative text-center">
         <Reveal>
           <p className="font-accent text-2xl text-ink/80 italic md:text-3xl">and so, the story begins…</p>

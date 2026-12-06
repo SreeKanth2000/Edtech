@@ -33,7 +33,7 @@ function PaperIcon({ color, glyph }: { color: string; glyph: string }) {
 export function Subjects() {
   const root = useRef<HTMLElement>(null);
   const uid = useId();
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(0);
   const [leaving, setLeaving] = useState<number | null>(null);
 
   const toggle = (i: number) => {
@@ -70,10 +70,10 @@ export function Subjects() {
 
   return (
     <section ref={root} id="subjects" className="relative z-10 bg-bg" onMouseLeave={() => (stage.focusSubject = open ?? -1)}>
-      <div className="container-site section-pad">
+      <div className="container-site section-pad-compact">
         <SplitHeading text="Three syllabi, *o*ne place." className="font-display text-h2 font-semibold tracking-tight text-ink" />
 
-        <Reveal as="ul" stagger={0.06} className="mt-10 border-t-2 border-ink/10 md:mt-14 lg:max-w-[60%]">
+        <Reveal as="ul" stagger={0.06} className="mt-8 border-t-2 border-ink/10 md:mt-10 lg:max-w-[60%]">
           {SUBJECTS.map((s, i) => {
             const isOpen = open === i;
             const shown = isOpen || leaving === i;
@@ -88,7 +88,7 @@ export function Subjects() {
                     onClick={() => toggle(i)}
                     onMouseEnter={() => (stage.focusSubject = i)}
                     onFocus={() => (stage.focusSubject = i)}
-                    className="group relative flex w-full items-center gap-4 overflow-hidden py-5 text-left focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-strong md:gap-6 md:py-7"
+                    className="group relative flex w-full items-center gap-4 overflow-hidden py-4 text-left focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-strong md:gap-6 md:py-5"
                   >
                     {/* Hover: the subject's colour fills the row from the left. */}
                     <span
@@ -98,7 +98,7 @@ export function Subjects() {
                     />
                     <span className="relative flex flex-1 items-center gap-4 transition-transform duration-350 ease-out group-hover:translate-x-3 motion-reduce:transition-none md:gap-6">
                       <PaperIcon color={s.color} glyph={s.glyph} />
-                      <span className="font-display text-[clamp(1.6rem,1.1rem+2.4vw,3.25rem)] leading-tight font-semibold tracking-tight text-ink">
+                      <span className="font-display text-[clamp(1.5rem,1.1rem+1.8vw,2.6rem)] leading-tight font-semibold tracking-tight text-ink">
                         {s.name}
                       </span>
                     </span>
@@ -130,6 +130,17 @@ export function Subjects() {
                       style={{ background: `color-mix(in oklab, ${s.color} 14%, var(--surface))` }}
                     >
                       <p className="text-body text-ink/85">{s.body}</p>
+                      <p className="mt-4 font-display text-xs font-semibold tracking-[0.14em] text-ink/70 uppercase">
+                        Syllabus units · {s.version}
+                      </p>
+                      <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+                        {s.units.map((u) => (
+                          <li key={u} className="flex gap-2 text-sm text-ink/85">
+                            <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
+                            {u}
+                          </li>
+                        ))}
+                      </ul>
                       <div className="mt-4 flex flex-wrap items-center gap-2">
                         {s.chips.map((c) => (
                           <span key={c} className="rounded-full bg-surface px-3 py-1 font-display text-sm font-semibold text-ink ring-1 ring-ink/10">

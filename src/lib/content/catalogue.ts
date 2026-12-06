@@ -20,6 +20,8 @@ export type CatalogueEntry = {
   syllabusVersion: string;
   summary: string;
   unitCount: number;
+  /** Unit titles in syllabus order, without repeats (AS and A Level share some titles). */
+  unitTitles: string[];
 };
 
 type SyllabusJson = {
@@ -35,7 +37,7 @@ type SyllabusJson = {
     position: number;
     summary?: string;
   };
-  units: unknown[];
+  units: { title: string }[];
 };
 
 const toEntry = (s: SyllabusJson): CatalogueEntry => ({
@@ -50,6 +52,7 @@ const toEntry = (s: SyllabusJson): CatalogueEntry => ({
   syllabusVersion: s.qualification.syllabus_version,
   summary: s.qualification.summary ?? "",
   unitCount: s.units.length,
+  unitTitles: [...new Set(s.units.map((u) => u.title))],
 });
 
 /** In the order set by each file's qualification.position (IGCSE, AS & A Level, IBDP). */

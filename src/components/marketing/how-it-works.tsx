@@ -2,8 +2,20 @@
 
 import { useRef } from "react";
 import { DUR, EASE, gsap, REVEAL, ScrollTrigger, STAGGER, useGSAP } from "@/lib/motion";
-import { SplitHeading } from "./reveal";
+import { Reveal, SplitHeading } from "./reveal";
 import { bootFlags } from "./site-status";
+
+/** Features the portal actually ships (student hub, phase 3). */
+const INCLUDES = [
+  { mark: "▶", color: "#69b4ff", title: "Video lessons", body: "Short recorded lessons per topic. Pause, rewind and rewatch any time." },
+  { mark: "¶", color: "#ffd25e", title: "Clear notes", body: "Written notes and worked diagrams alongside every video." },
+  { mark: "✓", color: "#5fd6a5", title: "Topic quizzes", body: "Instant marking with the correct answer and an explanation." },
+  { mark: "✎", color: "#ff8a7e", title: "Marked assignments", body: "Exam-style tasks your teacher marks with written feedback." },
+  { mark: "?", color: "#69b4ff", title: "Ask a doubt", body: "Post a question under any lesson; your teacher replies there." },
+  { mark: "%", color: "#ffd25e", title: "Progress tracking", body: "See finished lessons, quiz scores and grades in one place." },
+  { mark: "◎", color: "#5fd6a5", title: "Syllabus mapped", body: "Every lesson sits under its official syllabus unit and topic." },
+  { mark: "⌂", color: "#ff8a7e", title: "Any device", body: "Phone, tablet or laptop, in any modern browser." },
+] as const;
 
 const STEPS = [
   { title: "Pick your syllabus", body: "Choose IBDP, IGCSE or AS & A Level Economics. Watch a free lesson first.", art: "map" },
@@ -207,10 +219,10 @@ export function HowItWorks() {
 
   return (
     <section ref={root} id="how-it-works" className="relative z-10 scroll-mt-20 bg-bg">
-      <div className="container-site section-pad">
+      <div className="container-site section-pad-compact">
         <SplitHeading text="Learning that *f*its your day." className="max-w-[16ch] font-display text-h2 font-semibold tracking-tight text-ink" />
 
-        <div className="relative mt-12 md:mt-20">
+        <div className="relative mt-10 md:mt-16">
           {/* Dashed paper-plane route joining the cards (desktop). */}
           <svg aria-hidden className="pointer-events-none absolute -top-14 left-0 hidden h-28 w-full md:block" viewBox="0 0 1000 110" preserveAspectRatio="none">
             <path
@@ -237,9 +249,9 @@ export function HowItWorks() {
                 <li
                   key={s.title}
                   data-step
-                  className="relative flex flex-col rounded-[28px] bg-surface p-6 shadow-[0_6px_0_rgba(27,35,64,0.06),0_30px_60px_-40px_rgba(27,35,64,0.5)] ring-1 ring-ink/6 md:p-8"
+                  className="relative flex flex-col rounded-[28px] bg-surface p-6 shadow-[0_6px_0_rgba(27,35,64,0.06),0_30px_60px_-40px_rgba(27,35,64,0.5)] ring-1 ring-ink/6 md:p-7"
                 >
-                  <div className="grid h-48 place-items-center rounded-2xl bg-[linear-gradient(160deg,#fff4e0,#eaf3ff)]">
+                  <div className="grid h-40 place-items-center rounded-2xl bg-[linear-gradient(160deg,#fff4e0,#eaf3ff)]">
                     <Art />
                   </div>
                   <span
@@ -249,7 +261,7 @@ export function HowItWorks() {
                   >
                     {i + 1}
                   </span>
-                  <h3 className="mt-6 font-display text-h3 font-semibold text-ink">
+                  <h3 className="mt-5 font-display text-h3 font-semibold text-ink">
                     <span className="sr-only">Step {i + 1}: </span>
                     {s.title}
                   </h3>
@@ -259,6 +271,24 @@ export function HowItWorks() {
             })}
           </ol>
         </div>
+
+        <h3 className="mt-14 font-display text-sm font-medium tracking-[0.14em] text-brand-strong uppercase md:mt-16">
+          What every course includes
+        </h3>
+        <Reveal as="ul" stagger={STAGGER.card / 2} className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {INCLUDES.map((f) => (
+            <li
+              key={f.title}
+              className="group rounded-2xl bg-surface p-5 ring-1 ring-ink/6 shadow-[0_6px_0_rgba(27,35,64,0.06),0_24px_50px_-36px_rgba(27,35,64,0.5)] transition-shadow duration-300 hover:shadow-[0_6px_0_rgba(27,35,64,0.06),0_40px_70px_-34px_rgba(27,35,64,0.55)]"
+            >
+              <span aria-hidden className="grid size-9 place-items-center rounded-lg font-display text-sm font-bold text-ink" style={{ background: f.color }}>
+                {f.mark}
+              </span>
+              <p className="mt-3 font-display text-lg font-semibold text-ink">{f.title}</p>
+              <p className="mt-1 text-sm text-muted">{f.body}</p>
+            </li>
+          ))}
+        </Reveal>
       </div>
     </section>
   );

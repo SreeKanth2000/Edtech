@@ -41,13 +41,13 @@ function Check({ light }: { light?: boolean }) {
 export function PricingPreview() {
   return (
     <section id="pricing" className="relative z-10 scroll-mt-20 bg-bg">
-      <div className="container-site section-pad">
+      <div className="container-site section-pad-compact">
         <div className="mx-auto max-w-2xl text-center">
           <SplitHeading text="Simple, *h*onest pricing." className="font-display text-h2 font-semibold tracking-tight text-ink" />
           <p className="mt-4 text-body text-muted">Pay once per course. No hidden fees. Prices include 18% GST.</p>
         </div>
 
-        <Reveal as="ul" stagger={0.1} className="mt-12 grid items-stretch gap-6 md:mt-16 md:grid-cols-3 md:gap-8">
+        <Reveal as="ul" stagger={0.1} className="mt-10 grid items-stretch gap-6 md:mt-12 md:grid-cols-3 md:gap-8">
           {SAMPLE_PLANS.map((p) => {
             const hi = "popular" in p && p.popular;
             return (
@@ -86,7 +86,7 @@ export function PricingPreview() {
             );
           })}
         </Reveal>
-        <p className="mt-8 text-center text-sm text-muted">Sample prices, final pricing coming soon.</p>
+        <p className="mt-6 text-center text-sm text-muted">Sample prices, final pricing coming soon.</p>
       </div>
     </section>
   );

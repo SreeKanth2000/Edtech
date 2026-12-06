@@ -18,4 +18,7 @@ export const SUBJECTS = CATALOGUE.map((q) => ({
   ...(LOOK[q.id] ?? FALLBACK),
   body: q.summary,
   chips: [q.boardName, q.levels.join(" and ")],
+  units: q.unitTitles,
+  unitCount: q.unitCount,
+  version: q.syllabusVersion,
 }));

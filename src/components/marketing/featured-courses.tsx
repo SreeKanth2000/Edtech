@@ -70,7 +70,7 @@ export async function FeaturedCourses() {
   const courses = await loadCourses();
   return (
     <section id="courses" className="relative z-10 scroll-mt-20 bg-bg">
-      <div className="container-site section-pad">
+      <div className="container-site section-pad-compact">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <SplitHeading text="Start with a *f*avourite." className="font-display text-h2 font-semibold tracking-tight text-ink" />
           <Link href="/courses" className="link-draw font-display text-lg font-semibold text-brand-strong">

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { brand } from "@/config/brand";
+import { AtAGlance } from "@/components/marketing/at-a-glance";
 import { BookCover } from "@/components/marketing/book-cover";
 import { BoardsTicker } from "@/components/marketing/boards-ticker";
 import { ChapterBreak } from "@/components/marketing/chapter-break";
@@ -47,6 +48,7 @@ export default function Home() {
 
       <ChapterBreak seg={5} numeral="IV" title="First *l*ight" line="Every syllabus, every topic, ready when you are." tone="day" />
       <div data-seg="6" data-tone="day">
+        <AtAGlance />
         <BoardsTicker />
         <PricingPreview />
         <Faq />

@@ -137,6 +137,10 @@ html[data-scene="3d"] [data-css-cover] {
 @utility section-pad {
   padding-block: clamp(80px, 12vw, 160px);
 }
+/* Homepage sections: tighter, so each screen carries more. */
+@utility section-pad-compact {
+  padding-block: clamp(48px, 6vw, 88px);
+}
 
 /* Accent letters: serif italic, slightly larger so they sit with the rounded display font. */
 .accent-letter {

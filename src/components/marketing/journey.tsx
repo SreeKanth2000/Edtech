@@ -87,9 +87,9 @@ function StopText({ stop, as: Tag = "h3" }: { stop: (typeof STOPS)[number]; as?:
 function StaticJourney() {
   return (
     <section id="journey" className="relative bg-bg">
-      <div className="container-site section-pad">
+      <div className="container-site section-pad-compact">
         <Heading />
-        <div className="mt-10 space-y-24 md:space-y-32">
+        <div className="mt-10 space-y-16 md:space-y-20">
           {STOPS.map((stop, i) => (
             <Reveal key={stop.rail} className={`grid items-center gap-10 md:grid-cols-2 ${i % 2 ? "md:[&>*:first-child]:order-2" : ""}`}>
               <div>
@@ -128,7 +128,7 @@ function PinnedJourney() {
       pin.current = ScrollTrigger.create({
         trigger: root.current,
         start: "top top",
-        end: phone ? "+=200%" : "+=300%",
+        end: phone ? "+=150%" : "+=200%",
         pin: true,
         anticipatePin: 1,
         // Measured first, so every trigger further down the page accounts for the pin spacing.
