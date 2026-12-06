@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { brand } from "@/config/brand";
 import { HowItWorks } from "@/components/marketing/how-it-works";
+import { FeaturedCourses } from "@/components/marketing/featured-courses";
 import { Hero, HERO_SUB } from "@/components/marketing/hero";
 import { Journey } from "@/components/marketing/journey";
 import { PlanetWorld } from "@/components/marketing/planet-world";
@@ -22,6 +23,7 @@ export default function Home() {
       </PlanetWorld>
       <Subjects />
       <HowItWorks />
+      <FeaturedCourses />
     </>
   );
 }
