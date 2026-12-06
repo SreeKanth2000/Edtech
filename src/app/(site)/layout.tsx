@@ -1,3 +1,6 @@
+import "lenis/dist/lenis.css";
+import { SmoothScroll } from "@/components/marketing/smooth-scroll";
+
 /**
  * Marketing pages (home, courses, pricing, legal…). Light theme only, per the
  * Milestone 2 brief: data-theme="light" keeps the light palette even when the
@@ -7,7 +10,7 @@
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
     <div data-theme="light" className="min-h-dvh bg-bg text-ink">
-      {children}
+      <SmoothScroll>{children}</SmoothScroll>
     </div>
   );
 }
