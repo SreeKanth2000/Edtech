@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { brand } from "@/config/brand";
 import { HowItWorks } from "@/components/marketing/how-it-works";
+import { BoardsTicker } from "@/components/marketing/boards-ticker";
 import { FeaturedCourses } from "@/components/marketing/featured-courses";
 import { Hero, HERO_SUB } from "@/components/marketing/hero";
 import { Journey } from "@/components/marketing/journey";
@@ -24,6 +25,7 @@ export default function Home() {
       <Subjects />
       <HowItWorks />
       <FeaturedCourses />
+      <BoardsTicker />
     </>
   );
 }
