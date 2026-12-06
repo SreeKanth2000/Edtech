@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Teacher dashboard" };
 
-type TeacherCourse = { id: string; title: string; status: string; class_level: number; subject: string };
+type TeacherCourse = { id: string; title: string; status: string; qualification_id: string | null; subject: string };
 
 const STATUS_STYLE: Record<string, string> = {
   draft: "bg-line text-muted",
@@ -22,7 +22,7 @@ export default async function TeacherDashboard() {
   const [{ data: rows }, { count: toGrade }, { count: openDoubts }] = await Promise.all([
     supabase
       .from("course_teachers")
-      .select("course:courses(id, title, status, class_level, subject)")
+      .select("course:courses(id, title, status, qualification_id, subject)")
       .eq("teacher_id", user.id),
     supabase.from("submissions").select("id", { count: "exact", head: true }).is("graded_at", null),
     supabase.from("doubts").select("id", { count: "exact", head: true }).eq("status", "open"),
@@ -54,7 +54,7 @@ export default async function TeacherDashboard() {
               <div className="min-w-0">
                 <p className="truncate font-semibold">{c.title}</p>
                 <p className="text-sm text-muted">
-                  Class {c.class_level} · {c.subject}
+                  {c.qualification_id ?? c.subject}
                 </p>
               </div>
               <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[c.status]}`}>
