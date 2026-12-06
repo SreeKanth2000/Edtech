@@ -171,7 +171,7 @@ function PinnedJourney() {
     <section ref={root} id="journey" aria-label="Your journey, Class 1 to Class 12" className="relative h-svh overflow-hidden">
       <div className="container-site relative flex h-full flex-col justify-end pb-6 md:justify-center md:pb-0">
         <div className="relative md:w-[min(42%,30rem)]">
-          <div className="mb-5 hidden md:block">
+          <div className="sr-only md:not-sr-only md:mb-5">
             <Heading />
           </div>
           {/* Panels stack in one grid cell; only the active one is visible and focusable. */}
