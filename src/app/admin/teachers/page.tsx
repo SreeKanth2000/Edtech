@@ -12,10 +12,13 @@ export default async function AdminTeachers() {
   const supabase = await createClient();
 
   const [{ data: teachers }, { data: courses }, { data: assignments }] = await Promise.all([
-    supabase.from("profiles").select("id, full_name, email").eq("role", "teacher").order("full_name"),
+    supabase.from("profiles").select("id, full_name").eq("role", "teacher").order("full_name"),
     supabase.from("courses").select("id, title").order("title"),
     supabase.from("course_teachers").select("teacher_id, course_id"),
   ]);
+
+  const { data: emailRows } = await supabase.rpc("user_emails", { ids: (teachers ?? []).map((t) => t.id) });
+  const emails = new Map((emailRows as { id: string; email: string }[] | null ?? []).map((r) => [r.id, r.email]));
 
   const assignMap = new Map<string, string[]>();
   for (const a of assignments ?? []) {
@@ -36,7 +39,7 @@ export default async function AdminTeachers() {
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
                   <p className="font-semibold">{t.full_name ?? "—"}</p>
-                  <p className="text-xs text-muted">{t.email ?? "—"}</p>
+                  <p className="text-xs text-muted">{emails.get(t.id) ?? "—"}</p>
                   {assignedTitles.length > 0 && (
                     <p className="mt-1 text-xs text-muted">Courses: {assignedTitles.join(", ")}</p>
                   )}

@@ -16,14 +16,9 @@ export function PromoteForm() {
     setError(""); setDone("");
     startTransition(async () => {
       const supabase = createClient();
-      const { data, error: err } = await supabase
-        .from("profiles")
-        .update({ role: "teacher" })
-        .eq("email", email.trim().toLowerCase())
-        .select("full_name")
-        .single();
-      if (err || !data) { setError("User not found or error: " + (err?.message ?? "unknown")); return; }
-      setDone(`${data.full_name ?? email} is now a teacher.`);
+      const { data: name, error: err } = await supabase.rpc("promote_to_teacher", { p_email: email });
+      if (err) { setError(err.message); return; }
+      setDone(`${(name as string | null) || email} is now a teacher.`);
       setEmail("");
       router.refresh();
     });

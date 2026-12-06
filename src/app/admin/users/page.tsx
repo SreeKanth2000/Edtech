@@ -12,8 +12,10 @@ export default async function AdminUsers() {
 
   const { data: profiles } = await supabase
     .from("profiles")
-    .select("id, full_name, email, role, created_at")
+    .select("id, full_name, role, created_at")
     .order("created_at", { ascending: false });
+  const { data: emailRows } = await supabase.rpc("user_emails", { ids: (profiles ?? []).map((p) => p.id) });
+  const emails = new Map((emailRows as { id: string; email: string }[] | null ?? []).map((r) => [r.id, r.email]));
 
   return (
     <>
@@ -32,7 +34,7 @@ export default async function AdminUsers() {
             {(profiles ?? []).map((p) => (
               <tr key={p.id} className="hover:bg-line/20">
                 <td className="px-5 py-3 font-medium">{p.full_name ?? "—"}</td>
-                <td className="px-5 py-3 text-muted hidden sm:table-cell">{p.email ?? "—"}</td>
+                <td className="px-5 py-3 text-muted hidden sm:table-cell">{emails.get(p.id) ?? "—"}</td>
                 <td className="px-5 py-3">
                   <RoleSelect userId={p.id} current={p.role as string} />
                 </td>
