@@ -1,0 +1,115 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { Component, useCallback, useEffect, useState, type ReactNode, type RefObject } from "react";
+import { prefersReducedMotion } from "@/lib/motion";
+import { sceneReady } from "../site-status";
+import { PlanetIllustration } from "./planet-illustration";
+import { SKY_CSS } from "./sky";
+import { detectTier, forcedTier, type Tier } from "./tier";
+
+// three.js and the scene load after the page's text and buttons, in their own chunk.
+const PlanetScene = dynamic(() => import("./scene"), { ssr: false });
+
+/** Any error inside the 3D scene → static illustration, never a broken hero. */
+class SceneBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
+ * Fixed, full-screen stage behind the hero and the scroll journey. Shows the
+ * static illustration first (server-rendered), then cross-fades to the 3D
+ * scene once it has drawn. Low tier, WebGL errors and a failed frame-rate
+ * check keep the illustration. Pauses rendering whenever `watch` is off
+ * screen or the tab is hidden. Decorative: aria-hidden.
+ */
+export function PlanetStage({
+  watch,
+  eventSource,
+}: {
+  /** The section(s) the stage belongs to: rendering stops when this leaves the viewport. */
+  watch: RefObject<HTMLElement | null>;
+  /** Element whose pointer events reach the scene. */
+  eventSource: RefObject<HTMLElement | null>;
+}) {
+  const router = useRouter();
+  const [tier, setTier] = useState<Tier | null>(null);
+  const [frozen, setFrozen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [fallback, setFallback] = useState(false);
+  const [onScreen, setOnScreen] = useState(true);
+  const [tabVisible, setTabVisible] = useState(true);
+
+  useEffect(() => {
+    const t = detectTier();
+    setTier(t);
+    setFrozen(prefersReducedMotion());
+    if (t === "low") sceneReady.fire();
+  }, []);
+
+  useEffect(() => {
+    const el = watch.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting), { rootMargin: "100px 0px" });
+    io.observe(el);
+    const vis = () => setTabVisible(!document.hidden);
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", vis);
+    };
+  }, [watch]);
+
+  const onReady = useCallback(() => {
+    setReady(true);
+    sceneReady.fire();
+  }, []);
+  const toFallback = useCallback(() => {
+    setFallback(true);
+    sceneReady.fire();
+  }, []);
+  const onSelectSubject = useCallback((subject: string) => router.push(`/courses?subject=${subject}`), [router]);
+
+  const use3D = tier !== null && tier !== "low" && !fallback;
+  const showIllustration = !use3D || !ready;
+
+  return (
+    <div
+      data-scene-root
+      aria-hidden
+      className="pointer-events-none fixed inset-0 z-0 transition-[visibility] duration-0"
+      style={{ visibility: onScreen ? "visible" : "hidden", background: SKY_CSS }}
+    >
+      <PlanetIllustration
+        className={`absolute top-[75%] left-1/2 w-[min(70vw,400px)] -translate-x-1/2 -translate-y-1/2 transition-opacity duration-700 md:top-1/2 md:left-[65%] md:w-[min(46vw,78vh,640px)] ${
+          showIllustration ? "opacity-100" : "opacity-0"
+        }`}
+      />
+      {use3D && (
+        <div className={`absolute inset-0 transition-opacity duration-700 ${ready ? "opacity-100" : "opacity-0"}`}>
+          <SceneBoundary onError={toFallback}>
+            <PlanetScene
+              tier={tier}
+              frozen={frozen}
+              active={onScreen && tabVisible}
+              eventSource={eventSource}
+              onReady={onReady}
+              onLowFrameRate={forcedTier() ? () => {} : toFallback}
+              onSelectSubject={onSelectSubject}
+            />
+          </SceneBoundary>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { brand } from "@/config/brand";
 import { ButtonLink } from "@/components/ui";
 import { MarketingButton } from "@/components/marketing/button";
+import { PlanetWorld } from "@/components/marketing/planet-world";
 import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
 
 /**
@@ -12,7 +13,7 @@ export default async function Home() {
   const user = await getCurrentUser();
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <PlanetWorld className="flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5">
         <Link href="/" className="text-xl font-bold tracking-tight text-brand-strong">
           {brand.name}
@@ -48,6 +49,6 @@ export default async function Home() {
       <footer className="mx-auto w-full max-w-6xl px-5 py-8 text-sm text-muted">
         © {new Date().getFullYear()} {brand.name}
       </footer>
-    </div>
+    </PlanetWorld>
   );
 }
