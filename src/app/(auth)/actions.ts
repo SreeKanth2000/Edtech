@@ -95,13 +95,14 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
     password,
     options: {
       data: { full_name: fullName, class_level: String(classLevel), board },
-      emailRedirectTo: `${await origin()}/auth/callback?next=/onboarding/consent`,
+      emailRedirectTo: `${await origin()}/auth/callback?next=/learn`,
     },
   });
   if (error) return { error: error.message };
 
-  // If email confirmation is off, a session exists already: go straight to consent.
-  if (data.session) redirect("/onboarding/consent");
+  // If email confirmation is off, a session exists already. /learn sends the
+  // student to the consent step first when consent is switched on.
+  if (data.session) redirect("/learn");
   return { message: `Check ${email} for a link to confirm your account.` };
 }
 

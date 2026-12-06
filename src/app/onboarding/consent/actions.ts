@@ -28,7 +28,7 @@ function hashOtp(consentId: string, code: string) {
 async function requirePendingStudent() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/onboarding/consent");
-  if (user.role !== "student" || user.consentVerified) redirect("/learn");
+  if (!user.consentPending) redirect("/learn");
   return user;
 }
 

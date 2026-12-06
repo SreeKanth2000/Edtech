@@ -19,8 +19,9 @@ build plan.
 
 ## Roles
 
-- **Student**: signs up themselves; a parent or guardian confirms by SMS OTP before the
-  student can use the app (DPDP Act). Parents have no account.
+- **Student**: signs up themselves. Optionally (`REQUIRE_PARENT_CONSENT=true`), a parent
+  or guardian confirms by SMS OTP before the student can use the app (DPDP Act). This is
+  off for now. Parents have no account.
 - **Teacher**: created by an admin; sees only assigned courses and their students.
 - **Admin**: full access.
 
@@ -63,8 +64,9 @@ In **Authentication → Providers**:
 npm run dev
 ```
 
-Open http://localhost:3000. Without MSG91 keys, parent consent codes are printed in the
-terminal running `npm run dev`.
+Open http://localhost:3000. Parent consent is off by default (`REQUIRE_PARENT_CONSENT=false`),
+so students go straight to the app after sign-up. If you turn it on without MSG91 keys,
+consent codes are printed in the terminal running `npm run dev`.
 
 ### 5. Make yourself an admin
 
@@ -74,7 +76,7 @@ Sign up once, then in the Supabase SQL Editor:
 update public.profiles set role = 'admin'
 where id = (select id from auth.users where email = 'you@example.com');
 
--- Admins skip the student consent step; remove the student row created at sign-up:
+-- Remove the student row created at sign-up:
 delete from public.students
 where profile_id = (select id from auth.users where email = 'you@example.com');
 ```
@@ -124,6 +126,6 @@ Change `src/config/brand.ts` and the colour tokens at the top of `src/app/global
 ## Deploying
 
 Push to GitHub, import the repo in Vercel, add the variables from `.env.example`, and
-add the production `/auth/callback` URL in Supabase. Set `MSG91_AUTH_KEY` and
-`MSG91_TEMPLATE_ID` (a DLT-approved OTP template) before going live: in production,
-consent SMS fails loudly if these are missing.
+add the production `/auth/callback` URL in Supabase. When you turn on parent consent
+(`REQUIRE_PARENT_CONSENT=true`), also set `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID` (a
+DLT-approved OTP template): in production, consent SMS fails loudly if these are missing.

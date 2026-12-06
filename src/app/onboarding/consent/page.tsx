@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Parent or guardian consent" };
 export default async function ConsentPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/onboarding/consent");
-  if (user.role !== "student" || user.consentVerified) redirect("/learn");
+  if (!user.consentPending) redirect("/learn");
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-5 py-12">
