@@ -11,9 +11,7 @@ type Quiz = { id: string; pass_percent: number; questions: Question[] } | null;
 export function QuizEditor({ lessonId, quiz }: { lessonId: string; quiz: Quiz }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [error] = useState("");
 
-  // Create quiz if it doesn't exist yet
   const createQuiz = () => {
     startTransition(async () => {
       const supabase = createClient();
@@ -39,7 +37,6 @@ export function QuizEditor({ lessonId, quiz }: { lessonId: string; quiz: Quiz })
         <h2 className="font-semibold">Quiz questions</h2>
         <span className="text-sm text-muted">Pass: {quiz.pass_percent}%</span>
       </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
 
       {[...quiz.questions].sort((a, b) => a.position - b.position).map((q, qi) => (
         <QuestionCard key={q.id} q={q} index={qi} onRefresh={() => router.refresh()} />
@@ -62,7 +59,6 @@ function QuestionCard({ q, index, onRefresh }: { q: Question; index: number; onR
     startTransition(async () => {
       const supabase = createClient();
       await supabase.from("questions").update({ prompt: prompt.trim(), explanation: explanation || null, marks: parseInt(marks) || 1 }).eq("id", q.id);
-      // Update options
       for (const o of options) {
         await supabase.from("options").update({ body: o.body, is_correct: o.is_correct }).eq("id", o.id);
       }
@@ -137,7 +133,7 @@ function AddQuestionForm({ quizId, nextPosition, onDone }: { quizId: string; nex
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [correctIdx, setCorrectIdx] = useState(0);
   const [isPending, startTransition] = useTransition();
-  const [error] = useState("");
+  const [error, setError] = useState("");
 
   const submit = () => {
     if (!prompt.trim() || opts.some((o) => !o.trim())) { setError("Fill in all fields."); return; }
