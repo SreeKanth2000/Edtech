@@ -19,13 +19,13 @@ const sizes: Record<Size, string> = {
 /** Chunky buttons: a darker "paper edge" shadow underneath that flattens when pressed. */
 const variants: Record<Variant, string> = {
   primary:
-    "bg-brand-strong text-white shadow-[0_5px_0_0_#0f3f94,0_14px_28px_-10px_rgba(26,95,214,0.6)] " +
+    "bg-brand-strong text-brand-ink shadow-[0_5px_0_0_#0f3f94,0_14px_28px_-10px_rgba(26,95,214,0.6)] " +
     "hover:-translate-y-0.5 hover:shadow-[0_7px_0_0_#0f3f94,0_18px_34px_-10px_rgba(26,95,214,0.65)] active:shadow-[0_2px_0_0_#0f3f94]",
   secondary:
     "bg-surface text-ink ring-2 ring-ink/12 shadow-[0_5px_0_0_rgba(27,35,64,0.12)] " +
     "hover:-translate-y-0.5 hover:ring-ink/25 active:shadow-[0_2px_0_0_rgba(27,35,64,0.12)]",
   sun:
-    "bg-accent text-ink shadow-[0_5px_0_0_#c9921a,0_14px_28px_-10px_rgba(201,146,26,0.6)] " +
+    "bg-accent text-[#1b2340] shadow-[0_5px_0_0_#c9921a,0_14px_28px_-10px_rgba(201,146,26,0.6)] " +
     "hover:-translate-y-0.5 hover:shadow-[0_7px_0_0_#c9921a,0_18px_34px_-10px_rgba(201,146,26,0.65)] active:shadow-[0_2px_0_0_#c9921a]",
 };
 

@@ -98,7 +98,7 @@ function TiltCard({ course }: { course: CourseCardData }) {
           <PaperCover subject={course.subject} />
         )}
         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-          {course.sample && <span className="rounded-full bg-ink px-3 py-1 font-display text-xs font-semibold text-white">Sample course</span>}
+          {course.sample && <span className="rounded-full bg-ink px-3 py-1 font-display text-xs font-semibold text-surface">Sample course</span>}
           {course.freePreview && (
             <span className="rounded-full bg-accent px-3 py-1 font-display text-xs font-semibold text-ink shadow-[0_2px_0_#c9921a]">Free preview</span>
           )}

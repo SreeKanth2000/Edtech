@@ -138,24 +138,24 @@ const moonGeo = crumple(new THREE.IcosahedronGeometry(0.2, 1), 0.04, 53);
 const craterGeo = new THREE.CircleGeometry(0.045, 7);
 
 /** A dashed orbit line (in the XZ plane of its parent). */
-export function OrbitLine({ radius, opacity = 0.16 }: { radius: number; opacity?: number }) {
+export function OrbitLine({ radius, opacity = 0.16, color = PAPER.ink, delay = 0.6 }: { radius: number; opacity?: number; color?: string; delay?: number }) {
   const line = useMemo(() => {
     const pts = Array.from({ length: 97 }, (_, i) => {
       const a = (i / 96) * Math.PI * 2;
       return new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius);
     });
     const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const mat = new THREE.LineDashedMaterial({ color: PAPER.ink, dashSize: 0.08, gapSize: 0.14, transparent: true, opacity: 0 });
+    const mat = new THREE.LineDashedMaterial({ color, dashSize: 0.08, gapSize: 0.14, transparent: true, opacity: 0 });
     const l = new THREE.Line(geo, mat);
     l.computeLineDistances();
     return l;
-  }, [radius]);
+  }, [radius, color]);
   useEffect(() => () => {
     line.geometry.dispose();
     (line.material as THREE.Material).dispose();
   }, [line]);
   useFrame(() => {
-    (line.material as THREE.LineDashedMaterial).opacity = opacity * smooth(introProgress(0.6, 1.2));
+    (line.material as THREE.LineDashedMaterial).opacity = opacity * smooth(introProgress(delay, 1.2));
   });
   return <primitive object={line} />;
 }

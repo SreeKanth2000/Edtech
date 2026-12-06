@@ -9,6 +9,16 @@ export const stage = {
   introAt: Number.POSITIVE_INFINITY,
   /** Reduced motion: no orbit, float, drift or parallax. */
   frozen: false,
+  /**
+   * Whole-page story position (see story.ts): 0 Act I (hero + journey), 1 flight to
+   * space, 2 space, 3 flight to the forest, 4 forest, 5 dawn rise, 6 meadow, 7 flight
+   * home, 8 finale. Set by the story director from scroll.
+   */
+  story: 0,
+  /** Subject row hovered or open in the Subjects section (index), or -1. */
+  focusSubject: -1,
+  /** True for a frame or two at start-up so every set compiles its shaders before the first flight. */
+  warm: false,
   /** The planet's current float offset (y), for things that react to it. */
   planetY: 0,
 };

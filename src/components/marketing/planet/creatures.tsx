@@ -21,7 +21,7 @@ export function Creatures({ flocks, interactive }: { flocks: number; interactive
 
 // ---------- Birds: V-shaped flocks that flap and glide around the planet ----------
 
-const FLOCKS = [
+export const FLOCKS = [
   { r: 2.9, y: 1.1, speed: 0.3, phase: 0.3, tilt: [0.22, 0, -0.12] as [number, number, number], size: 5, color: PAPER.coral },
   { r: 3.35, y: -0.3, speed: -0.24, phase: 2.6, tilt: [-0.18, 0, 0.28] as [number, number, number], size: 5, color: PAPER.blue },
 ];
@@ -34,7 +34,7 @@ const wingGeo = (() => {
   return g;
 })();
 
-function Flock({ def, index }: { def: (typeof FLOCKS)[number]; index: number }) {
+export function Flock({ def, index }: { def: (typeof FLOCKS)[number]; index: number }) {
   const birds = useRef<(THREE.Group | null)[]>([]);
   const wings = useRef<(THREE.Group | null)[]>([]);
 

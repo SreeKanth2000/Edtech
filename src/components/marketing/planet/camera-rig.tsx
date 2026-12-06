@@ -3,48 +3,174 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo } from "react";
 import * as THREE from "three";
-import { smooth, stage } from "./state";
+import { FOREST_C, SPACE_C } from "./sky-dome";
+import { planetPositions } from "./space-set";
+import { introProgress, smooth, stage } from "./state";
+import { clamp01, smoothstep } from "./story";
 
-/**
- * Camera path: hero, then the three journey stops (homepage spec §4).
- * stage.journey runs 0 (hero) → 1 (Classes 1–5) → 2 (6–8) → 3 (9–12).
- */
+/** Chapter I: hero, then the three journey stops (homepage spec §4). stage.journey runs 0 → 3. */
 const STOPS: [number, number, number][] = [
   [0, 0.6, 11], // hero
   [-3.4, -0.5, 6.8], // close, low, front-left
   [6.6, 1.4, 6.8], // mid distance, orbiting to the right
   [0.4, 6.2, 12.8], // pulled back and up: planet in full view
 ];
+const act1Curve = new THREE.CatmullRomCurve3(STOPS.map((p) => new THREE.Vector3(...p)), false, "centripetal");
+
+type Pose = { pos: THREE.Vector3; target: THREE.Vector3; offX: number; offY: number };
+const newPose = (): Pose => ({ pos: new THREE.Vector3(), target: new THREE.Vector3(), offX: 0, offY: 0 });
+
+/** Each world's camera move, f = 0..1 through its chapter. offX/offY are fractions of the screen. */
+const ACTS: { from: number; to: number; pose: (f: number, out: Pose, phone: boolean) => void }[] = [
+  {
+    from: 0,
+    to: 1.22,
+    pose: (_f, out, phone) => {
+      const j = THREE.MathUtils.clamp(stage.journey, 0, STOPS.length - 1);
+      const seg = Math.min(Math.floor(j), STOPS.length - 2);
+      act1Curve.getPoint((seg + smooth(j - seg)) / (STOPS.length - 1), out.pos);
+      out.target.set(0, 0, 0);
+      out.offX = phone ? 0 : -0.15;
+      out.offY = phone ? THREE.MathUtils.lerp(-0.25, 0.1, Math.min(j, 1)) : 0;
+    },
+  },
+  {
+    // Chapter II: a slow arc around the subject planets, the sun of knowledge at the centre.
+    from: 1.78,
+    to: 3.22,
+    pose: (f, out, phone) => {
+      const a = -0.55 + f * 0.95;
+      out.pos.set(SPACE_C.x + Math.sin(a) * 26, SPACE_C.y + 9 - f * 2.5, SPACE_C.z + Math.cos(a) * 26);
+      out.target.set(SPACE_C.x, SPACE_C.y - 1, SPACE_C.z);
+      out.offX = phone ? 0 : -0.2;
+      out.offY = phone ? 0.24 : 0; // phones: the system rides in the top half, above the heading
+    },
+  },
+  {
+    // Chapter III: walking down the gutter of the forest book, between its two pages.
+    from: 3.78,
+    to: 5.22,
+    pose: (f, out) => {
+      const z = 10 - f * 17;
+      const x = Math.sin(f * 3) * 1.2;
+      out.pos.set(FOREST_C.x + x, FOREST_C.y + 1.9 + Math.sin(f * 40) * 0.03, FOREST_C.z + z);
+      out.target.set(FOREST_C.x + x * 0.3 + Math.sin(f * 3 + 0.9) * 1.4, FOREST_C.y + 1.6, FOREST_C.z + z - 7);
+      out.offX = 0;
+      out.offY = 0;
+    },
+  },
+  {
+    // Chapter IV: above the canopy at sunrise; the forest turns out to live inside a book.
+    from: 5.78,
+    to: 7.22,
+    pose: (f, out) => {
+      // Reveal the book from above first, then look up into the sunrise so the text reads on sky.
+      const up = smoothstep((f - 0.12) / 0.4);
+      out.pos.set(FOREST_C.x - 10 + f * 13, FOREST_C.y + 15 - up * 5 + f * 2, FOREST_C.z + 22 - f * 3);
+      out.target.set(FOREST_C.x - 1 + f * 2, FOREST_C.y + 0.5 + up * 9.5, FOREST_C.z - 6 - up * 14);
+      out.offX = 0;
+      out.offY = 0;
+    },
+  },
+  {
+    // Chapter V: home to the first book, which closes under the stars.
+    from: 7.78,
+    to: 9,
+    pose: (f, out) => {
+      out.pos.set(0, 2.2 - f * 0.9, 12.5 - f * 3);
+      out.target.set(0, -3.2, 0);
+      out.offX = 0;
+      out.offY = 0.16;
+    },
+  },
+];
+
+/** The arc each flight bends along (added to the straight line's midpoint). */
+const LIFTS = [new THREE.Vector3(0, 6, 16), new THREE.Vector3(16, 22, 12), new THREE.Vector3(0, 5, 8), new THREE.Vector3(-6, 24, 20)];
+
+const A = newPose();
+const B = newPose();
+const ctrl = new THREE.Vector3();
+const tangent = new THREE.Vector3();
+const ahead = new THREE.Vector3();
+
+/**
+ * The camera at story position s. Inside a chapter it follows that world's
+ * move; between chapters it flies a curved path from one world to the next,
+ * looking a little ahead along the path mid-flight.
+ */
+export function poseAt(s: number, out: Pose, phone: boolean, cut = false): Pose {
+  for (let i = 0; i < ACTS.length; i++) {
+    const act = ACTS[i];
+    if (s <= act.to || i === ACTS.length - 1) {
+      if (s >= act.from || i === 0) {
+        act.pose(clamp01((s - act.from) / (act.to - act.from)), out, phone);
+        return out;
+      }
+      // Flying from the previous act to this one.
+      const prev = ACTS[i - 1];
+      let t = smoothstep((s - prev.to) / (act.from - prev.to));
+      if (cut) t = t < 0.5 ? 0 : 1;
+      prev.pose(1, A, phone);
+      act.pose(0, B, phone);
+      ctrl.addVectors(A.pos, B.pos).multiplyScalar(0.5).add(LIFTS[i - 1]);
+      const u = 1 - t;
+      out.pos.copy(A.pos).multiplyScalar(u * u).addScaledVector(ctrl, 2 * u * t).addScaledVector(B.pos, t * t);
+      tangent.copy(ctrl).sub(A.pos).multiplyScalar(2 * u).addScaledVector(B.pos.clone().sub(ctrl), 2 * t).normalize();
+      ahead.copy(out.pos).addScaledVector(tangent, 14);
+      out.target.lerpVectors(A.target, B.target, t).lerp(ahead, Math.sin(Math.PI * t) * 0.55);
+      out.offX = THREE.MathUtils.lerp(A.offX, B.offX, t);
+      out.offY = THREE.MathUtils.lerp(A.offY, B.offY, t);
+      return out;
+    }
+  }
+  return out;
+}
 
 export function CameraRig() {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const size = useThree((s) => s.size);
-  const curve = useMemo(() => new THREE.CatmullRomCurve3(STOPS.map((p) => new THREE.Vector3(...p)), false, "centripetal"), []);
-  const target = useMemo(() => new THREE.Vector3(), []);
+  const pose = useMemo(newPose, []);
+  const tmp = useMemo(
+    () => ({ focus: new THREE.Vector3(), aim: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), pointer: new THREE.Vector2(), focusW: 0 }),
+    [],
+  );
 
-  useFrame(() => {
+  useFrame(({ pointer }, delta) => {
     const { width: w, height: h } = size;
-    const aspect = w / h;
     const phone = w < 768;
+    const s = stage.story;
+    poseAt(s, pose, phone, stage.frozen);
 
-    // Ease inside each segment so the camera settles at every stop.
-    const j = THREE.MathUtils.clamp(stage.journey, 0, STOPS.length - 1);
-    const seg = Math.min(Math.floor(j), STOPS.length - 2);
-    const t = (seg + smooth(j - seg)) / (STOPS.length - 1);
-    curve.getPoint(t, camera.position);
+    // Chapter I only: the first-visit entrance swoops down onto the opening book.
+    const act1 = 1 - smoothstep((s - 1.22) / 0.2);
+    const entrance = act1 * (1 - smoothstep(introProgress(0, 2.4)));
+    pose.pos.addScaledVector(new THREE.Vector3(0, 7, 6), entrance * entrance);
+    pose.target.y -= 2.6 * entrance;
 
-    // Narrow screens: pull back so the planet is about 65% of the width.
-    const halfWidthTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect;
+    // Subjects: lean toward the hovered subject's planet.
+    const want = s > 1.6 && s < 3.4 && stage.focusSubject >= 0 ? 1 : 0;
+    tmp.focusW += (want - tmp.focusW) * (1 - Math.exp(-delta * 3));
+    if (stage.focusSubject >= 0) tmp.focus.copy(planetPositions[stage.focusSubject] ?? SPACE_C);
+    pose.target.lerp(tmp.focus, tmp.focusW * 0.3);
+
+    // Narrow screens: pull back along the view so the subject stays in frame.
+    const halfWidthTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (w / h);
     const fit = Math.max(1, 2.5 / (halfWidthTan * 11));
-    camera.position.multiplyScalar(fit);
-    camera.lookAt(target);
+    camera.position.copy(pose.target).add(pose.pos.clone().sub(pose.target).multiplyScalar(fit));
+    if (s < 1.22) camera.position.copy(pose.pos).multiplyScalar(fit); // Chapter I framing is relative to the planet
 
-    // Framing: desktop puts the planet ~65% across (clear of the text on the left);
-    // phones put it below the text in the hero, then above the bottom cards in the journey.
-    const inJourney = Math.min(j, 1);
-    const offX = phone ? 0 : -0.15 * w;
-    const offY = phone ? THREE.MathUtils.lerp(-0.25 * h, 0.1 * h, inJourney) : 0;
-    camera.setViewOffset(w, h, offX, offY, w, h);
+    // Gentle pointer parallax outside Chapter I (which tilts the planet itself).
+    if (!stage.frozen) {
+      tmp.pointer.lerp(pointer, 1 - Math.exp(-delta * 2.5));
+      camera.getWorldDirection(tmp.aim);
+      tmp.right.crossVectors(tmp.aim, camera.up).normalize();
+      tmp.up.crossVectors(tmp.right, tmp.aim).normalize();
+      const k = 1 - act1;
+      camera.position.addScaledVector(tmp.right, tmp.pointer.x * 0.45 * k).addScaledVector(tmp.up, tmp.pointer.y * 0.25 * k);
+    }
+    camera.lookAt(pose.target);
+    camera.setViewOffset(w, h, pose.offX * w, pose.offY * h, w, h);
   });
 
   return null;

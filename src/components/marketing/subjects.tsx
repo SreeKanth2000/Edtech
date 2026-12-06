@@ -4,59 +4,11 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { DUR, EASE, gsap, useGSAP } from "@/lib/motion";
 import { Reveal, SplitHeading } from "./reveal";
+import { stage } from "./planet/state";
 import { bootFlags } from "./site-status";
+import { SUBJECTS } from "./subjects-data";
 
-/** Draft copy (homepage spec §5). Class ranges are what the catalogue plans to cover; adjust as courses go live. */
-const SUBJECTS = [
-  {
-    name: "Maths",
-    slug: "maths",
-    color: "#2f80ff",
-    glyph: "+÷",
-    body: "Number sense to calculus. Concepts first, then lots of practice, with step-by-step solutions.",
-    classes: ["Class 1–12"],
-  },
-  {
-    name: "Science",
-    slug: "science",
-    color: "#3dd6a3",
-    glyph: "H₂O",
-    body: "From plants and magnets to physics, chemistry and biology. Every idea is shown with simple experiments and clear diagrams.",
-    classes: ["Class 3–10", "Class 11–12"],
-  },
-  {
-    name: "English",
-    slug: "english",
-    color: "#ff6b5e",
-    glyph: "Aa",
-    body: "Reading, grammar and writing that build confidence. Stories, poems and practice for every chapter.",
-    classes: ["Class 1–12"],
-  },
-  {
-    name: "Social Science",
-    slug: "social-science",
-    color: "#ffc83d",
-    glyph: "1947",
-    body: "History, geography, civics and economics, told as stories with maps and timelines that make them stick.",
-    classes: ["Class 3–10"],
-  },
-  {
-    name: "Hindi",
-    slug: "hindi",
-    color: "#b98cff",
-    glyph: "अ",
-    body: "Reading, grammar and writing in Hindi, explained simply, with plenty of practice for every chapter.",
-    classes: ["Class 1–10"],
-  },
-  {
-    name: "Computer Science",
-    slug: "computer-science",
-    color: "#22b8cf",
-    glyph: "</>",
-    body: "From using a computer well to coding in Python. Projects you build yourself, one small step at a time.",
-    classes: ["Class 3–8", "Class 9–12"],
-  },
-] as const;
+
 
 /** A small folded-paper tile with the subject's mark. */
 function PaperIcon({ color, glyph }: { color: string; glyph: string }) {
@@ -117,11 +69,11 @@ export function Subjects() {
   );
 
   return (
-    <section ref={root} id="subjects" className="relative z-10 bg-bg">
+    <section ref={root} id="subjects" className="relative z-10 bg-bg" onMouseLeave={() => (stage.focusSubject = open ?? -1)}>
       <div className="container-site section-pad">
         <SplitHeading text="Every subject, *o*ne place." className="font-display text-h2 font-semibold tracking-tight text-ink" />
 
-        <Reveal as="ul" stagger={0.06} className="mt-10 border-t-2 border-ink/10 md:mt-14">
+        <Reveal as="ul" stagger={0.06} className="mt-10 border-t-2 border-ink/10 md:mt-14 lg:max-w-[60%]">
           {SUBJECTS.map((s, i) => {
             const isOpen = open === i;
             const shown = isOpen || leaving === i;
@@ -134,6 +86,8 @@ export function Subjects() {
                     aria-expanded={isOpen}
                     aria-controls={`${uid}-p${i}`}
                     onClick={() => toggle(i)}
+                    onMouseEnter={() => (stage.focusSubject = i)}
+                    onFocus={() => (stage.focusSubject = i)}
                     className="group relative flex w-full items-center gap-4 overflow-hidden py-5 text-left focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-strong md:gap-6 md:py-7"
                   >
                     {/* Hover: the subject's colour fills the row from the left. */}
@@ -155,9 +109,9 @@ export function Subjects() {
                         isOpen ? "bg-ink ring-ink" : "bg-surface ring-ink/15 group-hover:ring-ink/40"
                       }`}
                     >
-                      <span className={`absolute h-0.5 w-4 rounded-full ${isOpen ? "bg-white" : "bg-ink"}`} />
+                      <span className={`absolute h-0.5 w-4 rounded-full ${isOpen ? "bg-surface" : "bg-ink"}`} />
                       <span
-                        className={`absolute h-4 w-0.5 rounded-full transition-transform duration-250 ${isOpen ? "scale-y-0 bg-white" : "bg-ink"}`}
+                        className={`absolute h-4 w-0.5 rounded-full transition-transform duration-250 ${isOpen ? "scale-y-0 bg-surface" : "bg-ink"}`}
                       />
                     </span>
                   </button>

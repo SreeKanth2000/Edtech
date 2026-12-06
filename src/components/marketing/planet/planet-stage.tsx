@@ -90,11 +90,13 @@ export function PlanetStage({
       className="pointer-events-none fixed inset-0 z-0 transition-[visibility] duration-0"
       style={{ visibility: onScreen ? "visible" : "hidden", background: SKY_CSS }}
     >
+      <div data-illustration>
       <PlanetIllustration
         className={`absolute top-[75%] left-1/2 w-[min(70vw,400px)] -translate-x-1/2 -translate-y-1/2 transition-opacity duration-700 md:top-1/2 md:left-[65%] md:w-[min(46vw,78vh,640px)] ${
           showIllustration ? "opacity-100" : "opacity-0"
         }`}
       />
+      </div>
       {use3D && (
         <div className={`absolute inset-0 transition-opacity duration-700 ${ready ? "opacity-100" : "opacity-0"}`}>
           <SceneBoundary onError={toFallback}>

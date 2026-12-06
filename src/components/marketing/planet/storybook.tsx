@@ -6,7 +6,10 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { crumple, edgeMaterial, edges, hash, PAPER, paperMaterial } from "./paper";
 import { PLANET_RADIUS } from "./planet";
+import { brand } from "@/config/brand";
+import { glowGeometry, glowPointsMaterial, linear } from "./glow";
 import { backOut, introProgress, smooth, stage } from "./state";
+import { ramp } from "./story";
 
 /** The open storybook the planet floats above (world units, before the book's own scale). */
 const BOOK = { y: -2.45, z: 0.1, tilt: 0.2, scale: 0.72, pageW: 2.45, pageD: 3.2, stack: 0.16 };
@@ -27,6 +30,48 @@ function pageTexture(): THREE.CanvasTexture {
   }
   g.fillStyle = "#ff8a7e";
   g.fillRect(30, 42, 32, 56);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** The front cover, seen when the book closes at the end of the story. */
+function coverTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 660;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#ff8a7e";
+  g.fillRect(0, 0, 512, 660);
+  g.strokeStyle = "#ffd25e";
+  g.lineWidth = 10;
+  g.strokeRect(28, 28, 456, 604);
+  g.lineWidth = 3;
+  g.strokeRect(46, 46, 420, 568);
+  const family = getComputedStyle(document.documentElement).getPropertyValue("--font-fredoka").trim() || "sans-serif";
+  g.fillStyle = "#fff6d8";
+  g.textAlign = "center";
+  g.font = `700 64px ${family}, sans-serif`;
+  g.fillText(brand.name, 256, 400, 400);
+  g.font = `600 30px ${family}, sans-serif`;
+  g.fillText("Learn smarter, play harder.", 256, 456, 400);
+  // A little planet and stars, embossed in gold.
+  g.fillStyle = "#ffd25e";
+  g.beginPath();
+  g.arc(256, 220, 78, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#ff8a7e";
+  g.beginPath();
+  g.ellipse(256, 220, 128, 22, -0.25, 0, Math.PI * 2);
+  g.lineWidth = 8;
+  g.strokeStyle = "#fff6d8";
+  g.stroke();
+  g.fillStyle = "#fff6d8";
+  [[110, 120, 6], [400, 140, 8], [380, 300, 5], [130, 300, 4], [256, 560, 7]].forEach(([x, y, r]) => {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -67,8 +112,22 @@ const POPUPS = [
  * flips back and forth in a breeze, pop-up scenery folds up off the pages, a
  * soft beam of light rises to the planet, and letters float up out of the book.
  */
+/** How open the book is: it opens during the first-visit entrance and closes in the finale. */
+function openness(): number {
+  const open = stage.frozen ? 1 : smooth(introProgress(0.05, 1.1));
+  const closed = ramp(stage.story, 8.1, 8.55);
+  return Math.min(open, 1 - closed);
+}
+
+const HINGE_Y = PAGE_TOP - 0.01;
+
 export function StoryBook({ letters, interactive }: { letters: number; interactive: boolean }) {
   const pageTex = useMemo(pageTexture, []);
+  const coverTex = useMemo(coverTexture, []);
+  const coverMat = useMemo(() => new THREE.MeshStandardMaterial({ map: coverTex, emissiveMap: coverTex, emissive: new THREE.Color("#ffffff"), emissiveIntensity: 0, roughness: 0.8 }), [coverTex]);
+  const leftHalf = useRef<THREE.Group>(null);
+  const page = useRef<THREE.Group>(null);
+  const extras = useRef<THREE.Group>(null);
   const blobTex = useMemo(blobTexture, []);
   const topMat = useMemo(() => new THREE.MeshStandardMaterial({ map: pageTex, roughness: 0.95 }), [pageTex]);
   const book = useRef<THREE.Group>(null);
@@ -78,7 +137,9 @@ export function StoryBook({ letters, interactive }: { letters: number; interacti
     pageTex.dispose();
     blobTex.dispose();
     topMat.dispose();
-  }, [pageTex, blobTex, topMat]);
+    coverTex.dispose();
+    coverMat.dispose();
+  }, [pageTex, blobTex, topMat, coverTex, coverMat]);
 
   const stackMats = useMemo(() => {
     const side = paperMaterial("#f3e9d8");
@@ -90,9 +151,17 @@ export function StoryBook({ letters, interactive }: { letters: number; interacti
     // The book rises in from below with the planet's intro.
     const e = smooth(introProgress(0.15, 1));
     book.current.position.y = BOOK.y - (1 - e) * 1.2;
+    const o = openness();
+    // The left half hinges over the spine to open and close the book.
+    if (leftHalf.current) leftHalf.current.rotation.z = -(1 - o) * (Math.PI - 2 * V);
+    if (page.current) page.current.visible = o > 0.985;
+    if (extras.current) extras.current.visible = o > 0.6 || stage.warm;
+    const finale = ramp(stage.story, 8.45, 8.9);
+    coverMat.emissiveIntensity = finale * (0.35 + (stage.frozen ? 0 : Math.sin(performance.now() / 600) * 0.08));
+    book.current.rotation.y = finale * -0.25;
     pops.current.forEach((g, i) => {
       if (!g) return;
-      const p = backOut(introProgress(0.8 + i * 0.09, 0.55));
+      const p = Math.min(backOut(introProgress(0.8 + i * 0.09, 0.55)), smooth((o - 0.4) / 0.6));
       g.rotation.x = -(1 - Math.min(p, 1)) * (Math.PI / 2);
       g.scale.setScalar(Math.max(p, 0.0001));
     });
@@ -100,7 +169,7 @@ export function StoryBook({ letters, interactive }: { letters: number; interacti
     if (blob.current) {
       const k = 1 - stage.planetY * 2;
       blob.current.scale.set(2.6 * (2 - k), 2.1 * (2 - k), 1);
-      (blob.current.material as THREE.MeshBasicMaterial).opacity = 0.75 * k * e;
+      (blob.current.material as THREE.MeshBasicMaterial).opacity = 0.75 * k * e * o;
     }
   });
 
@@ -108,14 +177,23 @@ export function StoryBook({ letters, interactive }: { letters: number; interacti
     <>
       <group ref={book} position={[0, BOOK.y, BOOK.z]} rotation={[BOOK.tilt, 0, 0]} scale={BOOK.scale}>
         {/* covers, a rounded spine and two page stacks, a little V-shaped like a real open book */}
-        {[-1, 1].map((side) => (
-          <group key={side} rotation={[0, 0, side * V]}>
-            <mesh geometry={coverGeo} material={paperMaterial(PAPER.coral)} position={[side * (BOOK.pageW / 2 + 0.06), 0, 0]} />
-            <mesh geometry={stackGeo} material={stackMats} position={[side * (BOOK.pageW / 2 + 0.02), 0.03 + BOOK.stack / 2, 0]} />
+        <group ref={leftHalf} position={[0, HINGE_Y, 0]}>
+          <group position={[0, -HINGE_Y, 0]} rotation={[0, 0, -V]}>
+            <mesh geometry={coverGeo} material={paperMaterial(PAPER.coral)} position={[-(BOOK.pageW / 2 + 0.06), 0, 0]} />
+            <mesh material={coverMat} position={[-(BOOK.pageW / 2 + 0.06), -0.034, 0]} rotation={[Math.PI / 2, 0, Math.PI]}>
+              <planeGeometry args={[BOOK.pageW + 0.1, BOOK.pageD + 0.1]} />
+            </mesh>
+            <mesh geometry={stackGeo} material={stackMats} position={[-(BOOK.pageW / 2 + 0.02), 0.03 + BOOK.stack / 2, 0]} />
           </group>
-        ))}
+        </group>
+        <group rotation={[0, 0, V]}>
+          <mesh geometry={coverGeo} material={paperMaterial(PAPER.coral)} position={[BOOK.pageW / 2 + 0.06, 0, 0]} />
+          <mesh geometry={stackGeo} material={stackMats} position={[BOOK.pageW / 2 + 0.02, 0.03 + BOOK.stack / 2, 0]} />
+        </group>
         <mesh geometry={spineGeo} material={paperMaterial("#e8665a")} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} />
-        <FlippingPage texture={pageTex} />
+        <group ref={page}>
+          <FlippingPage texture={pageTex} />
+        </group>
         <mesh ref={blob} rotation={[-Math.PI / 2, 0, 0]} position={[0, PAGE_TOP + 0.012, -0.3]}>
           <planeGeometry args={[1, 1]} />
           <meshBasicMaterial map={blobTex} transparent depthWrite={false} opacity={0} />
@@ -141,9 +219,12 @@ export function StoryBook({ letters, interactive }: { letters: number; interacti
           </group>
         ))}
       </group>
-      <LightBeam />
-      <Sparkles count={letters * 2} scale={[4, 2.4, 3]} position={[0, -1.4, 0.2]} size={4} speed={0.35} noise={0.6} opacity={0.9} color="#ffb020" />
-      <MagicLetters count={letters} interactive={interactive} />
+      <group ref={extras}>
+        <LightBeam />
+        <Sparkles count={letters * 2} scale={[4, 2.4, 3]} position={[0, -1.4, 0.2]} size={4} speed={0.35} noise={0.6} opacity={0.9} color="#ffb020" />
+        <MagicLetters count={letters} interactive={interactive} />
+      </group>
+      <FinaleMotes />
     </>
   );
 }
@@ -234,7 +315,7 @@ function LightBeam() {
   useEffect(() => () => mat.dispose(), [mat]);
   useFrame(() => {
     mat.uniforms.uTime.value = stage.frozen ? 0 : performance.now() / 1000;
-    mat.uniforms.uIntro.value = smooth(introProgress(1.2, 1.2));
+    mat.uniforms.uIntro.value = smooth(introProgress(1.2, 1.2)) * smooth((openness() - 0.6) / 0.4);
   });
   return (
     <mesh material={mat} position={[0, -1.85, 0.1]}>
@@ -323,7 +404,7 @@ function MagicLetters({ count, interactive }: { count: number; interactive: bool
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const t = performance.now() / 1000;
-    const appear = smooth(introProgress(1.4, 1));
+    const appear = smooth(introProgress(1.4, 1)) * smooth((openness() - 0.6) / 0.4);
     const ray = state.raycaster.ray;
     if (interactive) state.raycaster.setFromCamera(state.pointer, state.camera);
     tmp.c.set(0, stage.planetY, 0);
@@ -374,4 +455,51 @@ function MagicLetters({ count, interactive }: { count: number; interactive: bool
       ))}
     </>
   );
+}
+
+// ---------- Finale: golden motes rising off the closed book under the stars ----------
+
+const MOTES = 90;
+
+function FinaleMotes() {
+  const ref = useRef<THREE.Points>(null);
+  const { geo, mat } = useMemo(() => {
+    const geo = glowGeometry(MOTES);
+    const color = geo.attributes.aColor as THREE.BufferAttribute;
+    const size = geo.attributes.aSize as THREE.BufferAttribute;
+    const tints = [linear("#ffd25e"), linear("#fff1c2"), linear("#ffb35c")];
+    for (let i = 0; i < MOTES; i++) {
+      const c = tints[i % 3];
+      color.setXYZ(i, c[0], c[1], c[2]);
+      size.setX(i, 0.5 + hash(i * 2.9) * 1.1);
+    }
+    return { geo, mat: glowPointsMaterial({ size: 0.16 }) };
+  }, []);
+  useEffect(() => () => {
+    geo.dispose();
+    mat.dispose();
+  }, [geo, mat]);
+  useFrame((state) => {
+    const p = ref.current;
+    if (!p) return;
+    const k = ramp(stage.story, 8.35, 8.75);
+    p.visible = k > 0.01 || stage.warm;
+    if (!p.visible) return;
+    mat.uniforms.uOpacity.value = k;
+    mat.uniforms.uScale.value = 400 * state.viewport.dpr;
+    const t = stage.frozen ? 2 : performance.now() / 1000;
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const alpha = geo.attributes.aAlpha as THREE.BufferAttribute;
+    for (let i = 0; i < MOTES; i++) {
+      // Each mote rises on a loop of its own, spiralling out from the cover.
+      const life = (t * (0.12 + hash(i) * 0.1) + hash(i * 3.7)) % 1;
+      const a = hash(i * 5.1) * Math.PI * 2 + life * 3;
+      const r = 0.4 + life * (1.2 + hash(i * 1.3) * 1.6);
+      pos.setXYZ(i, Math.cos(a) * r, BOOK.y + 0.3 + life * 4.5, Math.sin(a) * r * 0.7 + BOOK.z);
+      alpha.setX(i, Math.sin(life * Math.PI));
+    }
+    pos.needsUpdate = true;
+    alpha.needsUpdate = true;
+  });
+  return <points ref={ref} geometry={geo} material={mat} frustumCulled={false} />;
 }

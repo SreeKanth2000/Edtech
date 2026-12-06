@@ -1,0 +1,51 @@
+/** Draft copy (homepage spec §5). Class ranges are what the catalogue plans to cover; adjust as courses go live. */
+export const SUBJECTS = [
+  {
+    name: "Maths",
+    slug: "maths",
+    color: "#2f80ff",
+    glyph: "+÷",
+    body: "Number sense to calculus. Concepts first, then lots of practice, with step-by-step solutions.",
+    classes: ["Class 1–12"],
+  },
+  {
+    name: "Science",
+    slug: "science",
+    color: "#3dd6a3",
+    glyph: "H₂O",
+    body: "From plants and magnets to physics, chemistry and biology. Every idea is shown with simple experiments and clear diagrams.",
+    classes: ["Class 3–10", "Class 11–12"],
+  },
+  {
+    name: "English",
+    slug: "english",
+    color: "#ff6b5e",
+    glyph: "Aa",
+    body: "Reading, grammar and writing that build confidence. Stories, poems and practice for every chapter.",
+    classes: ["Class 1–12"],
+  },
+  {
+    name: "Social Science",
+    slug: "social-science",
+    color: "#ffc83d",
+    glyph: "1947",
+    body: "History, geography, civics and economics, told as stories with maps and timelines that make them stick.",
+    classes: ["Class 3–10"],
+  },
+  {
+    name: "Hindi",
+    slug: "hindi",
+    color: "#b98cff",
+    glyph: "अ",
+    body: "Reading, grammar and writing in Hindi, explained simply, with plenty of practice for every chapter.",
+    classes: ["Class 1–10"],
+  },
+  {
+    name: "Computer Science",
+    slug: "computer-science",
+    color: "#22b8cf",
+    glyph: "</>",
+    body: "From using a computer well to coding in Python. Projects you build yourself, one small step at a time.",
+    classes: ["Class 3–8", "Class 9–12"],
+  },
+] as const;

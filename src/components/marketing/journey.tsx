@@ -119,6 +119,7 @@ function PinnedJourney() {
         trigger: root.current,
         start: "top bottom",
         end: "top top",
+        refreshPriority: 1,
         onUpdate: (s) => {
           if (!pin.current?.isActive) stage.journey = s.progress;
         },
@@ -130,6 +131,8 @@ function PinnedJourney() {
         end: phone ? "+=200%" : "+=300%",
         pin: true,
         anticipatePin: 1,
+        // Measured first, so every trigger further down the page accounts for the pin spacing.
+        refreshPriority: 1,
         onUpdate: (s) => {
           stage.journey = 1 + 2 * s.progress;
           setActive(Math.round(s.progress * 2));
