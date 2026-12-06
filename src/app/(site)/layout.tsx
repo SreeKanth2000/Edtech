@@ -2,6 +2,7 @@ import "lenis/dist/lenis.css";
 import { Cursor } from "@/components/marketing/cursor";
 import { Loader } from "@/components/marketing/loader";
 import { PaperBurst } from "@/components/marketing/paper-burst";
+import { SiteFooter } from "@/components/marketing/site-footer";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { BOOT_SCRIPT } from "@/components/marketing/site-status";
 import { SmoothScroll } from "@/components/marketing/smooth-scroll";
@@ -29,6 +30,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         <Loader />
         <SiteHeader dashboardHref={user ? HOME_FOR_ROLE[user.role] : undefined} />
         <main id="main">{children}</main>
+        <SiteFooter />
         <Cursor />
         <PaperBurst />
       </SmoothScroll>

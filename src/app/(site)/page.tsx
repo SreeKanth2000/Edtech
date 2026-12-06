@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { brand } from "@/config/brand";
 import { BoardsTicker } from "@/components/marketing/boards-ticker";
 import { Faq } from "@/components/marketing/faq";
+import { FinalCta } from "@/components/marketing/final-cta";
 import { FeaturedCourses } from "@/components/marketing/featured-courses";
 import { Hero, HERO_SUB } from "@/components/marketing/hero";
 import { HowItWorks } from "@/components/marketing/how-it-works";
@@ -30,6 +31,7 @@ export default function Home() {
       <BoardsTicker />
       <PricingPreview />
       <Faq />
+      <FinalCta />
     </>
   );
 }
