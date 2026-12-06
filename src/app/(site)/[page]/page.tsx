@@ -27,7 +27,7 @@ export default async function PlaceholderPage({ params }: { params: Promise<{ pa
 
   return (
     <main className="mx-auto max-w-3xl px-5 py-16">
-      <Link href="/" className="text-xl font-bold tracking-tight text-brand">
+      <Link href="/" className="text-xl font-bold tracking-tight text-brand-strong">
         {brand.name}
       </Link>
       <h1 className="mt-10 text-4xl font-bold tracking-tight">{title}</h1>

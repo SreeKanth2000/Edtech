@@ -19,7 +19,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
               href={item.href}
               aria-current={isActive(item.href, i) ? "page" : undefined}
               className={`flex min-h-11 items-center rounded-xl px-3 text-sm font-medium whitespace-nowrap transition ${
-                isActive(item.href, i) ? "bg-brand/10 text-brand" : "text-muted hover:bg-line/40 hover:text-ink"
+                isActive(item.href, i) ? "bg-brand/10 text-brand-strong" : "text-muted hover:bg-line/40 hover:text-ink"
               }`}
             >
               {item.label}

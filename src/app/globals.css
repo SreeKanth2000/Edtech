@@ -1,38 +1,64 @@
 @import "tailwindcss";
 
 /*
- * Brand tokens. Placeholder palette until the brand is chosen:
- * change these values and every page follows.
+ * Brand tokens: change these values and every page follows.
+ *
+ * Colour roles (all text pairs checked for WCAG AA, 4.5:1):
+ * - --brand         sky blue for fills, glows, borders and 3D. Not for small text
+ *                   in light mode (3.5:1 on --bg).
+ * - --brand-strong  text-safe blue: links, active states, and primary button fills
+ *                   with --brand-ink labels.
+ * - --accent        sunshine yellow. Never text on white; fills and dark-text badges only.
+ * - --coral, --mint playful highlights for fills and decoration, not small text.
+ *
+ * Marketing pages are light only: anything inside [data-theme="light"] keeps
+ * the light palette even when the device is in dark mode. The app areas
+ * (dashboards, login) follow the device setting.
  */
-:root {
-  --brand: #3b5bfd;
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --brand: #2f80ff;
+  --brand-strong: #1a5fd6;
   --brand-ink: #ffffff;
-  --accent: #ffb547;
-  --bg: #f7f8fc;
+  --accent: #ffc83d;
+  --coral: #ff6b5e;
+  --mint: #3dd6a3;
+  --bg: #fff9f0;
   --surface: #ffffff;
-  --ink: #141a33;
-  --muted: #5d6585;
-  --line: #e3e6f0;
-  --danger: #d6354a;
-  --success: #1f9d6b;
+  --ink: #1b2340;
+  --muted: #5a6380;
+  --line: #ede5d8;
+  --danger: #c42b3f;
+  --success: #0b6e49;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --brand: #7b93ff;
-    --brand-ink: #0b1030;
-    --bg: #0d1124;
-    --surface: #151a33;
-    --ink: #eef0fa;
-    --muted: #a3a9c7;
-    --line: #2a3052;
+  :root:not(:has([data-theme="light"])) {
+    color-scheme: dark;
+    --brand: #4c93ff;
+    --brand-strong: #86b6ff;
+    --brand-ink: #0b1330;
+    --accent: #ffc83d;
+    --coral: #ff7f73;
+    --mint: #3dd6a3;
+    --bg: #0e1428;
+    --surface: #161e38;
+    --ink: #eef1fb;
+    --muted: #a6aecb;
+    --line: #28325a;
+    --danger: #ff8592;
+    --success: #3dd6a3;
   }
 }
 
 @theme inline {
   --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
   --color-brand-ink: var(--brand-ink);
   --color-accent: var(--accent);
+  --color-coral: var(--coral);
+  --color-mint: var(--mint);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-ink: var(--ink);
@@ -40,8 +66,23 @@
   --color-line: var(--line);
   --color-danger: var(--danger);
   --color-success: var(--success);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Noto Sans", Arial, sans-serif;
+
+  /* Fonts are loaded in src/app/layout.tsx with next/font. */
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  /* Rounded, friendly headings. */
+  --font-display: var(--font-fredoka), var(--font-nunito), ui-rounded, ui-sans-serif, system-ui, sans-serif;
+  /* Serif italic for the one or two accent letters per headline. */
+  --font-accent: var(--font-instrument), ui-serif, Georgia, serif;
+
+  /* Fluid type scale: phone (360 px) to desktop (1240 px), per the homepage spec. */
+  --text-display: clamp(3rem, 1.7725rem + 5.4545vw, 6rem);
+  --text-display--line-height: 1.05;
+  --text-h2: clamp(2.25rem, 1.5341rem + 3.1818vw, 4rem);
+  --text-h2--line-height: 1.08;
+  --text-h3: clamp(1.375rem, 1.2216rem + 0.6818vw, 1.75rem);
+  --text-h3--line-height: 1.2;
+  --text-body: clamp(1rem, 0.9489rem + 0.2273vw, 1.125rem);
+  --text-body--line-height: 1.55;
 }
 
 body {

@@ -39,10 +39,10 @@ export function AppShell({ user, children }: { user: CurrentUser; children: Reac
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
       <aside className="border-b border-line bg-surface lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">
         <div className="flex items-center justify-between gap-3 px-5 py-4 lg:block lg:space-y-1 lg:py-6">
-          <Link href={items[0].href} className="text-xl font-bold tracking-tight text-brand">
+          <Link href={items[0].href} className="text-xl font-bold tracking-tight text-brand-strong">
             {brand.name}
           </Link>
-          <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-semibold text-brand lg:inline-block">
+          <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-semibold text-brand-strong lg:inline-block">
             {ROLE_LABEL[user.role]}
           </span>
         </div>

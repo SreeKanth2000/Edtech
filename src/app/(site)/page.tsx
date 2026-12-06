@@ -13,7 +13,7 @@ export default async function Home() {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5">
-        <Link href="/" className="text-xl font-bold tracking-tight text-brand">
+        <Link href="/" className="text-xl font-bold tracking-tight text-brand-strong">
           {brand.name}
         </Link>
         <nav className="flex items-center gap-2">
@@ -30,7 +30,7 @@ export default async function Home() {
         </nav>
       </header>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-5 py-16">
-        <p className="text-sm font-semibold text-brand">Class 1 to 12 · CBSE, ICSE and State boards</p>
+        <p className="text-sm font-semibold text-brand-strong">Class 1 to 12 · CBSE, ICSE and State boards</p>
         <h1 className="mt-3 max-w-3xl text-5xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
           {brand.tagline}
         </h1>
