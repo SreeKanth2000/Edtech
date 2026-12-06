@@ -34,6 +34,8 @@ type Props = ComponentProps<typeof Link> & {
   size?: Size;
   /** Magnetic pull; on by default for primary and sun buttons. */
   magnetic?: boolean;
+  /** Classes for the magnetic wrapper (e.g. "w-full sm:w-auto" for full-width phone buttons). */
+  wrapperClassName?: string;
 };
 
 /**
@@ -41,7 +43,15 @@ type Props = ComponentProps<typeof Link> & {
  * paper on click. The label sits in data-magnetic-label so it moves a little
  * further than the button.
  */
-export function MarketingButton({ variant = "primary", size = "md", magnetic, className = "", children, ...props }: Props) {
+export function MarketingButton({
+  variant = "primary",
+  size = "md",
+  magnetic,
+  className = "",
+  wrapperClassName = "",
+  children,
+  ...props
+}: Props) {
   const isLoud = variant !== "secondary";
   const link = (
     <Link
@@ -54,5 +64,5 @@ export function MarketingButton({ variant = "primary", size = "md", magnetic, cl
       </span>
     </Link>
   );
-  return (magnetic ?? isLoud) ? <Magnetic>{link}</Magnetic> : link;
+  return (magnetic ?? isLoud) ? <Magnetic className={wrapperClassName}>{link}</Magnetic> : link;
 }

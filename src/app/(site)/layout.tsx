@@ -2,8 +2,10 @@ import "lenis/dist/lenis.css";
 import { Cursor } from "@/components/marketing/cursor";
 import { Loader } from "@/components/marketing/loader";
 import { PaperBurst } from "@/components/marketing/paper-burst";
+import { SiteHeader } from "@/components/marketing/site-header";
 import { BOOT_SCRIPT } from "@/components/marketing/site-status";
 import { SmoothScroll } from "@/components/marketing/smooth-scroll";
+import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
 
 /**
  * Marketing pages (home, courses, pricing, legal…). Light theme only, per the
@@ -11,14 +13,22 @@ import { SmoothScroll } from "@/components/marketing/smooth-scroll";
  * device is in dark mode. Heavy effects (smooth scroll, loader, cursor, 3D)
  * live here only, never in the app areas.
  */
-export default function SiteLayout({ children }: { children: React.ReactNode }) {
+export default async function SiteLayout({ children }: { children: React.ReactNode }) {
+  const user = await getCurrentUser();
   return (
     <div data-theme="light" className="min-h-dvh bg-bg text-ink">
       {/* Before first paint: decides the loader and motion flags (see BOOT_SCRIPT). */}
       <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
+      <a
+        href="#main"
+        className="sr-only z-[70] rounded-full bg-ink px-5 py-3 font-display text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
       <SmoothScroll>
         <Loader />
-        {children}
+        <SiteHeader dashboardHref={user ? HOME_FOR_ROLE[user.role] : undefined} />
+        <main id="main">{children}</main>
         <Cursor />
         <PaperBurst />
       </SmoothScroll>
