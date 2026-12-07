@@ -6,7 +6,7 @@ const ai = await import("@/lib/ai");
 
 const lesson = { id: "l1", title: "Elasticity", text: "Price elasticity of demand measures responsiveness." };
 
-describe("AI placeholder (no API connected)", () => {
+describe("AI module", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -36,9 +36,10 @@ describe("AI placeholder (no API connected)", () => {
     }
   });
 
-  it("still throws (no API call) when a key is set but nothing is connected yet", async () => {
+  it("with a key set, refuses thin lessons before calling the API", async () => {
     vi.stubEnv("AI_API_KEY", "test-key");
     expect(ai.isAiConfigured()).toBe(true);
-    await expect(ai.summarizeNotes({ userId: "u", lesson })).rejects.toBeInstanceOf(ai.AiNotConfiguredError);
+    await expect(ai.summarizeNotes({ userId: "u", lesson })).rejects.toBeInstanceOf(ai.AiError);
+    await expect(ai.generateSlides({ userId: "u", lessons: [lesson] })).rejects.toThrow(/enough written content/);
   });
 });
