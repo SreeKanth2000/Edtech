@@ -5,7 +5,6 @@ import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { LessonEditForm } from "./lesson-edit-form";
-import { QuizEditor } from "./quiz-editor";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
 
 export const metadata: Metadata = { title: "Edit lesson" };
@@ -36,15 +35,6 @@ export default async function EditLesson({
     .single();
   if (!lesson) notFound();
 
-  // Quiz questions if kind === quiz
-  const { data: quiz } = lesson.kind === "quiz"
-    ? await supabase
-        .from("quizzes")
-        .select("id, pass_percent, questions(id, prompt, explanation, marks, position, options(id, body, is_correct, position))")
-        .eq("lesson_id", lessonId)
-        .single()
-    : { data: null };
-
   // Assignment if kind === assignment
   const { data: assignment } = lesson.kind === "assignment"
     ? await supabase
@@ -66,12 +56,6 @@ export default async function EditLesson({
       <div className="mt-8">
         <LessonSummaryPanel lessonId={lessonId} canRegenerate />
       </div>
-
-      {lesson.kind === "quiz" && (
-        <div className="mt-8">
-          <QuizEditor lessonId={lessonId} quiz={quiz} />
-        </div>
-      )}
 
       {lesson.kind === "assignment" && assignment && (
         <div className="mt-8 rounded-2xl border border-line bg-surface p-6 space-y-2">

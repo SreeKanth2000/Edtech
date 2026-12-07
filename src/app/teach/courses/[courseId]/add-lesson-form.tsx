@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-const KINDS = ["video", "notes", "quiz", "assignment"] as const;
+// Quizzes are now assessments (Generate assessment); existing quiz lessons stay as they are.
+const KINDS = ["video", "notes", "assignment"] as const;
 
 export function AddLessonForm({ courseId, chapterId }: { courseId: string; chapterId: string }) {
   const [open, setOpen] = useState(false);

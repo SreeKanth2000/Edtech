@@ -6,7 +6,6 @@ import { createClient } from "@/lib/supabase/server";
 import { MarkCompleteButton } from "./mark-complete-button";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
 import { DoubtsPanel } from "./doubts-panel";
-import { QuizPanel } from "./quiz-panel";
 
 export const metadata: Metadata = { title: "Lesson" };
 
@@ -62,16 +61,6 @@ export default async function LessonPage({
   const prev = idx > 0 ? siblings![idx - 1] : null;
   const next = idx >= 0 && idx < (siblings ?? []).length - 1 ? siblings![idx + 1] : null;
 
-  // Quiz data (if lesson is a quiz)
-  const { data: quiz } =
-    lesson.kind === "quiz"
-      ? await supabase
-          .from("quizzes")
-          .select("id, pass_percent, questions(id, prompt, explanation, marks, position, options(id, body, is_correct, position))")
-          .eq("lesson_id", lessonId)
-          .single()
-      : { data: null };
-
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       {/* Breadcrumb */}
@@ -104,11 +93,6 @@ export default async function LessonPage({
           className="prose prose-ink max-w-none rounded-2xl border border-line bg-surface p-6"
           dangerouslySetInnerHTML={{ __html: lesson.body }}
         />
-      )}
-
-      {/* Quiz */}
-      {quiz && (
-        <QuizPanel quiz={quiz} studentId={user.id} />
       )}
 
       {/* Mark complete + navigation */}
