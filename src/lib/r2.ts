@@ -83,3 +83,19 @@ export async function deleteObject(key: string) {
   const { s3, bucket } = client();
   await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
+
+/** A URL that lets the browser view this one object inline, valid for `expiresIn` seconds. */
+export async function presignDownload(key: string, contentType: string, fileName: string, expiresIn = 300) {
+  const { s3, bucket } = client();
+  const safe = fileName.replace(/[^\w.\- ]+/g, "_");
+  return getSignedUrl(
+    s3,
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ResponseContentType: contentType,
+      ResponseContentDisposition: `inline; filename="${safe}"`,
+    }),
+    { expiresIn },
+  );
+}
