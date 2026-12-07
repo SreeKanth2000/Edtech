@@ -4,6 +4,7 @@ import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { MarkCompleteButton } from "./mark-complete-button";
+import { LessonSummaryPanel } from "@/components/lesson-summary";
 import { DoubtsPanel } from "./doubts-panel";
 import { QuizPanel } from "./quiz-panel";
 
@@ -137,6 +138,8 @@ export default async function LessonPage({
           courseSlug={slug}
         />
       </div>
+
+      <LessonSummaryPanel lessonId={lessonId} />
 
       {/* Doubts */}
       <DoubtsPanel lessonId={lessonId} courseId={course.id} studentId={user.id} />

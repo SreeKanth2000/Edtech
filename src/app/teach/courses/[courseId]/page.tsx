@@ -50,11 +50,25 @@ export default async function CourseBuilder({ params }: { params: Promise<{ cour
         <PublishToggle courseId={courseId} status={course.status} />
       </div>
 
+      <nav className="mb-6 flex flex-wrap gap-4 text-sm font-semibold">
+        <Link href={`/teach/courses/${courseId}/assessments`} className="text-brand-strong hover:underline">Assessments</Link>
+        <Link href={`/teach/courses/${courseId}/batches`} className="text-brand-strong hover:underline">Batches</Link>
+        <Link href={`/teach/courses/${courseId}/ai-tools`} className="text-brand-strong hover:underline">AI teaching tools</Link>
+      </nav>
+
       {/* Chapters */}
       <div className="space-y-6">
         {(chapters ?? []).map((ch) => (
           <div key={ch.id} className="rounded-2xl border border-line bg-surface">
-            <h2 className="border-b border-line px-5 py-4 font-semibold">{ch.title}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+              <h2 className="font-semibold">{ch.title}</h2>
+              <Link
+                href={`/teach/courses/${courseId}/assessments/new?chapter=${ch.id}`}
+                className="text-xs font-semibold text-brand-strong hover:underline"
+              >
+                Generate assessment
+              </Link>
+            </div>
             <ul className="divide-y divide-line">
               {((ch.lessons as { id: string; title: string; kind: string; duration_sec: number | null; position: number }[] | null) ?? []).map((l) => (
                 <li key={l.id} className="flex items-center gap-3 px-5 py-3">

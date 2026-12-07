@@ -78,6 +78,13 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
 
   const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
 
+  // Published assessments for this student (RLS limits them to their batch), plus any already taken.
+  const [{ data: assessments }, { data: attempts }] = await Promise.all([
+    supabase.from("assessments").select("id, title, kind, chapter:chapters(title)").eq("course_id", course.id).order("published_at", { ascending: false }),
+    supabase.from("assessment_attempts").select("assessment_id, score, max_score").eq("student_id", user.id),
+  ]);
+  const attemptBy = new Map((attempts ?? []).map((t) => [t.assessment_id as string, t]));
+
   return (
     <>
       <PageHeader
@@ -127,6 +134,30 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
           </div>
         ))}
       </div>
+
+      {assessments && assessments.length > 0 && (
+        <div className="mt-6 rounded-2xl border border-line bg-surface">
+          <h2 className="border-b border-line px-5 py-4 font-semibold">Assessments</h2>
+          <ul className="divide-y divide-line">
+            {assessments.map((a) => {
+              const t = attemptBy.get(a.id as string);
+              const chapter = Array.isArray(a.chapter) ? a.chapter[0] : (a.chapter as { title: string } | null);
+              return (
+                <li key={a.id}>
+                  <Link href={`/learn/courses/${slug}/assessments/${a.id}`} className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-line/30">
+                    <span className="flex-1 text-sm font-medium">{a.title}</span>
+                    <span className="text-xs text-muted hidden sm:inline">{chapter?.title}</span>
+                    <span className="text-xs text-muted">{a.kind === "test" ? "Test" : "Quiz"}</span>
+                    <span className={`text-xs font-semibold ${t ? "text-brand-strong" : "text-muted"}`}>
+                      {t ? `${Number(t.score)} / ${Number(t.max_score)}` : "Not taken"}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </>
   );
 }

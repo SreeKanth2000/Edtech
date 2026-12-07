@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { LessonEditForm } from "./lesson-edit-form";
 import { QuizEditor } from "./quiz-editor";
+import { LessonSummaryPanel } from "@/components/lesson-summary";
 
 export const metadata: Metadata = { title: "Edit lesson" };
 
@@ -61,6 +62,10 @@ export default async function EditLesson({
       <PageHeader title={`Edit: ${lesson.title}`} />
 
       <LessonEditForm lesson={lesson} courseId={courseId} />
+
+      <div className="mt-8">
+        <LessonSummaryPanel lessonId={lessonId} canRegenerate />
+      </div>
 
       {lesson.kind === "quiz" && (
         <div className="mt-8">
