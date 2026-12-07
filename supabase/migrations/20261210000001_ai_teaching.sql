@@ -2,6 +2,12 @@
 -- teacher generators (lesson plans, slides, worksheets, flashcards) and an
 -- AI usage log for the monthly spend cap. Separate from the lesson quizzes.
 
+-- An earlier run of this file could stop after creating the batch objects;
+-- clear those leftovers (new and empty) so the file can be run again.
+drop function if exists public.in_batch(uuid);
+drop table if exists public.batch_members;
+drop table if exists public.batches;
+
 -- ---------- Batches: groups of enrolled students within a course ----------
 create table public.batches (
   id         uuid primary key default gen_random_uuid(),
@@ -25,7 +31,7 @@ $$;
 -- ---------- Assessments ----------
 create type public.assessment_kind   as enum ('quiz', 'test');
 create type public.assessment_status as enum ('draft', 'published');
-create type public.question_type     as enum ('mcq', 'true_false', 'short_answer');
+create type public.assessment_question_type     as enum ('mcq', 'true_false', 'short_answer');
 create type public.question_level    as enum ('easy', 'medium', 'hard');
 
 create table public.assessments (
@@ -48,7 +54,7 @@ create table public.assessment_questions (
   id               uuid primary key default gen_random_uuid(),
   assessment_id    uuid not null references public.assessments (id) on delete cascade,
   position         integer not null default 0,
-  type             public.question_type not null,
+  type             public.assessment_question_type not null,
   difficulty       public.question_level not null default 'medium',
   prompt           text not null,
   options          jsonb not null default '[]',  -- [{ "id": "a", "label": "…" }]; empty for short answer
@@ -88,7 +94,7 @@ $$;
 
 -- Questions without answers, for a student about to take the assessment.
 create or replace function public.assessment_paper(p_assessment uuid)
-returns table (id uuid, "position" integer, type public.question_type, prompt text, options jsonb, marks smallint)
+returns table (id uuid, "position" integer, type public.assessment_question_type, prompt text, options jsonb, marks smallint)
 language sql stable security definer set search_path = public as $$
   select q.id, q.position, q.type, q.prompt, q.options, q.marks
   from public.assessment_questions q
