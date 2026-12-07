@@ -88,6 +88,9 @@ async function generate<S extends z.ZodType>(opts: {
     if (err instanceof Anthropic.PermissionDeniedError) throw new AiError("This AI key isn't allowed to use that model.");
     if (err instanceof Anthropic.RateLimitError) throw new AiError("The AI service is busy or the usage limit was reached. Please try again in a minute.");
     if (err instanceof Anthropic.APIConnectionTimeoutError) throw new AiError("The AI took too long to answer. Try asking for less at once.");
+    if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) {
+      throw new AiError("The AI account has run out of credits. Add credits in the Claude Console under Plans & Billing.");
+    }
     if (err instanceof Anthropic.APIError) {
       console.error("Claude API error", err.status, err.message);
       throw new AiError(`The AI service returned an error (${err.status ?? "network"}). Please try again.`);
