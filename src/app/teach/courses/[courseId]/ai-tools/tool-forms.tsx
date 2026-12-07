@@ -32,7 +32,7 @@ function LessonPicker({ sections, value, onChange }: { sections: Section[]; valu
   );
 }
 
-export function ToolForms({ courseId, sections, level }: { courseId: string; sections: Section[]; level: string }) {
+export function ToolForms({ courseId, sections, level, aiReady }: { courseId: string; sections: Section[]; level: string; aiReady: boolean }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [busy, setBusy] = useState<"" | "plan" | "material">("");
@@ -56,6 +56,8 @@ export function ToolForms({ courseId, sections, level }: { courseId: string; sec
     });
   };
 
+  const notReady = !aiReady && <p className="text-sm text-muted">AI generation isn&apos;t set up yet.</p>;
+
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="rounded-2xl border border-line bg-surface p-6 space-y-4">
@@ -72,8 +74,9 @@ export function ToolForms({ courseId, sections, level }: { courseId: string; sec
           <label className="text-sm font-medium">Base it on these lessons (optional)</label>
           <LessonPicker sections={sections} value={planLessons} onChange={setPlanLessons} />
         </div>
+        {notReady}
         {error.plan && <p className="text-sm text-red-600">{error.plan}</p>}
-        <button onClick={() => go("plan", () => makeLessonPlan({ courseId, topic, minutes, level, lessonIds: planLessons }))} disabled={isPending} className={primary}>
+        <button onClick={() => go("plan", () => makeLessonPlan({ courseId, topic, minutes, level, lessonIds: planLessons }))} disabled={isPending || !aiReady} className={primary}>
           {busy === "plan" ? "Planning…" : "Generate plan"}
         </button>
       </div>
@@ -96,8 +99,9 @@ export function ToolForms({ courseId, sections, level }: { courseId: string; sec
           <label className="text-sm font-medium">From the text of these lessons</label>
           <LessonPicker sections={sections} value={matLessons} onChange={setMatLessons} />
         </div>
+        {notReady}
         {error.material && <p className="text-sm text-red-600">{error.material}</p>}
-        <button onClick={() => go("material", () => makeMaterial({ courseId, kind, lessonIds: matLessons }))} disabled={isPending} className={primary}>
+        <button onClick={() => go("material", () => makeMaterial({ courseId, kind, lessonIds: matLessons }))} disabled={isPending || !aiReady} className={primary}>
           {busy === "material" ? "Generating…" : "Generate"}
         </button>
       </div>

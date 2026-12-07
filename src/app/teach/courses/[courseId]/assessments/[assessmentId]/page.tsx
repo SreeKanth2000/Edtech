@@ -3,8 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AnswerKey, type KeyQuestion } from "@/components/answer-key";
 import { PageHeader } from "@/components/app-shell";
+import { isAiConfigured } from "@/lib/ai";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { DetailsForm } from "./details-form";
 import { QuestionList } from "./question-list";
 import { StatusToggle } from "./status-toggle";
 
@@ -12,13 +14,10 @@ export const metadata: Metadata = { title: "Assessment" };
 
 export default async function AssessmentEditor({
   params,
-  searchParams,
 }: {
   params: Promise<{ courseId: string; assessmentId: string }>;
-  searchParams: Promise<{ dropped?: string }>;
 }) {
   const { courseId, assessmentId } = await params;
-  const { dropped } = await searchParams;
   const user = await requireRole("teacher");
   const supabase = await createClient();
 
@@ -32,13 +31,13 @@ export default async function AssessmentEditor({
 
   const { data: a } = await supabase
     .from("assessments")
-    .select("id, title, kind, status, lesson_ids, chapter:chapters(title), batch:batches(name)")
+    .select("id, title, kind, status, lesson_ids, batch_id, chapter:chapters(title), batch:batches(name)")
     .eq("id", assessmentId)
     .eq("course_id", courseId)
     .single();
   if (!a) notFound();
 
-  const [{ data: questions }, { data: lessons }, { data: attempts }] = await Promise.all([
+  const [{ data: questions }, { data: lessons }, { data: attempts }, { data: batches }] = await Promise.all([
     supabase
       .from("assessment_questions")
       .select("id, position, type, difficulty, prompt, options, answer, explanation, marks, source_lesson_id")
@@ -50,6 +49,7 @@ export default async function AssessmentEditor({
       .select("id, answers, score, max_score, submitted_at, student:students(profile:profiles(full_name))")
       .eq("assessment_id", assessmentId)
       .order("submitted_at", { ascending: false }),
+    supabase.from("batches").select("id, name").eq("course_id", courseId).order("name"),
   ]);
 
   const one = <T,>(x: T | T[] | null): T | null => (Array.isArray(x) ? (x[0] ?? null) : x);
@@ -74,13 +74,15 @@ export default async function AssessmentEditor({
         <Link href={`/teach/courses/${courseId}/assessments`} className="text-brand-strong hover:underline">All assessments</Link>
       </p>
 
-      {dropped && Number(dropped) > 0 && (
-        <p className="mb-6 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
-          {dropped} generated question{Number(dropped) === 1 ? " was" : "s were"} left out because they couldn&apos;t be traced back to the lesson text.
-        </p>
-      )}
+      <DetailsForm
+        courseId={courseId}
+        assessmentId={assessmentId}
+        initial={{ title: a.title as string, kind: a.kind as "quiz" | "test", batchId: (a.batch_id as string | null) ?? null }}
+        batches={(batches ?? []) as { id: string; name: string }[]}
+        attempts={attempts?.length ?? 0}
+      />
 
-      <QuestionList courseId={courseId} assessmentId={assessmentId} questions={qs} lessonTitles={lessonTitles} />
+      <QuestionList courseId={courseId} assessmentId={assessmentId} questions={qs} lessonTitles={lessonTitles} aiReady={isAiConfigured()} />
 
       <section className="mt-10">
         <h2 className="mb-3 font-semibold">Results ({attempts?.length ?? 0})</h2>

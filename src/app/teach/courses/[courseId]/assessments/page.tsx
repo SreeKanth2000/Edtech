@@ -39,12 +39,12 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ co
           href={`/teach/courses/${courseId}/assessments/new`}
           className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand/90 transition"
         >
-          Generate assessment
+          New assessment
         </Link>
       </div>
 
       {!assessments || assessments.length === 0 ? (
-        <EmptyState title="No assessments yet" body="Generate a quiz or test from a section's lessons. It stays a draft until you publish it." />
+        <EmptyState title="No assessments yet" body="Create a quiz or test for a section, by hand or generated from its lessons. It stays a draft until you publish it." />
       ) : (
         <div className="rounded-2xl border border-line bg-surface overflow-x-auto">
           <table className="w-full text-sm">

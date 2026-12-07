@@ -24,18 +24,24 @@ export function QuestionList({
   assessmentId,
   questions,
   lessonTitles,
+  aiReady,
 }: {
   courseId: string;
   assessmentId: string;
   questions: Q[];
   lessonTitles: Record<string, string>;
+  aiReady: boolean;
 }) {
   const [adding, setAdding] = useState(false);
   return (
     <section className="space-y-4">
       <h2 className="font-semibold">Questions ({questions.length})</h2>
+      {!aiReady && (
+        <p className="text-sm text-muted">AI generation isn&apos;t set up yet, so the AI buttons are off. You can still add, edit and delete questions, answers and explanations yourself.</p>
+      )}
+      {questions.length === 0 && <p className="text-sm text-muted">No questions yet. Add the first one below.</p>}
       {questions.map((q, i) => (
-        <QuestionCard key={q.id} q={q} index={i} courseId={courseId} assessmentId={assessmentId} lessonTitle={q.source_lesson_id ? lessonTitles[q.source_lesson_id] : undefined} />
+        <QuestionCard key={q.id} q={q} index={i} courseId={courseId} assessmentId={assessmentId} aiReady={aiReady} lessonTitle={q.source_lesson_id ? lessonTitles[q.source_lesson_id] : undefined} />
       ))}
       {adding ? (
         <QuestionForm
@@ -56,7 +62,21 @@ export function QuestionList({
   );
 }
 
-function QuestionCard({ q, index, courseId, assessmentId, lessonTitle }: { q: Q; index: number; courseId: string; assessmentId: string; lessonTitle?: string }) {
+function QuestionCard({
+  q,
+  index,
+  courseId,
+  assessmentId,
+  aiReady,
+  lessonTitle,
+}: {
+  q: Q;
+  index: number;
+  courseId: string;
+  assessmentId: string;
+  aiReady: boolean;
+  lessonTitle?: string;
+}) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<"" | "regen" | "explain" | "delete">("");
   const [error, setError] = useState("");
@@ -116,11 +136,11 @@ function QuestionCard({ q, index, courseId, assessmentId, lessonTitle }: { q: Q;
       {lessonTitle && <p className="text-xs text-muted">From: {lessonTitle}</p>}
       <div className="flex flex-wrap gap-4">
         <button onClick={() => setEditing(true)} disabled={!!busy} className={link}>Edit</button>
-        <button onClick={() => run("regen", () => regenerateQuestion(courseId, assessmentId, q.id))} disabled={!!busy} className={link}>
+        <button onClick={() => run("regen", () => regenerateQuestion(courseId, assessmentId, q.id))} disabled={!!busy || !aiReady} className={link}>
           {busy === "regen" ? "Regenerating…" : "Regenerate this question"}
         </button>
         {!q.explanation && (
-          <button onClick={() => run("explain", () => writeExplanation(courseId, assessmentId, q.id))} disabled={!!busy} className={link}>
+          <button onClick={() => run("explain", () => writeExplanation(courseId, assessmentId, q.id))} disabled={!!busy || !aiReady} className={link}>
             {busy === "explain" ? "Writing…" : "Write explanation with AI"}
           </button>
         )}
@@ -228,7 +248,7 @@ function QuestionForm({
         value={explanation}
         onChange={(e) => setExplanation(e.target.value)}
         rows={2}
-        placeholder="Explanation for the answer key (optional: you can also write it with AI after saving)"
+        placeholder="Explanation for the answer key (optional)"
         className={`w-full resize-none ${input}`}
       />
       {error && <p className="text-sm text-red-600">{error}</p>}

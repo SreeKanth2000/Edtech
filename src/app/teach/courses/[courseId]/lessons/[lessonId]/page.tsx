@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { LessonEditForm } from "./lesson-edit-form";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
+import { isAiConfigured } from "@/lib/ai";
 
 export const metadata: Metadata = { title: "Edit lesson" };
 
@@ -54,7 +55,7 @@ export default async function EditLesson({
       <LessonEditForm lesson={lesson} courseId={courseId} />
 
       <div className="mt-8">
-        <LessonSummaryPanel lessonId={lessonId} canRegenerate />
+        <LessonSummaryPanel lessonId={lessonId} canRegenerate aiReady={isAiConfigured()} />
       </div>
 
       {lesson.kind === "assignment" && assignment && (

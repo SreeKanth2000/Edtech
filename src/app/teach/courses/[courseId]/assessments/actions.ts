@@ -3,17 +3,38 @@
 import { revalidatePath } from "next/cache";
 import {
   explainAnswer,
-  generateAssessmentQuestions,
+  generateQuestions,
   regenerateQuestion as regenerateOne,
   type Difficulty,
   type QuestionType,
-} from "@/lib/ai/generators";
-import { errorMessage, loadLessons, teacherForCourse } from "@/lib/ai/teacher-access";
+} from "@/lib/ai";
+import { errorMessage, loadLessons, teacherForCourse, UserError } from "@/lib/teaching/access";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 const TYPES: QuestionType[] = ["mcq", "true_false", "short_answer"];
 const LEVELS: Difficulty[] = ["easy", "medium", "hard"];
+
+type Supabase = Awaited<ReturnType<typeof teacherForCourse>>["supabase"];
+
+/** A batch id is accepted only if it belongs to this course. */
+async function checkBatch(supabase: Supabase, courseId: string, batchId: string | null) {
+  if (!batchId) return null;
+  const { data } = await supabase.from("batches").select("id").eq("id", batchId).eq("course_id", courseId).maybeSingle();
+  if (!data) throw new UserError("That batch isn't part of this course.");
+  return batchId;
+}
+
+/** Only lessons from the chosen section of this course. */
+async function lessonsInSection(supabase: Supabase, courseId: string, chapterId: string, lessonIds: string[]) {
+  const { data: chapter } = await supabase.from("chapters").select("id").eq("id", chapterId).eq("course_id", courseId).maybeSingle();
+  if (!chapter) throw new UserError("Choose a section of this course.");
+  if (lessonIds.length === 0) return [];
+  const { data } = await supabase.from("lessons").select("id").eq("chapter_id", chapterId).in("id", lessonIds);
+  return (data ?? []).map((l) => l.id as string);
+}
+
+const defaultTitle = (kind: "quiz" | "test") => (kind === "test" ? "Section test" : "Practice quiz");
 
 export async function generateAssessment(input: {
   courseId: string;
@@ -25,7 +46,7 @@ export async function generateAssessment(input: {
   count: number;
   types: QuestionType[];
   mix: { easy: number; medium: number; hard: number };
-}): Promise<Result<{ id: string; dropped: number; saved: number }>> {
+}): Promise<Result<{ id: string; saved: number }>> {
   try {
     const { user, supabase } = await teacherForCourse(input.courseId);
     const types = input.types.filter((t) => TYPES.includes(t));
@@ -33,16 +54,12 @@ export async function generateAssessment(input: {
     if (types.length === 0) return { ok: false, error: "Choose at least one question type." };
     if (input.lessonIds.length === 0) return { ok: false, error: "Choose at least one lesson." };
 
-    // Only lessons from the chosen section.
-    const { data: inSection } = await supabase
-      .from("lessons")
-      .select("id")
-      .eq("chapter_id", input.chapterId)
-      .in("id", input.lessonIds);
-    const lessonIds = (inSection ?? []).map((l) => l.id as string);
+    const lessonIds = await lessonsInSection(supabase, input.courseId, input.chapterId, input.lessonIds);
+    const batchId = await checkBatch(supabase, input.courseId, input.batchId);
     const lessons = await loadLessons(supabase, input.courseId, lessonIds);
 
-    const { questions, dropped } = await generateAssessmentQuestions({
+    // Generate first, so nothing is saved if generation fails (or AI isn't set up).
+    const questions = await generateQuestions({
       userId: user.id,
       lessons,
       kind: input.kind,
@@ -56,9 +73,9 @@ export async function generateAssessment(input: {
       .insert({
         course_id: input.courseId,
         chapter_id: input.chapterId,
-        batch_id: input.batchId,
+        batch_id: batchId,
         kind: input.kind,
-        title: input.title.trim() || (input.kind === "test" ? "Section test" : "Practice quiz"),
+        title: input.title.trim() || defaultTitle(input.kind),
         status: "draft",
         lesson_ids: lessonIds,
         settings: { count, types, mix: input.mix },
@@ -74,7 +91,44 @@ export async function generateAssessment(input: {
     if (qErr) return { ok: false, error: qErr.message };
 
     revalidatePath(`/teach/courses/${input.courseId}/assessments`);
-    return { ok: true, id: created.id, dropped, saved: questions.length };
+    return { ok: true, id: created.id, saved: questions.length };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** An empty draft the teacher fills in by hand. No AI involved. */
+export async function createAssessment(input: {
+  courseId: string;
+  chapterId: string;
+  lessonIds: string[];
+  batchId: string | null;
+  kind: "quiz" | "test";
+  title: string;
+}): Promise<Result<{ id: string }>> {
+  try {
+    const { user, supabase } = await teacherForCourse(input.courseId);
+    if (input.kind !== "quiz" && input.kind !== "test") return { ok: false, error: "Choose quiz or test." };
+    const lessonIds = await lessonsInSection(supabase, input.courseId, input.chapterId, input.lessonIds);
+    const batchId = await checkBatch(supabase, input.courseId, input.batchId);
+    const { data: created, error } = await supabase
+      .from("assessments")
+      .insert({
+        course_id: input.courseId,
+        chapter_id: input.chapterId,
+        batch_id: batchId,
+        kind: input.kind,
+        title: input.title.trim() || defaultTitle(input.kind),
+        status: "draft",
+        lesson_ids: lessonIds,
+        settings: { manual: true },
+        created_by: user.id,
+      })
+      .select("id")
+      .single();
+    if (error || !created) return { ok: false, error: error?.message ?? "Couldn't create the assessment." };
+    revalidatePath(`/teach/courses/${input.courseId}/assessments`);
+    return { ok: true, id: created.id };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }
@@ -88,7 +142,7 @@ async function loadAssessment(courseId: string, assessmentId: string) {
     .eq("id", assessmentId)
     .eq("course_id", courseId)
     .single();
-  if (!a) throw new Error("Assessment not found");
+  if (!a) throw new UserError("Assessment not found.");
   return { ...ctx, assessment: a as { id: string; lesson_ids: string[] } };
 }
 
@@ -246,6 +300,44 @@ export async function setAssessmentStatus(courseId: string, assessmentId: string
       .eq("id", assessmentId);
     if (error) return { ok: false, error: error.message };
     revalidatePath(path(courseId, assessmentId));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** Title, quiz/test and who it is for. */
+export async function updateAssessment(
+  courseId: string,
+  assessmentId: string,
+  input: { title: string; kind: "quiz" | "test"; batchId: string | null },
+): Promise<Result> {
+  try {
+    const { supabase } = await loadAssessment(courseId, assessmentId);
+    if (!input.title.trim()) return { ok: false, error: "Give the assessment a title." };
+    if (input.kind !== "quiz" && input.kind !== "test") return { ok: false, error: "Choose quiz or test." };
+    const batchId = await checkBatch(supabase, courseId, input.batchId);
+    const { error } = await supabase
+      .from("assessments")
+      .update({ title: input.title.trim(), kind: input.kind, batch_id: batchId })
+      .eq("id", assessmentId)
+      .eq("course_id", courseId);
+    if (error) return { ok: false, error: error.message };
+    revalidatePath(path(courseId, assessmentId));
+    revalidatePath(`/teach/courses/${courseId}/assessments`);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** Deletes the assessment with its questions and any student attempts. */
+export async function deleteAssessment(courseId: string, assessmentId: string): Promise<Result> {
+  try {
+    const { supabase } = await loadAssessment(courseId, assessmentId);
+    const { error } = await supabase.from("assessments").delete().eq("id", assessmentId).eq("course_id", courseId);
+    if (error) return { ok: false, error: error.message };
+    revalidatePath(`/teach/courses/${courseId}/assessments`);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };

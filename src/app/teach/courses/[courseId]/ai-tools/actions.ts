@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { generateLessonPlan, generateMaterial } from "@/lib/ai/generators";
-import { errorMessage, loadLessons, teacherForCourse } from "@/lib/ai/teacher-access";
+import { generateFlashcards, generateLessonPlan, generateSlides, generateWorksheet } from "@/lib/ai";
+import { errorMessage, loadLessons, teacherForCourse } from "@/lib/teaching/access";
+
+const MATERIAL = { slides: generateSlides, worksheet: generateWorksheet, flashcards: generateFlashcards } as const;
 
 type Result = { ok: true; id: string } | { ok: false; error: string };
 
@@ -37,10 +39,10 @@ export async function makeLessonPlan(input: { courseId: string; topic: string; m
 export async function makeMaterial(input: { courseId: string; kind: "slides" | "worksheet" | "flashcards"; lessonIds: string[] }): Promise<Result> {
   try {
     const { user, supabase } = await teacherForCourse(input.courseId);
-    if (!["slides", "worksheet", "flashcards"].includes(input.kind)) return { ok: false, error: "Unknown material type." };
+    if (!Object.hasOwn(MATERIAL, input.kind)) return { ok: false, error: "Unknown material type." };
     if (input.lessonIds.length === 0) return { ok: false, error: "Choose at least one lesson." };
     const lessons = await loadLessons(supabase, input.courseId, input.lessonIds);
-    const output = await generateMaterial({ userId: user.id, kind: input.kind, lessons });
+    const output = await MATERIAL[input.kind]({ userId: user.id, lessons });
     const { data, error } = await supabase
       .from("teacher_generations")
       .insert({

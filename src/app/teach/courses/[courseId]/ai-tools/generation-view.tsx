@@ -1,4 +1,4 @@
-import type { Flashcards, LessonPlan, Slides, Worksheet } from "@/lib/ai/generators";
+import type { Flashcards, LessonPlan, Slides, Worksheet } from "@/lib/ai";
 
 export type Generation = {
   id: string;

@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { MarkCompleteButton } from "./mark-complete-button";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
+import { isAiConfigured } from "@/lib/ai";
 import { DoubtsPanel } from "./doubts-panel";
 
 export const metadata: Metadata = { title: "Lesson" };
@@ -123,7 +124,7 @@ export default async function LessonPage({
         />
       </div>
 
-      <LessonSummaryPanel lessonId={lessonId} />
+      <LessonSummaryPanel lessonId={lessonId} aiReady={isAiConfigured()} />
 
       {/* Doubts */}
       <DoubtsPanel lessonId={lessonId} courseId={course.id} studentId={user.id} />

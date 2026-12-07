@@ -1,18 +1,18 @@
 "use server";
 
-import { unstable_rethrow } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
-import { AiError } from "./client";
-import { hashText, toLessonText } from "./content";
-import { summarizeLesson, type LessonSummary } from "./generators";
+import { summarizeNotes, type LessonSummary } from "@/lib/ai";
+import { errorMessage } from "./access";
+import { hashText, toLessonText } from "./lesson-text";
 
 type Result = { ok: true; summary: LessonSummary; generatedAt: string } | { ok: false; error: string };
 
 /**
- * The AI summary of a lesson for anyone who can read the lesson. Cached per
- * lesson and rebuilt when the lesson text changes; only the course's teachers
- * can force a fresh one.
+ * AI notes for a lesson, for anyone who can read the lesson. Cached per lesson
+ * and rebuilt when the lesson text changes; only the course's teachers (or an
+ * admin) can force a fresh one. Returns { ok: false } with a friendly message
+ * while AI isn't set up.
  */
 export async function getLessonSummary(lessonId: string, refresh = false): Promise<Result> {
   try {
@@ -44,16 +44,13 @@ export async function getLessonSummary(lessonId: string, refresh = false): Promi
       return { ok: true, summary: JSON.parse(cached.summary as string) as LessonSummary, generatedAt: cached.generated_at as string };
     }
 
-    const summary = await summarizeLesson({ userId: user.id, lesson: text });
+    const summary = await summarizeNotes({ userId: user.id, lesson: text });
     const generatedAt = new Date().toISOString();
     await admin
       .from("lesson_summaries")
       .upsert({ lesson_id: lessonId, summary: JSON.stringify(summary), source_hash: hash, generated_at: generatedAt });
     return { ok: true, summary, generatedAt };
   } catch (err) {
-    unstable_rethrow(err);
-    if (err instanceof AiError) return { ok: false, error: err.message };
-    console.error(err);
-    return { ok: false, error: "Couldn't load the summary. Please try again." };
+    return { ok: false, error: errorMessage(err) };
   }
 }

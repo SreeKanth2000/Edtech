@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { generateAssessment } from "../actions";
+import { createAssessment, generateAssessment } from "../actions";
 
 type Section = { id: string; title: string; lessons: { id: string; title: string; kind: string; hasText: boolean }[] };
 type QType = "mcq" | "true_false" | "short_answer";
@@ -14,16 +14,19 @@ export function GenerateForm({
   courseId,
   sections,
   batches,
+  aiReady,
   initialChapterId,
 }: {
   courseId: string;
   sections: Section[];
   batches: { id: string; name: string }[];
+  aiReady: boolean;
   initialChapterId: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState<"" | "generate" | "create">("");
 
   const [chapterId, setChapterId] = useState(initialChapterId);
   const section = sections.find((s) => s.id === chapterId);
@@ -48,11 +51,24 @@ export function GenerateForm({
     if (lessonIds.length === 0) return setError("Choose at least one lesson.");
     if (types.length === 0) return setError("Choose at least one question type.");
     if (mixTotal !== 100) return setError("The difficulty mix must add up to 100%.");
+    setBusy("generate");
     startTransition(async () => {
       const res = await generateAssessment({ courseId, chapterId, lessonIds, batchId: batchId || null, kind, title, count, types, mix });
+      setBusy("");
       if (!res.ok) return setError(res.error);
-      const note = res.dropped > 0 ? `?dropped=${res.dropped}` : "";
-      router.push(`/teach/courses/${courseId}/assessments/${res.id}${note}`);
+      router.push(`/teach/courses/${courseId}/assessments/${res.id}`);
+    });
+  };
+
+  // No AI: an empty draft the teacher fills in by hand on the next page.
+  const createEmpty = () => {
+    setError("");
+    setBusy("create");
+    startTransition(async () => {
+      const res = await createAssessment({ courseId, chapterId, lessonIds, batchId: batchId || null, kind, title });
+      setBusy("");
+      if (!res.ok) return setError(res.error);
+      router.push(`/teach/courses/${courseId}/assessments/${res.id}`);
     });
   };
 
@@ -145,14 +161,24 @@ export function GenerateForm({
           <p className={`text-xs ${mixTotal === 100 ? "text-muted" : "text-red-600"}`}>Total: {mixTotal}%</p>
         </fieldset>
 
+        {!aiReady && <p className="text-sm text-muted">AI generation isn&apos;t set up yet. Create an empty draft and add the questions yourself.</p>}
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button
-          onClick={submit}
-          disabled={isPending}
-          className="rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-40 hover:bg-brand/90 transition"
-        >
-          {isPending ? "Generating… this can take a minute" : "Generate draft"}
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            onClick={submit}
+            disabled={isPending || !aiReady}
+            className="rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-40 hover:bg-brand/90 transition"
+          >
+            {busy === "generate" ? "Generating… this can take a minute" : "Generate draft"}
+          </button>
+          <button
+            onClick={createEmpty}
+            disabled={isPending}
+            className="rounded-xl border border-line bg-surface px-5 py-2.5 text-sm font-semibold hover:bg-line/30 transition disabled:opacity-40"
+          >
+            {busy === "create" ? "Creating…" : "Create empty draft"}
+          </button>
+        </div>
       </div>
     </div>
   );

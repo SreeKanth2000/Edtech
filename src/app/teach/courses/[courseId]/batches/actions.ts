@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { errorMessage, teacherForCourse } from "@/lib/ai/teacher-access";
+import { errorMessage, teacherForCourse } from "@/lib/teaching/access";
 
 type Result = { ok: true } | { ok: false; error: string };
 

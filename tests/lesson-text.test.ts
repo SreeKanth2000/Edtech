@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { difficultySplit, plainText, quoteIsInText } from "@/lib/ai/content";
+import { difficultySplit, plainText, quoteIsInText } from "@/lib/teaching/lesson-text";
 
 const lesson =
   "Price elasticity of demand (PED) measures how responsive quantity demanded is to a change in price. When PED is greater than 1, demand is price elastic.";

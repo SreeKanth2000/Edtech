@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
+import { isAiConfigured } from "@/lib/ai";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { GenerateForm } from "./generate-form";
 
-export const metadata: Metadata = { title: "Generate assessment" };
+export const metadata: Metadata = { title: "New assessment" };
 
 export default async function NewAssessmentPage({
   params,
@@ -50,11 +51,12 @@ export default async function NewAssessmentPage({
 
   return (
     <>
-      <PageHeader title="Generate assessment" description="Questions are written only from the lessons you pick and saved as a draft for you to review." />
+      <PageHeader title="New assessment" description="Generate questions from the lessons you pick, or create an empty draft and write the questions yourself. Either way it stays a draft until you publish it." />
       <GenerateForm
         courseId={courseId}
         sections={sections}
         batches={(batches ?? []) as { id: string; name: string }[]}
+        aiReady={isAiConfigured()}
         initialChapterId={sections.some((s) => s.id === chapter) ? chapter! : (sections[0]?.id ?? "")}
       />
     </>

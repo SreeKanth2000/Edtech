@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
+import { isAiConfigured } from "@/lib/ai";
 import { requireRole } from "@/lib/auth";
 import { catalogueEntry } from "@/lib/content/catalogue";
 import { createClient } from "@/lib/supabase/server";
@@ -61,7 +62,7 @@ export default async function AiToolsPage({
   return (
     <>
       <PageHeader title="AI teaching tools" description={course?.title ?? ""} />
-      <ToolForms courseId={courseId} sections={sections} level={level} />
+      <ToolForms courseId={courseId} sections={sections} level={level} aiReady={isAiConfigured()} />
 
       {selected && (
         <section className="mt-8">

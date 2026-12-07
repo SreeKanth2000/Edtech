@@ -2,8 +2,11 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { AiError } from "./client";
-import { toLessonText } from "./content";
+import { AI_NOT_SET_UP_MESSAGE, AiError, AiNotConfiguredError } from "@/lib/ai";
+import { toLessonText } from "./lesson-text";
+
+/** An error whose message is safe to show the user. */
+export class UserError extends Error {}
 
 /** The signed-in teacher, if assigned to this course; throws otherwise. */
 export async function teacherForCourse(courseId: string) {
@@ -15,7 +18,7 @@ export async function teacherForCourse(courseId: string) {
     .eq("teacher_id", user.id)
     .eq("course_id", courseId)
     .maybeSingle();
-  if (!data) throw new AiError("You don't teach this course.");
+  if (!data) throw new UserError("You don't teach this course.");
   return { user, supabase };
 }
 
@@ -36,10 +39,15 @@ export async function loadLessons(supabase: Supabase, courseId: string, lessonId
   });
 }
 
-/** Turns thrown errors into a message for the form; unexpected ones stay generic. */
+/**
+ * Turns a thrown error into a message for the form. "AI not configured"
+ * becomes a friendly note; unexpected errors are logged and stay generic, so
+ * no stack trace reaches the browser.
+ */
 export function errorMessage(err: unknown) {
   unstable_rethrow(err);
-  if (err instanceof AiError) return err.message;
+  if (err instanceof AiNotConfiguredError) return AI_NOT_SET_UP_MESSAGE;
+  if (err instanceof AiError || err instanceof UserError) return err.message;
   console.error(err);
   return "Something went wrong. Please try again.";
 }

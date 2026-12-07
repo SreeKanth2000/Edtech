@@ -1,11 +1,22 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import type { LessonSummary } from "@/lib/ai/generators";
-import { getLessonSummary } from "@/lib/ai/summary-actions";
+import type { LessonSummary } from "@/lib/ai";
+import { getLessonSummary } from "@/lib/teaching/summary-actions";
 
-/** "AI summary" for a lesson: loads on request, cached on the server. Teachers can regenerate. */
-export function LessonSummaryPanel({ lessonId, canRegenerate = false }: { lessonId: string; canRegenerate?: boolean }) {
+/**
+ * "AI summary" for a lesson: loads on request, cached on the server. Teachers can regenerate.
+ * While AI isn't set up (aiReady false) the button stays in place, disabled, with a note.
+ */
+export function LessonSummaryPanel({
+  lessonId,
+  canRegenerate = false,
+  aiReady = false,
+}: {
+  lessonId: string;
+  canRegenerate?: boolean;
+  aiReady?: boolean;
+}) {
   const [summary, setSummary] = useState<LessonSummary | null>(null);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -33,12 +44,13 @@ export function LessonSummaryPanel({ lessonId, canRegenerate = false }: { lesson
       {!summary && (
         <button
           onClick={() => load(false)}
-          disabled={isPending}
+          disabled={isPending || !aiReady}
           className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 hover:bg-brand/90 transition"
         >
           {isPending ? "Summarising…" : "Show AI summary"}
         </button>
       )}
+      {!aiReady && !summary && <p className="text-sm text-muted">AI generation isn&apos;t set up yet.</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {summary && (
