@@ -3,12 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-
-const QUALIFICATIONS = [
-  { id: "ib-dp-econ", label: "IB DP Economics" },
-  { id: "cie-igcse-0455", label: "Cambridge IGCSE Economics (0455)" },
-  { id: "cie-al-9708", label: "Cambridge AS & A Level Economics (9708)" },
-];
+import { QUALIFICATIONS } from "./qualifications";
 
 export function CreateCourseForm() {
   const [title, setTitle] = useState("");
@@ -35,7 +30,7 @@ export function CreateCourseForm() {
         title: title.trim(),
         slug: slug.trim(),
         qualification_id: qualId || null,
-        price_paise: pricePaise ? parseInt(pricePaise, 10) * 100 : null,
+        price_paise: pricePaise ? Math.max(0, parseInt(pricePaise, 10) || 0) * 100 : 0,
         status: "draft",
         subject: "economics",
       });

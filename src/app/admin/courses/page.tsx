@@ -46,10 +46,12 @@ export default async function AdminCourses() {
           <tbody className="divide-y divide-line">
             {(courses ?? []).map((c) => (
               <tr key={c.id} className="hover:bg-line/20">
-                <td className="px-5 py-3 font-medium">{c.title}</td>
+                <td className="px-5 py-3 font-medium">
+                  <Link href={`/admin/courses/${c.id}`} className="hover:underline">{c.title}</Link>
+                </td>
                 <td className="px-5 py-3 text-muted hidden sm:table-cell">{c.qualification_id ?? "—"}</td>
                 <td className="px-5 py-3 text-muted hidden md:table-cell">
-                  {c.price_paise != null ? `₹${(c.price_paise / 100).toFixed(0)}` : "Free"}
+                  {Number(c.price_paise) > 0 ? `₹${(c.price_paise / 100).toFixed(0)}` : "Free"}
                 </td>
                 <td className="px-5 py-3">
                   <span className={`text-xs font-semibold rounded-full px-2.5 py-0.5 ${STATUS_STYLES[c.status] ?? ""}`}>
@@ -57,7 +59,7 @@ export default async function AdminCourses() {
                   </span>
                 </td>
                 <td className="px-5 py-3 text-right">
-                  <Link href={`/teach/courses/${c.id}`} className="text-xs text-brand-strong hover:underline">
+                  <Link href={`/admin/courses/${c.id}`} className="text-xs text-brand-strong hover:underline">
                     Edit
                   </Link>
                 </td>
