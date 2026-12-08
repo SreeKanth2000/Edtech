@@ -8,6 +8,8 @@ import {
   type Difficulty,
   type QuestionType,
 } from "@/lib/ai";
+import { runAiReview } from "@/lib/attempt-review";
+import { createAdminClient } from "@/lib/supabase/server";
 import { errorMessage, loadLessons, teacherForCourse, UserError } from "@/lib/teaching/access";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -338,6 +340,105 @@ export async function deleteAssessment(courseId: string, assessmentId: string): 
     const { error } = await supabase.from("assessments").delete().eq("id", assessmentId).eq("course_id", courseId);
     if (error) return { ok: false, error: error.message };
     revalidatePath(`/teach/courses/${courseId}/assessments`);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/**
+ * Saves a teacher's marks and comments for one attempt; with publish, the
+ * student can then see their mark, the comments and the answer key. The
+ * database function checks again that the teacher teaches this course and
+ * that each question's marks are within its maximum.
+ */
+export async function gradeAttempt(
+  courseId: string,
+  assessmentId: string,
+  attemptId: string,
+  marks: Record<string, { marks: number; comment: string }>,
+  comment: string,
+  publish: boolean,
+): Promise<Result> {
+  try {
+    const { supabase } = await loadAssessment(courseId, assessmentId);
+    const { data: attempt } = await supabase
+      .from("assessment_attempts")
+      .select("id")
+      .eq("id", attemptId)
+      .eq("assessment_id", assessmentId)
+      .maybeSingle();
+    if (!attempt) return { ok: false, error: "Attempt not found." };
+
+    const clean: Record<string, { marks: number; comment: string }> = {};
+    for (const [qid, m] of Object.entries(marks)) {
+      const n = Number(m?.marks);
+      if (!Number.isFinite(n) || n < 0) return { ok: false, error: "Marks must be 0 or more." };
+      clean[qid] = { marks: Math.round(n * 2) / 2, comment: String(m?.comment ?? "").slice(0, 1000) };
+    }
+
+    const { error } = await supabase.rpc("grade_attempt", {
+      p_attempt: attemptId,
+      p_marks: clean,
+      p_comment: comment.slice(0, 2000),
+      p_publish: publish === true,
+    });
+    if (error) {
+      return { ok: false, error: /between 0 and/i.test(error.message) ? error.message : "Couldn't save the marks. Please try again." };
+    }
+    revalidatePath(`${path(courseId, assessmentId)}/attempts/${attemptId}`);
+    revalidatePath(path(courseId, assessmentId));
+    revalidatePath("/teach/grading");
+    revalidatePath("/teach");
+    if (publish) revalidatePath("/learn", "layout");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** Publishes every marked attempt of this assessment that isn't published yet. */
+export async function publishResults(courseId: string, assessmentId: string): Promise<Result<{ count: number }>> {
+  try {
+    const { supabase } = await loadAssessment(courseId, assessmentId);
+    const { data, error } = await supabase.rpc("publish_assessment_results", { p_assessment: assessmentId });
+    if (error) return { ok: false, error: "Couldn't publish the results. Please try again." };
+    revalidatePath(path(courseId, assessmentId));
+    revalidatePath("/teach/grading");
+    revalidatePath("/teach");
+    revalidatePath("/learn", "layout");
+    return { ok: true, count: Number(data ?? 0) };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/**
+ * Runs the AI review for one attempt of this teacher's course: the first time,
+ * or again (again only when it isn't running right now). Waits for it, so
+ * the page shows the result when this returns.
+ */
+export async function reviewAttempt(courseId: string, assessmentId: string, attemptId: string, again: boolean): Promise<Result> {
+  try {
+    const { supabase } = await loadAssessment(courseId, assessmentId);
+    const { data: attempt } = await supabase
+      .from("assessment_attempts")
+      .select("id")
+      .eq("id", attemptId)
+      .eq("assessment_id", assessmentId)
+      .maybeSingle();
+    if (!attempt) return { ok: false, error: "Attempt not found." };
+    if (again) {
+      // Teacher checked above; the review table is written only by the server.
+      await createAdminClient()
+        .from("attempt_ai_reviews")
+        .update({ status: "pending", updated_at: new Date().toISOString() })
+        .eq("attempt_id", attemptId)
+        .neq("status", "running");
+    }
+    await runAiReview(attemptId);
+    revalidatePath(`${path(courseId, assessmentId)}/attempts/${attemptId}`);
+    revalidatePath("/teach/grading");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };

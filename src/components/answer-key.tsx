@@ -8,14 +8,30 @@ export type KeyQuestion = {
   marks: number;
 };
 
-/** One student's answers against the answer key, with each explanation. Used by students and teachers. */
-export function AnswerKey({ questions, answers }: { questions: KeyQuestion[]; answers: Record<string, string> }) {
+/** A teacher's marks and comment for one question. */
+export type QuestionGrade = { marks: number; comment: string | null };
+
+/**
+ * One student's answers against the answer key, with each explanation. Used
+ * by students and teachers. With `grades`, shows the teacher's marks and
+ * comment for each question.
+ */
+export function AnswerKey({
+  questions,
+  answers,
+  grades,
+}: {
+  questions: KeyQuestion[];
+  answers: Record<string, string>;
+  grades?: Record<string, QuestionGrade>;
+}) {
   return (
     <ol className="space-y-4">
       {questions.map((q, i) => {
         const given = answers[q.id] ?? "";
         const label = (id: string) => q.options.find((o) => o.id === id)?.label ?? id;
         const right = q.type !== "short_answer" && given === q.answer;
+        const grade = grades?.[q.id];
         return (
           <li key={q.id} className="space-y-2">
             <p className="text-sm font-medium">
@@ -25,7 +41,7 @@ export function AnswerKey({ questions, answers }: { questions: KeyQuestion[]; an
               <>
                 <p className="text-sm"><span className="text-muted">Answer given:</span> {given || "—"}</p>
                 <p className="text-sm"><span className="text-muted">Model answer:</span> {q.answer}</p>
-                <p className="text-xs text-muted">Short answers aren&apos;t auto-marked: compare with the model answer.</p>
+                {!grade && <p className="text-xs text-muted">Short answers aren&apos;t auto-marked: compare with the model answer.</p>}
               </>
             ) : (
               <>
@@ -36,6 +52,14 @@ export function AnswerKey({ questions, answers }: { questions: KeyQuestion[]; an
               </>
             )}
             {q.explanation && <p className="rounded-xl bg-line/30 px-3 py-2 text-sm">{q.explanation}</p>}
+            {grade && (
+              <p className="text-sm">
+                <span className="font-semibold text-brand-strong">
+                  Teacher&apos;s mark: {Number(grade.marks)} / {q.marks}
+                </span>
+                {grade.comment && <span className="text-muted"> · {grade.comment}</span>}
+              </p>
+            )}
           </li>
         );
       })}

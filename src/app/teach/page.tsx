@@ -39,6 +39,21 @@ export default async function TeacherDashboard() {
       .limit(5),
   ]);
   const doubtFiles = await attachmentsFor(supabase, (latestDoubts ?? []).map((d) => d.id as string));
+  // Test and quiz attempts in this teacher's courses whose result isn't published yet.
+  const myCourseIds = (rows ?? [])
+    .map((r) => (Array.isArray(r.course) ? r.course[0] : r.course) as { id: string } | null)
+    .filter((c): c is { id: string } => Boolean(c))
+    .map((c) => c.id);
+  const { data: testAttempts } = myCourseIds.length
+    ? await supabase
+        .from("assessment_attempts")
+        .select("id, assessments!inner(course_id), grade:attempt_grades(published_at)")
+        .in("assessments.course_id", myCourseIds)
+    : { data: [] };
+  const testsToMark = (testAttempts ?? []).filter((t) => {
+    const g = (Array.isArray(t.grade) ? t.grade[0] : t.grade) as { published_at: string | null } | null | undefined;
+    return !g?.published_at;
+  }).length;
   const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
 
   const courses = (rows ?? [])
@@ -51,7 +66,7 @@ export default async function TeacherDashboard() {
       {!(await getMyDetails(user.id, user.fullName)).complete && <ProfileNudge href="/teach/profile" />}
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="My courses" value={courses.length} />
-        <StatCard label="Submissions to grade" value={toGrade ?? 0} />
+        <StatCard label="Submissions to grade" value={(toGrade ?? 0) + testsToMark} note={testsToMark > 0 ? `incl. ${testsToMark} test${testsToMark === 1 ? "" : "s"} to mark` : undefined} />
         <StatCard label="Open doubts" value={openDoubts ?? 0} />
       </div>
 

@@ -81,7 +81,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   // Published assessments for this student (RLS limits them to their batch), plus any already taken.
   const [{ data: assessments }, { data: attempts }] = await Promise.all([
     supabase.from("assessments").select("id, title, kind, chapter:chapters(title)").eq("course_id", course.id).order("published_at", { ascending: false }),
-    supabase.from("assessment_attempts").select("assessment_id, score, max_score").eq("student_id", user.id),
+    supabase.from("assessment_attempts").select("assessment_id, grade:attempt_grades(final_score, final_max, published_at)").eq("student_id", user.id),
   ]);
   const attemptBy = new Map((attempts ?? []).map((t) => [t.assessment_id as string, t]));
 
@@ -149,7 +149,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                     <span className="text-xs text-muted hidden sm:inline">{chapter?.title}</span>
                     <span className="text-xs text-muted">{a.kind === "test" ? "Test" : "Quiz"}</span>
                     <span className={`text-xs font-semibold ${t ? "text-brand-strong" : "text-muted"}`}>
-                      {t ? `${Number(t.score)} / ${Number(t.max_score)}` : "Not taken"}
+                      {t ? resultLabel(t.grade) : "Not taken"}
                     </span>
                   </Link>
                 </li>
@@ -160,4 +160,12 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
       )}
     </>
   );
+}
+
+type PublishedGrade = { final_score: number; final_max: number; published_at: string | null };
+
+/** The mark once the teacher has published it (RLS hides unpublished grades). */
+function resultLabel(grade: unknown): string {
+  const g = (Array.isArray(grade) ? grade[0] : grade) as PublishedGrade | null | undefined;
+  return g?.published_at ? `${Number(g.final_score)} / ${Number(g.final_max)}` : "Submitted · results pending";
 }
