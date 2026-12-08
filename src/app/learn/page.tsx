@@ -11,9 +11,9 @@ import { createClient } from "@/lib/supabase/server";
 export const metadata: Metadata = { title: "Dashboard" };
 
 type EnrolledCourse = { id: string; slug: string; title: string; subject: string; class_level: number };
-type OpenCourse = { id: string; title: string; summary: string; subject: string; qualification_id: string | null };
+type OpenCourse = { id: string; slug: string; title: string; summary: string; subject: string; qualification_id: string | null };
 
-/** Where every course card points until the courses and pricing page is built. */
+/** "See more" goes here until the courses and pricing page is built. */
 const COURSES_PAGE = "/courses";
 
 export default async function StudentDashboard() {
@@ -39,7 +39,7 @@ export default async function StudentDashboard() {
     // Courses the admin has published (RLS shows students only published ones).
     supabase
       .from("courses")
-      .select("id, title, summary, subject, qualification_id")
+      .select("id, slug, title, summary, subject, qualification_id")
       .eq("status", "published")
       .order("created_at", { ascending: false })
       .limit(12),
@@ -49,7 +49,8 @@ export default async function StudentDashboard() {
     .map((e) => (Array.isArray(e.course) ? e.course[0] : e.course) as EnrolledCourse | null)
     .filter((c): c is EnrolledCourse => Boolean(c));
   const mine = new Set(courses.map((c) => c.id));
-  const explore = ((published ?? []) as OpenCourse[]).filter((c) => !mine.has(c.id)).slice(0, 6);
+  // Every published course; ones the student is enrolled in are marked.
+  const explore = ((published ?? []) as OpenCourse[]).slice(0, 6);
 
   return (
     <>
@@ -97,17 +98,21 @@ export default async function StudentDashboard() {
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {explore.map((c) => {
               const q = c.qualification_id ? catalogueEntry(c.qualification_id) : undefined;
+              const enrolled = mine.has(c.id);
               return (
                 <li key={c.id}>
                   <Link
-                    href={COURSES_PAGE}
+                    href={`/learn/explore/${c.slug}`}
                     className="flex h-full flex-col rounded-2xl border border-line bg-surface p-5 transition hover:border-brand"
                   >
-                    <p className="text-xs font-semibold text-brand">{q?.shortName ?? c.subject}</p>
+                    <p className="flex items-center justify-between gap-2 text-xs font-semibold text-brand">
+                      {q?.shortName ?? c.subject}
+                      {enrolled && <span className="rounded-full bg-brand/10 px-2 py-0.5 text-brand-strong">Enrolled</span>}
+                    </p>
                     <p className="mt-1 font-semibold">{c.title}</p>
                     {c.summary && <p className="mt-2 line-clamp-3 text-sm text-muted">{c.summary}</p>}
                     <span className="mt-auto pt-4 text-sm font-semibold text-brand-strong">
-                      See more <span aria-hidden>→</span>
+                      View details <span aria-hidden>→</span>
                     </span>
                   </Link>
                 </li>
