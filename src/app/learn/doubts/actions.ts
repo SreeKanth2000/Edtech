@@ -3,25 +3,24 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { requireRole } from "@/lib/auth";
-import { DOUBT_FILE_MAX_BYTES, DOUBT_FILE_MAX_COUNT, DOUBT_FILE_TYPES } from "@/lib/doubt-files";
+import { DOUBT_FILE_MAX_COUNT } from "@/lib/doubt-files";
+import { verifyUploads } from "@/lib/student-uploads";
 import { createClient } from "@/lib/supabase/server";
 
 type Result = { ok: true } | { ok: false; error: string };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Posts a doubt for one of the student's courses, optionally about a lesson,
  * with files the browser has already uploaded to the student's own folder
- * {student_id}/{uploadId}/ in the private "doubts" bucket. Each file is
- * checked against storage before it is attached.
+ * in the private Cloudflare R2 bucket. Each file is checked there before it
+ * is attached.
  */
 export async function postDoubt(input: {
   courseId: string;
   lessonId: string | null;
   question: string;
   uploadId: string;
-  files: { name: string; path: string }[];
+  files: { name: string; key: string }[];
 }): Promise<Result> {
   try {
     const user = await requireRole("student");
@@ -50,23 +49,9 @@ export async function postDoubt(input: {
     }
 
     // Confirm each file is in this student's upload folder, with an allowed type and size.
-    const attachments: { storage_path: string; file_name: string; content_type: string; size_bytes: number }[] = [];
-    if (input.files.length > 0) {
-      if (!UUID.test(input.uploadId)) return { ok: false, error: "Upload failed. Please attach the files again." };
-      const folder = `${user.id}/${input.uploadId}`;
-      const { data: stored, error: listErr } = await supabase.storage.from("doubts").list(folder, { limit: 100 });
-      if (listErr) throw listErr;
-      for (const f of input.files) {
-        const objectName = f.path.startsWith(`${folder}/`) ? f.path.slice(folder.length + 1) : "";
-        const obj = (stored ?? []).find((s) => s.name === objectName);
-        const type = (obj?.metadata as { mimetype?: string } | undefined)?.mimetype ?? "";
-        const size = Number((obj?.metadata as { size?: number } | undefined)?.size ?? 0);
-        if (!obj || objectName.includes("/")) return { ok: false, error: `"${f.name}" didn't upload. Please attach it again.` };
-        if (!DOUBT_FILE_TYPES[type]) return { ok: false, error: `"${f.name}" isn't an image, PDF or Word document.` };
-        if (!(size > 0) || size > DOUBT_FILE_MAX_BYTES) return { ok: false, error: `"${f.name}" must be 10 MB or smaller.` };
-        attachments.push({ storage_path: f.path, file_name: f.name.slice(0, 200), content_type: type, size_bytes: size });
-      }
-    }
+    const checked = await verifyUploads(user.id, "doubts", input.uploadId, input.files);
+    if (!checked.ok) return checked;
+    const attachments = checked.rows;
 
     const { data: doubt, error } = await supabase
       .from("doubts")

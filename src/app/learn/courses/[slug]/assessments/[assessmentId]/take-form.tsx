@@ -7,9 +7,8 @@ import {
   ANSWER_FILE_MAX_COUNT,
   ANSWER_FILE_TYPES,
   answerFileType,
-  safeFileName,
 } from "@/lib/answer-files";
-import { createClient } from "@/lib/supabase/client";
+import { uploadFiles, type UploadedFiles } from "@/lib/upload-client";
 import { submitAssessment } from "./actions";
 
 export type PaperQuestion = {
@@ -23,12 +22,10 @@ export type PaperQuestion = {
 export function TakeForm({
   slug,
   assessmentId,
-  studentId,
   questions,
 }: {
   slug: string;
   assessmentId: string;
-  studentId: string;
   questions: PaperQuestion[];
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -62,20 +59,18 @@ export function TakeForm({
     setError("");
     setBusy(true);
     try {
-      // Handwritten pages go to the student's own folder in the private bucket first.
-      const uploadId = crypto.randomUUID();
-      const uploaded: { name: string; path: string }[] = [];
-      const supabase = createClient();
-      for (const [i, file] of files.entries()) {
-        setStatus(`Uploading page ${i + 1} of ${files.length}…`);
-        const path = `${studentId}/tests/${uploadId}/${i + 1}-${safeFileName(file.name)}`;
-        const { error: upErr } = await supabase.storage.from("submissions").upload(path, file, { contentType: answerFileType(file) });
-        if (upErr) return setError(`"${file.name}" couldn't be uploaded. Please try again.`);
-        uploaded.push({ name: file.name, path });
+      // Handwritten pages go to the student's own folder in the private R2 bucket first.
+      let uploaded: UploadedFiles = { uploadId: "", files: [] };
+      if (files.length > 0) {
+        try {
+          uploaded = await uploadFiles("tests", files, answerFileType, setStatus);
+        } catch (e) {
+          return setError(e instanceof Error ? e.message : "Upload failed. Please try again.");
+        }
       }
 
       setStatus("Submitting…");
-      const res = await submitAssessment(slug, assessmentId, answers, { uploadId, files: uploaded });
+      const res = await submitAssessment(slug, assessmentId, answers, uploaded);
       if (!res.ok) return setError(res.error);
       if (res.warning) alert(res.warning);
     } catch {

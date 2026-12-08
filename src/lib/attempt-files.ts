@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { ANSWER_FILE_TYPES } from "@/lib/answer-files";
 import type { AttachmentLink } from "@/lib/doubt-files";
+import { viewLinks } from "@/lib/student-uploads";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -18,10 +19,7 @@ export async function attemptFilesFor(supabase: Supabase, attemptIds: string[]):
     .order("storage_path");
   if (!rows || rows.length === 0) return {};
 
-  const { data: signed } = await supabase.storage
-    .from("submissions")
-    .createSignedUrls(rows.map((r) => r.storage_path as string), 3600);
-  const urlFor = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
+  const urlFor = await viewLinks(supabase, "tests", rows as { storage_path: string; content_type: string; file_name: string }[]);
 
   const out: Record<string, AttachmentLink[]> = {};
   for (const r of rows) {

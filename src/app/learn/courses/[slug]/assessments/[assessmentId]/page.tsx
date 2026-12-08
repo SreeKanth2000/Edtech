@@ -125,7 +125,7 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
     <>
       <PageHeader title={a.title} description={a.kind === "test" ? "Test: you can submit once." : "Quiz: you can submit once."} />
       <div className="mb-6">{back}</div>
-      <TakeForm slug={slug} assessmentId={assessmentId} studentId={user.id} questions={(paper ?? []) as PaperQuestion[]} />
+      <TakeForm slug={slug} assessmentId={assessmentId} questions={(paper ?? []) as PaperQuestion[]} />
     </>
   );
 }

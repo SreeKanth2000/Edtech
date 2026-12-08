@@ -51,7 +51,7 @@ export default async function DoubtsPage() {
         description="Questions you've asked your teachers."
       />
 
-      <AskDoubtForm studentId={user.id} courses={courses} />
+      <AskDoubtForm courses={courses} />
 
       {!doubts || doubts.length === 0 ? (
         <EmptyState

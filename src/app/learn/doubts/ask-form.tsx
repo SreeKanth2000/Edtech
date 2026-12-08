@@ -2,22 +2,21 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import {
   DOUBT_FILE_ACCEPT,
   DOUBT_FILE_MAX_BYTES,
   DOUBT_FILE_MAX_COUNT,
   DOUBT_FILE_TYPES,
   doubtFileType,
-  safeFileName,
 } from "@/lib/doubt-files";
+import { uploadFiles, type UploadedFiles } from "@/lib/upload-client";
 import { postDoubt } from "./actions";
 
 type Course = { id: string; title: string; lessons: { id: string; title: string }[] };
 
 const input = "rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
 
-export function AskDoubtForm({ studentId, courses }: { studentId: string; courses: Course[] }) {
+export function AskDoubtForm({ courses }: { courses: Course[] }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [courseId, setCourseId] = useState(courses[0]?.id ?? "");
@@ -62,20 +61,18 @@ export function AskDoubtForm({ studentId, courses }: { studentId: string; course
 
     setBusy(true);
     try {
-      // Files go straight to the student's own folder in the private bucket.
-      const uploadId = crypto.randomUUID();
-      const uploaded: { name: string; path: string }[] = [];
-      const supabase = createClient();
-      for (const [i, file] of files.entries()) {
-        setStatus(`Uploading ${i + 1} of ${files.length}…`);
-        const path = `${studentId}/${uploadId}/${i + 1}-${safeFileName(file.name)}`;
-        const { error: upErr } = await supabase.storage.from("doubts").upload(path, file, { contentType: doubtFileType(file) });
-        if (upErr) return setError(`"${file.name}" couldn't be uploaded. Check it's an image, PDF or Word file under 10 MB.`);
-        uploaded.push({ name: file.name, path });
+      // Files go straight to the student's own folder in the private R2 bucket.
+      let uploaded: UploadedFiles = { uploadId: "", files: [] };
+      if (files.length > 0) {
+        try {
+          uploaded = await uploadFiles("doubts", files, doubtFileType, setStatus);
+        } catch (e) {
+          return setError(e instanceof Error ? e.message : "Upload failed. Please try again.");
+        }
       }
 
       setStatus("Posting…");
-      const res = await postDoubt({ courseId, lessonId: lessonId || null, question, uploadId, files: uploaded });
+      const res = await postDoubt({ courseId, lessonId: lessonId || null, question, uploadId: uploaded.uploadId, files: uploaded.files });
       if (!res.ok) {
         router.refresh();
         return setError(res.error);

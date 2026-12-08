@@ -1,5 +1,6 @@
 import "server-only";
 import { AiError, evaluateAttempt, isAiConfigured, type AnswerPage, type AttemptQuestion } from "@/lib/ai";
+import { readStoredFile } from "@/lib/student-uploads";
 import { createAdminClient } from "@/lib/supabase/server";
 
 /** Keeps one request well under the API's 32 MB limit once files are base64-encoded. */
@@ -67,13 +68,13 @@ export async function runAiReview(attemptId: string): Promise<void> {
         notRead.push(f.file_name as string);
         continue;
       }
-      const { data: blob, error } = await admin.storage.from("submissions").download(f.storage_path as string);
-      if (error || !blob) {
+      const data = await readStoredFile("tests", f.storage_path as string);
+      if (!data) {
         notRead.push(f.file_name as string);
         continue;
       }
       total += size;
-      pages.push({ name: f.file_name as string, mediaType: f.content_type as string, data: Buffer.from(await blob.arrayBuffer()) });
+      pages.push({ name: f.file_name as string, mediaType: f.content_type as string, data });
     }
 
     const review = await evaluateAttempt({

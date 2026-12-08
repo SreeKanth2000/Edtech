@@ -1,12 +1,13 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { DOUBT_FILE_TYPES, type AttachmentLink } from "@/lib/doubt-files";
+import { viewLinks } from "@/lib/student-uploads";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 /**
  * Attachments for these doubts, grouped by doubt, each with a one-hour signed
- * link. Uses the viewer's session, so storage and table RLS decide who sees what.
+ * link. Uses the viewer's session, so table RLS decides who sees what.
  */
 export async function attachmentsFor(supabase: Supabase, doubtIds: string[]): Promise<Record<string, AttachmentLink[]>> {
   if (doubtIds.length === 0) return {};
@@ -17,10 +18,7 @@ export async function attachmentsFor(supabase: Supabase, doubtIds: string[]): Pr
     .order("created_at");
   if (!rows || rows.length === 0) return {};
 
-  const { data: signed } = await supabase.storage
-    .from("doubts")
-    .createSignedUrls(rows.map((r) => r.storage_path as string), 3600);
-  const urlFor = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
+  const urlFor = await viewLinks(supabase, "doubts", rows as { storage_path: string; content_type: string; file_name: string }[]);
 
   const out: Record<string, AttachmentLink[]> = {};
   for (const r of rows) {
