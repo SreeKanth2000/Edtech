@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { DoubtAttachments } from "@/components/doubt-attachments";
+import { ProfileNudge } from "@/components/profile-nudge";
 import { requireRole } from "@/lib/auth";
+import { getMyDetails } from "@/lib/profile-details";
 import { attachmentsFor } from "@/lib/doubt-attachments";
 import { createClient } from "@/lib/supabase/server";
 
@@ -46,6 +48,7 @@ export default async function TeacherDashboard() {
   return (
     <>
       <PageHeader title={`Welcome, ${user.fullName.split(" ")[0]}`} description="Your courses and what needs attention." />
+      {!(await getMyDetails(user.id, user.fullName)).complete && <ProfileNudge href="/teach/profile" />}
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="My courses" value={courses.length} />
         <StatCard label="Submissions to grade" value={toGrade ?? 0} />

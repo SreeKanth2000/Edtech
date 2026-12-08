@@ -6,8 +6,16 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { HOME_FOR_ROLE, safeNext, type Role } from "@/lib/auth";
 import { toE164India } from "@/lib/phone";
+import { detailsSchema } from "@/lib/profile-fields";
 
-export type FormState = { error?: string; message?: string; step?: "code"; phone?: string } | null;
+export type FormState = {
+  error?: string;
+  message?: string;
+  step?: "code";
+  phone?: string;
+  /** What was typed into the sign-up form (never the password), to refill it after an error. */
+  values?: Record<string, string>;
+} | null;
 
 async function origin() {
   const h = await headers();
@@ -75,30 +83,39 @@ export async function phoneOtp(_: FormState, form: FormData): Promise<FormState>
 }
 
 // ---------- Sign up (students only; teachers are invited by admin) ----------
-const signupSchema = z.object({
-  fullName: z.string().trim().min(2, "Enter the student's full name").max(80),
+const signupSchema = detailsSchema.extend({
   email: z.email("Enter a valid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
-  classLevel: z.coerce.number().int().min(1, "Choose a class").max(12),
-  board: z.enum(["CBSE", "ICSE", "STATE", "OTHER"], { error: "Choose a board" }),
   terms: z.literal("on", { error: "Please accept the Terms and Privacy Policy" }),
 });
 
 export async function signUp(_: FormState, form: FormData): Promise<FormState> {
   const parsed = signupSchema.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { fullName, email, password, classLevel, board } = parsed.data;
+  const keep = ["firstName", "lastName", "email", "mobile", "schoolName", "grade", "syllabus", "city"];
+  const values = Object.fromEntries(keep.map((k) => [k, String(form.get(k) ?? "")]));
+  if (!parsed.success) return { error: parsed.error.issues[0].message, values };
+  const { firstName, lastName, email, password, mobile, schoolName, grade, syllabus, city } = parsed.data;
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      data: { full_name: fullName, class_level: String(classLevel), board },
+      // Copied into profiles and profile_details by database triggers.
+      data: {
+        full_name: `${firstName} ${lastName}`,
+        first_name: firstName,
+        last_name: lastName,
+        mobile,
+        school_name: schoolName,
+        grade,
+        syllabus,
+        city,
+      },
       emailRedirectTo: `${await origin()}/auth/callback?next=/learn`,
     },
   });
-  if (error) return { error: error.message };
+  if (error) return { error: error.message, values };
 
   // If email confirmation is off, a session exists already. /learn sends the
   // student to the consent step first when consent is switched on.

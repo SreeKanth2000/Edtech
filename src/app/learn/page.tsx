@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { ButtonLink } from "@/components/ui";
+import { ProfileNudge } from "@/components/profile-nudge";
 import { requireRole } from "@/lib/auth";
+import { getMyDetails } from "@/lib/profile-details";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -38,6 +40,7 @@ export default async function StudentDashboard() {
   return (
     <>
       <PageHeader title={`Hi, ${user.fullName.split(" ")[0]}`} description="Pick up where you left off." />
+      {!(await getMyDetails(user.id, user.fullName)).complete && <ProfileNudge href="/learn/profile" />}
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Courses" value={courses.length} />
         <StatCard label="Lessons completed" value={completedCount ?? 0} />

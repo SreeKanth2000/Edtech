@@ -3,58 +3,69 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { Button, Field, FormMessage, Input, Select } from "@/components/ui";
+import { GRADES, SYLLABUSES } from "@/lib/profile-fields";
 import { signUp } from "../actions";
-
-const CLASSES = Array.from({ length: 12 }, (_, i) => i + 1);
-const BOARDS = [
-  { value: "CBSE", label: "CBSE" },
-  { value: "ICSE", label: "ICSE / ISC" },
-  { value: "STATE", label: "State board" },
-  { value: "OTHER", label: "Other" },
-];
 
 export function SignupForm() {
   const [state, action, pending] = useActionState(signUp, null);
 
   if (state?.message) return <FormMessage state={state} />;
 
+  // After an error the server sends back what was typed; remounting the form
+  // with that as default values keeps everything except the password.
+  const v = state?.values ?? {};
+
   return (
-    <form action={action} className="space-y-4">
-      <Field label="Student's full name">
-        <Input name="fullName" autoComplete="name" required />
-      </Field>
+    <form key={JSON.stringify(v)} action={action} className="space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="First name">
+          <Input name="firstName" autoComplete="given-name" maxLength={50} defaultValue={v.firstName} required />
+        </Field>
+        <Field label="Last name">
+          <Input name="lastName" autoComplete="family-name" maxLength={50} defaultValue={v.lastName} required />
+        </Field>
+      </div>
       <Field label="Email">
-        <Input name="email" type="email" autoComplete="email" required />
+        <Input name="email" type="email" autoComplete="email" defaultValue={v.email} required />
+      </Field>
+      <Field label="Mobile number" hint="10-digit Indian mobile number">
+        <Input name="mobile" type="tel" inputMode="numeric" autoComplete="tel-national" defaultValue={v.mobile} required />
       </Field>
       <Field label="Password" hint="At least 8 characters">
         <Input name="password" type="password" autoComplete="new-password" minLength={8} required />
       </Field>
+      <Field label="School name">
+        <Input name="schoolName" autoComplete="organization" maxLength={120} defaultValue={v.schoolName} required />
+      </Field>
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Class">
-          <Select name="classLevel" defaultValue="" required>
+        <Field label="Class / grade">
+          <Select name="grade" defaultValue={v.grade ?? ""} required>
             <option value="" disabled>
               Choose
             </option>
-            {CLASSES.map((c) => (
-              <option key={c} value={c}>
-                Class {c}
+            {GRADES.map((g) => (
+              <option key={g} value={g}>
+                {g}
               </option>
             ))}
           </Select>
         </Field>
-        <Field label="Board">
-          <Select name="board" defaultValue="" required>
+        <Field label="Syllabus">
+          <Select name="syllabus" defaultValue={v.syllabus ?? ""} required>
             <option value="" disabled>
               Choose
             </option>
-            {BOARDS.map((b) => (
-              <option key={b.value} value={b.value}>
-                {b.label}
+            {SYLLABUSES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
               </option>
             ))}
           </Select>
         </Field>
       </div>
+      <Field label="City">
+        <Input name="city" autoComplete="address-level2" maxLength={80} defaultValue={v.city} required />
+      </Field>
       <label className="flex items-start gap-3 text-sm text-muted">
         <input name="terms" type="checkbox" required className="mt-0.5 size-5 accent-[var(--brand)]" />
         <span>
