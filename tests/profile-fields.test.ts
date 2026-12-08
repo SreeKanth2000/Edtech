@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailsSchema, mobileForInput } from "@/lib/profile-fields";
+import { detailsSchema, mobileForInput, studentDetailsSchema } from "@/lib/profile-fields";
 
 const valid = {
   firstName: " Asha ",
@@ -28,5 +28,13 @@ describe("detailsSchema", () => {
   it("formats a stored number for the input box", () => {
     expect(mobileForInput("+919876543210")).toBe("98765 43210");
     expect(mobileForInput(null)).toBe("");
+  });
+});
+
+describe("studentDetailsSchema", () => {
+  it("needs a valid parent or guardian mobile number", () => {
+    expect(studentDetailsSchema.safeParse(valid).success).toBe(false);
+    expect(studentDetailsSchema.safeParse({ ...valid, parentMobile: "123" }).success).toBe(false);
+    expect(studentDetailsSchema.parse({ ...valid, parentMobile: "91234 56789" }).parentMobile).toBe("+919123456789");
   });
 });

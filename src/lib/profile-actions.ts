@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
-import { detailsSchema } from "@/lib/profile-fields";
+import { detailsSchema, studentDetailsSchema } from "@/lib/profile-fields";
 import { createClient } from "@/lib/supabase/server";
 
 export type ProfileFormState = { error?: string; message?: string } | null;
@@ -12,7 +12,8 @@ export async function saveMyDetails(_: ProfileFormState, form: FormData): Promis
   const user = await getCurrentUser();
   if (!user) return { error: "Please log in again." };
 
-  const parsed = detailsSchema.safeParse(Object.fromEntries(form));
+  const student = user.role === "student";
+  const parsed = (student ? studentDetailsSchema : detailsSchema).safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
 
@@ -22,6 +23,7 @@ export async function saveMyDetails(_: ProfileFormState, form: FormData): Promis
     first_name: d.firstName,
     last_name: d.lastName,
     mobile: d.mobile,
+    ...("parentMobile" in d ? { parent_mobile: d.parentMobile } : {}),
     school_name: d.schoolName,
     grade: d.grade,
     syllabus: d.syllabus,

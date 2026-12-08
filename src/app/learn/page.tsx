@@ -40,7 +40,7 @@ export default async function StudentDashboard() {
   return (
     <>
       <PageHeader title={`Hi, ${user.fullName.split(" ")[0]}`} description="Pick up where you left off." />
-      {!(await getMyDetails(user.id, user.fullName)).complete && <ProfileNudge href="/learn/profile" />}
+      {!(await getMyDetails(user.id, user.fullName, true)).complete && <ProfileNudge href="/learn/profile" />}
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Courses" value={courses.length} />
         <StatCard label="Lessons completed" value={completedCount ?? 0} />

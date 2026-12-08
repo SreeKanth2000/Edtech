@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Profile" };
 
 export default async function StudentProfile() {
   const user = await requireRole("student");
-  const { details } = await getMyDetails(user.id, user.fullName);
+  const { details } = await getMyDetails(user.id, user.fullName, true);
   return (
     <>
       <PageHeader title="Profile" description="Your details. Only you, your course teachers and the academy's admins can see them." />

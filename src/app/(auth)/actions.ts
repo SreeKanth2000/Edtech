@@ -6,7 +6,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { HOME_FOR_ROLE, safeNext, type Role } from "@/lib/auth";
 import { toE164India } from "@/lib/phone";
-import { detailsSchema } from "@/lib/profile-fields";
+import { studentDetailsSchema } from "@/lib/profile-fields";
 
 export type FormState = {
   error?: string;
@@ -83,7 +83,7 @@ export async function phoneOtp(_: FormState, form: FormData): Promise<FormState>
 }
 
 // ---------- Sign up (students only; teachers are invited by admin) ----------
-const signupSchema = detailsSchema.extend({
+const signupSchema = studentDetailsSchema.extend({
   email: z.email("Enter a valid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   terms: z.literal("on", { error: "Please accept the Terms and Privacy Policy" }),
@@ -91,10 +91,10 @@ const signupSchema = detailsSchema.extend({
 
 export async function signUp(_: FormState, form: FormData): Promise<FormState> {
   const parsed = signupSchema.safeParse(Object.fromEntries(form));
-  const keep = ["firstName", "lastName", "email", "mobile", "schoolName", "grade", "syllabus", "city"];
+  const keep = ["firstName", "lastName", "email", "mobile", "parentMobile", "schoolName", "grade", "syllabus", "city"];
   const values = Object.fromEntries(keep.map((k) => [k, String(form.get(k) ?? "")]));
   if (!parsed.success) return { error: parsed.error.issues[0].message, values };
-  const { firstName, lastName, email, password, mobile, schoolName, grade, syllabus, city } = parsed.data;
+  const { firstName, lastName, email, password, mobile, parentMobile, schoolName, grade, syllabus, city } = parsed.data;
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
@@ -107,6 +107,7 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
         first_name: firstName,
         last_name: lastName,
         mobile,
+        parent_mobile: parentMobile,
         school_name: schoolName,
         grade,
         syllabus,

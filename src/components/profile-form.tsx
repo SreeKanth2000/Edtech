@@ -9,6 +9,7 @@ type Details = {
   firstName: string;
   lastName: string;
   mobile: string | null;
+  parentMobile: string | null;
   schoolName: string;
   grade: string;
   syllabus: string;
@@ -42,6 +43,11 @@ export function ProfileForm({ email, details, teacher = false }: { email: string
       <Field label="Mobile number" hint="10-digit Indian mobile number">
         <Input name="mobile" type="tel" inputMode="numeric" autoComplete="tel-national" defaultValue={mobileForInput(details.mobile)} required />
       </Field>
+      {!teacher && (
+        <Field label="Parent / guardian mobile number" hint="10-digit Indian mobile number">
+          <Input name="parentMobile" type="tel" inputMode="numeric" autoComplete="off" defaultValue={mobileForInput(details.parentMobile)} required />
+        </Field>
+      )}
       <Field label="School name">
         <Input name="schoolName" autoComplete="organization" maxLength={120} defaultValue={details.schoolName} required />
       </Field>

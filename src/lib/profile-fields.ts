@@ -11,17 +11,19 @@ export const SYLLABUSES = [
 
 export const GRADES = ["Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12", "Other"] as const;
 
+/** A 10-digit Indian mobile number, stored as +91XXXXXXXXXX. */
+const indianMobile = (message: string) =>
+  z.string().transform((v, ctx) => {
+    const e164 = toE164India(v);
+    if (!e164) ctx.addIssue({ code: "custom", message });
+    return e164 ?? "";
+  });
+
 /** The personal details asked at sign-up and on the Profile page (same rules in both). */
 export const detailsSchema = z.object({
   firstName: z.string().trim().min(1, "Enter your first name").max(50, "First name is too long"),
   lastName: z.string().trim().min(1, "Enter your last name").max(50, "Last name is too long"),
-  mobile: z
-    .string()
-    .transform((v, ctx) => {
-      const e164 = toE164India(v);
-      if (!e164) ctx.addIssue({ code: "custom", message: "Enter a valid 10-digit Indian mobile number" });
-      return e164 ?? "";
-    }),
+  mobile: indianMobile("Enter a valid 10-digit Indian mobile number"),
   schoolName: z.string().trim().min(2, "Enter your school's name").max(120, "School name is too long"),
   grade: z.enum(GRADES, { error: "Choose a class / grade" }),
   syllabus: z.enum(SYLLABUSES.map((s) => s.value) as ["ibdp", "igcse", "a-level", "other"], { error: "Choose a syllabus" }),
@@ -29,6 +31,11 @@ export const detailsSchema = z.object({
 });
 
 export type Details = z.infer<typeof detailsSchema>;
+
+/** Students also give a parent or guardian's mobile number. */
+export const studentDetailsSchema = detailsSchema.extend({
+  parentMobile: indianMobile("Enter a valid 10-digit mobile number for your parent or guardian"),
+});
 
 /** "+919876543210" -> "98765 43210" for an input field. */
 export function mobileForInput(e164: string | null | undefined) {
