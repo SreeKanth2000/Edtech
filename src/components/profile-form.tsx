@@ -38,7 +38,7 @@ export function ProfileForm({ email, details, teacher = false }: { email: string
         </Field>
       </div>
       <Field label="Email" hint="Your registered email. It's used to log in, so it can't be changed here.">
-        <Input value={email} readOnly disabled />
+        <Input id="email" name="email" autoComplete="email" value={email} readOnly disabled />
       </Field>
       <Field label="Mobile number" hint="10-digit Indian mobile number">
         <Input name="mobile" type="tel" inputMode="numeric" autoComplete="tel-national" defaultValue={mobileForInput(details.mobile)} required />
