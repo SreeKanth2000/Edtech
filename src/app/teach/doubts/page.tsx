@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { EmptyState, PageHeader } from "@/components/app-shell";
+import { DoubtAttachments } from "@/components/doubt-attachments";
 import { requireRole } from "@/lib/auth";
+import { attachmentsFor } from "@/lib/doubt-attachments";
 import { createClient } from "@/lib/supabase/server";
 import { ReplyForm } from "./reply-form";
 
@@ -30,6 +32,7 @@ export default async function TeacherDoubts() {
     .from("doubts")
     .select(`
       id, question, status, created_at,
+      course:courses(title),
       lesson:lessons(title),
       student:students(profile:profiles(full_name)),
       doubt_replies(id, body, created_at, author:profiles(full_name))
@@ -37,10 +40,12 @@ export default async function TeacherDoubts() {
     .in("course_id", courseIds)
     .order("created_at", { ascending: false });
 
+  const files = await attachmentsFor(supabase, (doubts ?? []).map((d) => d.id as string));
   const open = (doubts ?? []).filter((d) => d.status === "open");
   const answered = (doubts ?? []).filter((d) => d.status !== "open");
 
-  const DoubtCard = ({ d }: { d: { id: string; question: string; status: string; created_at: string; lesson: unknown; student: unknown; doubt_replies: unknown[] } }) => {
+  const DoubtCard = ({ d }: { d: { id: string; question: string; status: string; created_at: string; course: unknown; lesson: unknown; student: unknown; doubt_replies: unknown[] } }) => {
+    const course = (Array.isArray(d.course) ? d.course[0] : d.course) as { title: string } | null;
     const lesson = Array.isArray(d.lesson) ? d.lesson[0] : d.lesson;
     const student = (Array.isArray(d.student) ? d.student[0] : d.student) as { profile: { full_name: string }[] | { full_name: string } | null } | null;
     const profile = student?.profile ? (Array.isArray(student.profile) ? student.profile[0] : student.profile) : null;
@@ -52,15 +57,18 @@ export default async function TeacherDoubts() {
           <div>
             <p className="text-xs text-muted">
               {(profile as { full_name: string } | null)?.full_name ?? "Student"} ·{" "}
-              {(lesson as { title: string } | null)?.title ?? "Lesson"} ·{" "}
+              {course?.title ?? "Course"}
+              {(lesson as { title: string } | null)?.title ? ` › ${(lesson as { title: string }).title}` : ""} ·{" "}
               {new Date(d.created_at).toLocaleDateString()}
             </p>
-            <p className="mt-1 font-medium">{d.question}</p>
+            <p className="mt-1 font-medium whitespace-pre-wrap">{d.question}</p>
           </div>
           <span className={`text-xs font-semibold rounded-full px-2.5 py-0.5 ${d.status === "open" ? "bg-amber-100 text-amber-700" : "bg-brand/10 text-brand-strong"}`}>
             {d.status}
           </span>
         </div>
+
+        <DoubtAttachments files={files[d.id]} />
 
         {(replies as Array<{ id: string; body: string; created_at: string; author: unknown }>).map((r) => {
           const reply = r as { id: string; body: string; created_at: string; author: { full_name: string }[] | { full_name: string } | null };
