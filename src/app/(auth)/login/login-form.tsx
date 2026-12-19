@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { PasswordInput, SubmitButton } from "@/components/form-controls";
 import { Button, Field, FormMessage, Input } from "@/components/ui";
 import { phoneOtp, signInWithGoogle, signInWithPassword } from "../actions";
 
@@ -25,17 +26,23 @@ export function LoginForm({ next }: { next?: string }) {
         <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
       </div>
 
-      <div role="tablist" aria-label="Log in with" className="grid grid-cols-2 rounded-xl bg-line/50 p-1">
+      {/* Segmented tabs: one white pill slides between them (translate only). */}
+      <div role="tablist" aria-label="Log in with" className="relative grid grid-cols-2 rounded-xl bg-line/50 p-1">
+        <span
+          aria-hidden
+          className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-surface shadow-sm transition-[translate] duration-[var(--dur-panel)] ease-pop"
+          style={{ translate: tab === "email" ? "0 0" : "100% 0" }}
+        />
         {(["email", "phone"] as const).map((t) => (
           <button
             key={t}
+            id={`tab-${t}`}
             role="tab"
             type="button"
             aria-selected={tab === t}
+            aria-controls={`panel-${t}`}
             onClick={() => setTab(t)}
-            className={`min-h-10 rounded-lg text-sm font-semibold transition ${
-              tab === t ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
-            }`}
+            className={`relative min-h-10 rounded-lg text-sm font-semibold transition-colors ${tab === t ? "text-ink" : "text-muted hover:text-ink"}`}
           >
             {t === "email" ? "Email" : "Mobile OTP"}
           </button>
@@ -43,26 +50,26 @@ export function LoginForm({ next }: { next?: string }) {
       </div>
 
       {tab === "email" ? (
-        <form action={emailAction} className="space-y-4">
+        <form key="email" id="panel-email" role="tabpanel" aria-labelledby="tab-email" action={emailAction} className="rise-in space-y-4">
           <input type="hidden" name="next" value={next ?? ""} />
           <Field label="Email">
             <Input name="email" type="email" autoComplete="email" required />
           </Field>
           <Field label="Password">
-            <Input name="password" type="password" autoComplete="current-password" required />
+            <PasswordInput name="password" autoComplete="current-password" required />
           </Field>
           <div className="text-right">
-            <Link href="/reset" className="text-sm text-brand hover:underline">
+            <Link href="/reset" className="text-sm text-brand-strong hover:underline">
               Forgot password?
             </Link>
           </div>
           <FormMessage state={emailState} />
-          <Button type="submit" className="w-full" disabled={emailPending}>
-            {emailPending ? "Logging in…" : "Log in"}
-          </Button>
+          <SubmitButton pending={emailPending} pendingLabel="Logging in">
+            Log in
+          </SubmitButton>
         </form>
       ) : (
-        <form action={phoneAction} className="space-y-4">
+        <form key="phone" id="panel-phone" role="tabpanel" aria-labelledby="tab-phone" action={phoneAction} className="rise-in space-y-4">
           <input type="hidden" name="next" value={next ?? ""} />
           <Field label="Mobile number" hint="10-digit Indian mobile number">
             <Input
@@ -82,9 +89,9 @@ export function LoginForm({ next }: { next?: string }) {
             </Field>
           )}
           <FormMessage state={phoneState} />
-          <Button type="submit" className="w-full" disabled={phonePending}>
-            {phonePending ? "Please wait…" : phoneState?.step === "code" ? "Verify and log in" : "Send code"}
-          </Button>
+          <SubmitButton pending={phonePending} pendingLabel={phoneState?.step === "code" ? "Checking" : "Sending"}>
+            {phoneState?.step === "code" ? "Verify and log in" : "Send code"}
+          </SubmitButton>
         </form>
       )}
     </div>

@@ -2,21 +2,32 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { Button, Field, FormMessage, Input, Select } from "@/components/ui";
+import { Confetti, PasswordInput, SubmitButton } from "@/components/form-controls";
+import { Field, FormMessage, Input, Select } from "@/components/ui";
 import { GRADES, SYLLABUSES } from "@/lib/profile-fields";
 import { signUp } from "../actions";
 
 export function SignupForm() {
   const [state, action, pending] = useActionState(signUp, null);
 
-  if (state?.message) return <FormMessage state={state} />;
+  // Account created: a little celebration, then the next step in plain words.
+  if (state?.message)
+    return (
+      <div className="pop-in space-y-3 rounded-2xl bg-success/10 p-6 text-center">
+        <Confetti fire />
+        <p className="font-display text-2xl font-semibold text-ink">You&apos;re in!</p>
+        <p role="status" className="text-sm text-success">
+          {state.message}
+        </p>
+      </div>
+    );
 
   // After an error the server sends back what was typed; remounting the form
   // with that as default values keeps everything except the password.
   const v = state?.values ?? {};
 
   return (
-    <form key={JSON.stringify(v)} action={action} className="space-y-4">
+    <form key={JSON.stringify(v)} action={action} className={`space-y-4 ${state?.error ? "nudge" : ""}`}>
       <div className="grid grid-cols-2 gap-4">
         <Field label="First name">
           <Input name="firstName" autoComplete="given-name" maxLength={50} defaultValue={v.firstName} required />
@@ -35,7 +46,7 @@ export function SignupForm() {
         <Input name="parentMobile" type="tel" inputMode="numeric" autoComplete="off" defaultValue={v.parentMobile} required />
       </Field>
       <Field label="Password" hint="At least 8 characters">
-        <Input name="password" type="password" autoComplete="new-password" minLength={8} required />
+        <PasswordInput name="password" autoComplete="new-password" minLength={8} required meter />
       </Field>
       <Field label="School name">
         <Input name="schoolName" autoComplete="organization" maxLength={120} defaultValue={v.schoolName} required />
@@ -73,20 +84,20 @@ export function SignupForm() {
         <input name="terms" type="checkbox" required className="mt-0.5 size-5 accent-[var(--brand)]" />
         <span>
           I agree to the{" "}
-          <Link href="/terms" className="text-brand hover:underline">
+          <Link href="/terms" className="text-brand-strong hover:underline">
             Terms
           </Link>{" "}
           and{" "}
-          <Link href="/privacy" className="text-brand hover:underline">
+          <Link href="/privacy" className="text-brand-strong hover:underline">
             Privacy Policy
           </Link>
           . A parent or guardian will be asked to confirm by OTP.
         </span>
       </label>
       <FormMessage state={state} />
-      <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Creating account…" : "Create account"}
-      </Button>
+      <SubmitButton pending={pending} pendingLabel="Creating your account">
+        Create account
+      </SubmitButton>
     </form>
   );
 }

@@ -13,7 +13,7 @@ export default async function SignupPage() {
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Create a student account</h1>
+        <h1 className="font-display text-4xl font-semibold tracking-tight">Create a student account</h1>
         <p className="text-muted">
           Teachers: your account is created by the academy. Use the login page.
         </p>
@@ -21,7 +21,7 @@ export default async function SignupPage() {
       <SignupForm />
       <p className="text-center text-sm text-muted">
         Already have an account?{" "}
-        <Link href="/login" className="font-semibold text-brand hover:underline">
+        <Link href="/login" className="font-semibold text-brand-strong hover:underline">
           Log in
         </Link>
       </p>

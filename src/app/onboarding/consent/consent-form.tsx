@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
+import { SubmitButton } from "@/components/form-controls";
 import { Button, Card, Field, FormMessage, Input, Select } from "@/components/ui";
 import { consentFlow } from "./actions";
 
@@ -10,7 +11,7 @@ export function ConsentForm() {
 
   if (state?.step === "code" && state.consentId) {
     return (
-      <Card className="space-y-4">
+      <Card className="rise-in space-y-4">
         <FormMessage state={state} />
         <form action={action} className="space-y-4">
           <input type="hidden" name="intent" value="verify" />
@@ -18,9 +19,9 @@ export function ConsentForm() {
           <Field label="Code sent to your parent or guardian">
             <Input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus />
           </Field>
-          <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Checking…" : "Confirm consent"}
-          </Button>
+          <SubmitButton pending={pending} pendingLabel="Checking">
+            Confirm consent
+          </SubmitButton>
         </form>
         <form action={action}>
           <input type="hidden" name="intent" value="restart" />
@@ -58,16 +59,16 @@ export function ConsentForm() {
           <input name="confirm" type="checkbox" required className="mt-0.5 size-5 accent-[var(--brand)]" />
           <span>
             I am the parent or guardian and I agree to my child&apos;s data being used as described in the{" "}
-            <Link href="/privacy" className="text-brand hover:underline">
+            <Link href="/privacy" className="text-brand-strong hover:underline">
               Privacy Policy
             </Link>
             .
           </span>
         </label>
         <FormMessage state={state} />
-        <Button type="submit" className="w-full" disabled={pending}>
-          {pending ? "Sending code…" : "Text them a code"}
-        </Button>
+        <SubmitButton pending={pending} pendingLabel="Sending the code">
+          Text them a code
+        </SubmitButton>
       </form>
     </Card>
   );

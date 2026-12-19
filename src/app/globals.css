@@ -398,6 +398,64 @@ html.has-custom-cursor .custom-cursor {
   }
 }
 
+/* The auth owl (components/form-controls.tsx). Wings fly up with a springy pop;
+   the body breathes when idle, shakes its head on an error and hops on success. */
+.owl .owl-wing {
+  transition:
+    rotate 520ms var(--ease-pop),
+    translate 520ms var(--ease-pop),
+    scale 520ms var(--ease-pop);
+}
+.owl .owl-body {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: owl-breathe 3.2s var(--ease-in-out) infinite;
+}
+.owl[data-mood="look"] .owl-body {
+  animation: none;
+}
+.owl[data-mood="no"] .owl-body {
+  animation: owl-no 0.6s var(--ease-out);
+}
+.owl[data-mood="yay"] .owl-body {
+  animation: owl-yay 0.7s var(--ease-out);
+}
+.owl .owl-happy {
+  opacity: 0;
+  transition: opacity var(--dur-micro) var(--ease-out);
+}
+.owl[data-mood="yay"] .owl-happy {
+  opacity: 1;
+}
+.owl[data-mood="yay"] [data-pupil] {
+  opacity: 0;
+}
+@keyframes owl-breathe {
+  50% {
+    scale: 1.02 0.985;
+  }
+}
+@keyframes owl-no {
+  20%,
+  60% {
+    rotate: -7deg;
+  }
+  40%,
+  80% {
+    rotate: 7deg;
+  }
+}
+@keyframes owl-yay {
+  35% {
+    translate: 0 -14px;
+    scale: 0.96 1.05;
+  }
+  70% {
+    translate: 0 0;
+    scale: 1.05 0.94;
+  }
+}
+
 /* Reduced motion: no movement or looping; animated things jump straight to their end state. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -410,5 +468,38 @@ html.has-custom-cursor .custom-cursor {
   }
   .skeleton::after {
     animation: none !important;
+  }
+}
+
+/* Auth panel clouds: a slow sideways drift. */
+@keyframes cloud-drift {
+  50% {
+    translate: 28px 0;
+  }
+}
+.auth-cloud {
+  animation: cloud-drift 18s var(--ease-in-out) infinite;
+}
+
+/* Progress rings draw in from empty (components/progress-ring.tsx). */
+@keyframes ring-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: var(--ring-to);
+  }
+}
+.ring-draw {
+  animation: ring-draw 1.1s var(--ease-story) both;
+}
+
+/* Dashboards: rows in divided lists and tables warm slightly under the pointer. */
+.app-main :is(ul.divide-y > li, tbody > tr) {
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .app-main :is(ul.divide-y > li, tbody > tr):hover {
+    background-color: color-mix(in oklab, var(--ink) 3.5%, transparent);
   }
 }

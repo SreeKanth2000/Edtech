@@ -5,7 +5,8 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_SITE_URL:
       process.env.NEXT_PUBLIC_SITE_URL || process.env.URL || "http://localhost:3000",
   },
-  /* config options here */
+  // A separate output folder lets a production check build run beside `next dev` (NEXT_DIST_DIR=.next-check).
+  distDir: process.env.NEXT_DIST_DIR || ".next",
 };
 
 export default nextConfig;

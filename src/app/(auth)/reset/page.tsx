@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { Button, Field, FormMessage, Input } from "@/components/ui";
+import { SubmitButton } from "@/components/form-controls";
+import { Field, FormMessage, Input } from "@/components/ui";
 import { requestPasswordReset } from "../actions";
 
 export default function ResetPage() {
@@ -10,7 +11,7 @@ export default function ResetPage() {
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Reset your password</h1>
+        <h1 className="font-display text-4xl font-semibold tracking-tight">Reset your password</h1>
         <p className="text-muted">We&apos;ll email you a link to choose a new one.</p>
       </div>
       <form action={action} className="space-y-4">
@@ -18,12 +19,12 @@ export default function ResetPage() {
           <Input name="email" type="email" autoComplete="email" required />
         </Field>
         <FormMessage state={state} />
-        <Button type="submit" className="w-full" disabled={pending}>
-          {pending ? "Sending…" : "Send reset link"}
-        </Button>
+        <SubmitButton pending={pending} done={Boolean(state?.message)} pendingLabel="Sending">
+          Send reset link
+        </SubmitButton>
       </form>
       <p className="text-center text-sm">
-        <Link href="/login" className="text-brand hover:underline">
+        <Link href="/login" className="text-brand-strong hover:underline">
           Back to log in
         </Link>
       </p>
