@@ -25,6 +25,7 @@ export function BookCover() {
       if (!el) return;
       const front = el.querySelector<HTMLElement>("[data-front]");
       const cue = el.querySelector<HTMLElement>("[data-cue]");
+      const kicker = el.querySelector<HTMLElement>("[data-kicker]");
       ScrollTrigger.create({
         trigger: el,
         start: "top top",
@@ -33,7 +34,12 @@ export function BookCover() {
           stage.cover = st.progress;
           const open = gsap.utils.clamp(0, 1, (st.progress - 0.08) / 0.4);
           if (front) front.style.transform = `rotateY(${-open * 168}deg)`;
-          if (cue) cue.style.opacity = String(1 - gsap.utils.clamp(0, 1, st.progress / 0.12));
+          const fade = 1 - gsap.utils.clamp(0, 1, st.progress / 0.12);
+          if (cue) cue.style.opacity = String(fade);
+          if (kicker) {
+            kicker.style.opacity = String(fade);
+            kicker.style.transform = `translateY(${(1 - fade) * -16}px)`;
+          }
         },
         onRefresh: (st) => (stage.cover = st.progress),
       });
@@ -45,8 +51,17 @@ export function BookCover() {
   );
 
   return (
-    <section ref={root} aria-hidden data-cover className="relative h-[125svh] md:h-[135svh]">
+    <section ref={root} aria-hidden data-cover className="relative h-[118svh] md:h-[125svh]">
       <div className="sticky top-0 flex h-svh items-center justify-center overflow-hidden">
+        {/* What this is, readable before the book opens (the real h1 is in the hero). */}
+        <p
+          data-kicker
+          className="pointer-events-none absolute inset-x-0 top-[max(88px,9svh)] px-6 text-center font-display text-[clamp(1rem,0.85rem+0.6vw,1.35rem)] font-semibold text-balance text-[#1b2340]"
+        >
+          Online Economics courses for <span className="whitespace-nowrap">IBDP, IGCSE</span> and{" "}
+          <span className="whitespace-nowrap">AS &amp; A Level</span>
+        </p>
+
         {/* CSS stand-in for the 3D book. */}
         <div data-css-cover className="relative aspect-[3/4] w-[min(64vw,46svh,340px)] transition-opacity duration-700 [perspective:1400px]">
           <div className="absolute inset-0 rounded-r-2xl rounded-l-md bg-[#fffaf2] shadow-[0_30px_60px_-30px_rgba(27,35,64,0.5)] ring-1 ring-[#ede5d8]">

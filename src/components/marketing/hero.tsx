@@ -22,7 +22,6 @@ const HERO_FACTS = [
 export function Hero() {
   return (
     <section
-      data-cursor="canvas"
       className="relative flex min-h-svh flex-col pt-[88px] md:min-h-[max(100svh,640px)] md:justify-center md:pt-0"
     >
       <div className="container-site w-full">

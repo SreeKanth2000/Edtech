@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef } from "react";
-import { gsap, hasFinePointer, useGSAP } from "@/lib/motion";
+import { gsap, hasFinePointer, SPRING, springValue, useGSAP, type SpringConfig } from "@/lib/motion";
+
+type Setter = (value: number) => void;
 import { bootFlags } from "./site-status";
 
 const RADIUS = 80; // px around the element where the pull starts
@@ -22,17 +24,31 @@ export function Magnetic({ children, className = "" }: { children: React.ReactNo
       if (!el || !hasFinePointer() || !bootFlags().motionOk) return;
       const label = el.querySelector<HTMLElement>("[data-magnetic-label]");
 
-      const toX = gsap.quickTo(el, "x", { duration: 0.35, ease: "power3.out" });
-      const toY = gsap.quickTo(el, "y", { duration: 0.35, ease: "power3.out" });
-      const lX = label ? gsap.quickTo(label, "x", { duration: 0.35, ease: "power3.out" }) : null;
-      const lY = label ? gsap.quickTo(label, "y", { duration: 0.35, ease: "power3.out" }) : null;
+      // Springs, not tweens: the pull keeps its momentum when the pointer changes
+      // direction, and letting go snaps back with a small wobble (SPRING.wobbly).
+      let spring: SpringConfig = SPRING.snappy;
+      const setX = gsap.quickSetter(el, "x", "px") as Setter;
+      const setY = gsap.quickSetter(el, "y", "px") as Setter;
+      const setLX = label ? (gsap.quickSetter(label, "x", "px") as Setter) : () => {};
+      const setLY = label ? (gsap.quickSetter(label, "y", "px") as Setter) : () => {};
+      const sx = springValue(0, { get stiffness() { return spring.stiffness; }, get damping() { return spring.damping; }, mass: 1 }, setX);
+      const sy = springValue(0, { get stiffness() { return spring.stiffness; }, get damping() { return spring.damping; }, mass: 1 }, setY);
+      const lx = springValue(0, SPRING.snappy, setLX);
+      const ly = springValue(0, SPRING.snappy, setLY);
+      const toX = (v: number) => sx.set(v);
+      const toY = (v: number) => sy.set(v);
+      const lX = (v: number) => lx.set(v);
+      const lY = (v: number) => ly.set(v);
       let engaged = false;
 
       const release = () => {
         if (!engaged) return;
         engaged = false;
-        gsap.to(el, { x: 0, y: 0, duration: 0.6, ease: "elastic.out(1, 0.4)", overwrite: true });
-        if (label) gsap.to(label, { x: 0, y: 0, duration: 0.6, ease: "elastic.out(1, 0.4)", overwrite: true });
+        spring = SPRING.wobbly;
+        toX(0);
+        toY(0);
+        lX(0);
+        lY(0);
       };
 
       const onMove = (e: PointerEvent) => {
@@ -48,15 +64,17 @@ export function Magnetic({ children, className = "" }: { children: React.ReactNo
         const outsideY = Math.max(top - e.clientY, 0, e.clientY - (top + r.height));
         if (Math.hypot(outsideX, outsideY) > RADIUS) return release();
         engaged = true;
+        spring = SPRING.snappy;
         toX(dx * PULL);
         toY(dy * PULL);
-        lX?.(dx * LABEL_EXTRA);
-        lY?.(dy * LABEL_EXTRA);
+        lX(dx * LABEL_EXTRA);
+        lY(dy * LABEL_EXTRA);
       };
 
       window.addEventListener("pointermove", onMove, { passive: true });
       document.documentElement.addEventListener("pointerleave", release);
       return () => {
+        [sx, sy, lx, ly].forEach((s) => s.kill());
         window.removeEventListener("pointermove", onMove);
         document.documentElement.removeEventListener("pointerleave", release);
       };

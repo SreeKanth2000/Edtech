@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { gsap, prefersReducedMotion, useGSAP } from "@/lib/motion";
+import { gsap, prefersReducedMotion, ScrollTrigger, useGSAP } from "@/lib/motion";
 import { PlanetStage } from "./planet/planet-stage";
 import { stage } from "./planet/state";
 import { css, newPalette, skyAt } from "./planet/story";
@@ -30,14 +30,27 @@ export function StoryWorld({ children }: { children: React.ReactNode }) {
       const pal = newPalette();
       let lastSky = "";
 
-      const update = () => {
-        const centre = window.innerHeight / 2;
-        let s = 0;
-        for (const el of segs) {
+      // Segment positions are measured once per layout change (ScrollTrigger refresh,
+      // which also follows pin spacing), not every frame: reading layout on every tick
+      // forced a reflow while the 3D scene was rendering.
+      let tops: { k: number; top: number; height: number }[] = [];
+      const measure = () => {
+        const y = window.scrollY;
+        tops = segs.map((el) => {
           const r = el.getBoundingClientRect();
-          const k = Number(el.dataset.seg);
-          if (centre < r.top) break;
-          s = r.height > 0 ? k + Math.min((centre - r.top) / r.height, 1) : k;
+          return { k: Number(el.dataset.seg), top: r.top + y, height: r.height };
+        });
+      };
+      measure();
+      ScrollTrigger.addEventListener("refresh", measure);
+      window.addEventListener("resize", measure);
+
+      const update = () => {
+        const centre = window.scrollY + window.innerHeight / 2;
+        let s = 0;
+        for (const { k, top, height } of tops) {
+          if (centre < top) break;
+          s = height > 0 ? k + Math.min((centre - top) / height, 1) : k;
         }
         stage.story = s;
 
@@ -52,7 +65,11 @@ export function StoryWorld({ children }: { children: React.ReactNode }) {
       };
       update();
       gsap.ticker.add(update);
-      return () => gsap.ticker.remove(update);
+      return () => {
+        gsap.ticker.remove(update);
+        ScrollTrigger.removeEventListener("refresh", measure);
+        window.removeEventListener("resize", measure);
+      };
     },
     { scope: ref },
   );

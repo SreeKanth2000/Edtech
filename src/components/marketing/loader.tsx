@@ -8,8 +8,8 @@ import { useLenis } from "./smooth-scroll";
 import { bootFlags, intro, LOADER_SEEN_KEY, sceneReady } from "./site-status";
 
 /** Hard limits (seconds): the exit wipe starts no earlier than MIN and no later than MAX. */
-const MIN_EXIT = 1.4;
-const MAX_EXIT = 1.9;
+const MIN_EXIT = 0.9;
+const MAX_EXIT = 1.6;
 
 /**
  * First-visit loader: paper triangles fly in and fold into the logo mark while

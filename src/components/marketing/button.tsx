@@ -7,9 +7,11 @@ type Size = "md" | "lg";
 
 const base =
   "group/btn relative inline-flex items-center justify-center gap-2 rounded-full font-display font-semibold " +
-  "transition-[transform,box-shadow,background-color] duration-200 select-none " +
+  "transition-[translate,scale,box-shadow] duration-[420ms] ease-pop select-none " +
   "focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-brand-strong " +
-  "active:translate-y-[3px]";
+  // Squish: pressing flattens the paper edge and squashes the button (fast, ease-out);
+  // letting go springs it back with a small overshoot (the slower ease-pop above).
+  "active:translate-y-[3px] active:scale-x-[1.03] active:scale-y-[0.94] active:duration-[var(--dur-press)] active:ease-out";
 
 const sizes: Record<Size, string> = {
   md: "min-h-12 px-6 text-base",

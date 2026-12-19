@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DUR, EASE, gsap, ScrollTrigger, useGSAP } from "@/lib/motion";
+import { DUR, EASE, gsap, ScrollTrigger, STAGGER, useGSAP } from "@/lib/motion";
 import { Accent } from "./accent";
 import { MarketingButton } from "./button";
 import { PlanetIllustration } from "./planet/planet-illustration";
@@ -69,12 +69,12 @@ function Heading() {
 function StopText({ stop, as: Tag = "h3" }: { stop: (typeof STOPS)[number]; as?: "h3" }) {
   return (
     <>
-      <p className="font-display text-base font-medium text-muted">{stop.label}</p>
-      <Tag className="mt-2 font-display text-h2 font-semibold tracking-tight text-ink">
+      <p data-line className="font-display text-base font-medium text-muted">{stop.label}</p>
+      <Tag data-line className="mt-2 font-display text-h2 font-semibold tracking-tight text-ink">
         <Accent text={stop.title} />
       </Tag>
-      <p className="mt-4 max-w-[28rem] text-body text-muted">{stop.body}</p>
-      <div className="mt-7">
+      <p data-line className="mt-4 max-w-[28rem] text-body text-muted">{stop.body}</p>
+      <div data-line className="mt-7">
         <MarketingButton href={stop.href} variant="secondary">
           {stop.cta}
         </MarketingButton>
@@ -148,17 +148,23 @@ function PinnedJourney() {
     { scope: root },
   );
 
-  // Cross-fade the panels and slide them 24 px.
+  // Hand-over, never a cross-fade: the old panel leaves fast (exits are quick),
+  // the new one arrives just after it, so two blocks of text never overlap.
+  // Its lines arrive in a short cascade, leading with the title.
   useGSAP(
     () => {
       gsap.utils.toArray<HTMLElement>("[data-stop]", root.current).forEach((panel, i) => {
-        gsap.to(panel, {
-          opacity: i === active ? 1 : 0,
-          y: i === active ? 0 : i < active ? -24 : 24,
-          duration: DUR.base,
-          ease: EASE.inOut,
-          overwrite: true,
-        });
+        const lines = panel.querySelectorAll("[data-line]");
+        if (i === active) {
+          gsap.set(panel, { opacity: 1, y: 0 });
+          gsap.fromTo(
+            lines,
+            { opacity: 0, y: 18 },
+            { opacity: 1, y: 0, duration: DUR.base, ease: EASE.story, stagger: STAGGER.word, delay: 0.14, overwrite: true },
+          );
+        } else {
+          gsap.to(panel, { opacity: 0, y: i < active ? -14 : 14, duration: DUR.micro, ease: EASE.out, overwrite: true });
+        }
       });
     },
     { scope: root, dependencies: [active] },
@@ -216,8 +222,8 @@ function PinnedJourney() {
                   {stop.rail}
                 </span>
                 <span
-                  className={`relative block size-4 rounded-full border-2 transition-all duration-300 ${
-                    i === active ? "scale-110 border-brand-strong bg-brand-strong" : "border-ink/30 bg-surface group-hover:border-ink/60"
+                  className={`relative block size-4 rounded-full border-2 transition-[scale,background-color,border-color] duration-[var(--dur-panel)] ease-pop ${
+                    i === active ? "scale-125 border-brand-strong bg-brand-strong" : "border-ink/30 bg-surface group-hover:border-ink/60"
                   }`}
                 />
               </button>

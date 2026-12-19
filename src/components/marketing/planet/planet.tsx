@@ -271,6 +271,16 @@ export function Planet({
   const phys = useRef({ dragging: false, x: 0, y: 0, vel: 0.05, tilt: 0, tiltVel: 0, squash: 1, squashVel: 0, moved: 0 });
   const [hover, setHover] = useState(false);
   const [dragged, setDragged] = useState(false);
+  // The custom cursor (cursor.tsx) shows "Spin" over the planet; the floating hint is for when it is off.
+  const cursorHint = typeof document !== "undefined" && document.documentElement.classList.contains("has-custom-cursor");
+  useEffect(() => {
+    const html = document.documentElement;
+    if (hover) html.dataset.cursorHint = "Spin";
+    else delete html.dataset.cursorHint;
+    return () => {
+      delete html.dataset.cursorHint;
+    };
+  }, [hover]);
 
   useEffect(() => {
     if (!draggable) return;
@@ -385,7 +395,7 @@ export function Planet({
         ))}
         <School dir={school} />
       </group>
-      {draggable && hover && !dragged && (
+      {draggable && hover && !dragged && !cursorHint && (
         <Html center position={[0, PLANET_RADIUS + 0.45, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 10]}>
           <span className="rounded-full bg-ink px-3 py-1 font-display text-sm font-semibold whitespace-nowrap text-white shadow-lg">
             Drag to spin ↻
