@@ -91,7 +91,7 @@ export function DoubtsPanel({
           <p className="text-sm font-medium">{d.question}</p>
           <p className="text-xs text-muted">
             {new Date(d.created_at).toLocaleDateString()} ·{" "}
-            <span className={d.status === "open" ? "text-amber-600" : "text-brand"}>{d.status}</span>
+            <span className={d.status === "open" ? "text-amber-600" : "text-brand-strong"}>{d.status}</span>
           </p>
           {d.doubt_replies.map((r) => (
             <div key={r.id} className="ml-4 border-l-2 border-brand/30 pl-3">

@@ -46,9 +46,9 @@ export default async function MyCourses() {
             <li key={c.id}>
               <Link
                 href={`/learn/courses/${c.slug}`}
-                className="block rounded-2xl border border-line bg-surface p-5 transition hover:border-brand"
+                className="block lift rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"
               >
-                <p className="text-xs font-semibold text-brand uppercase tracking-wide">
+                <p className="text-xs font-semibold text-brand-strong uppercase tracking-wide">
                   {c.qualification_id ?? c.subject}
                 </p>
                 <p className="mt-1 font-semibold">{c.title}</p>

@@ -84,7 +84,7 @@ export default async function AssignmentsPage() {
                   </div>
                   <div className="text-right shrink-0">
                     {sub ? (
-                      <span className="text-xs font-semibold text-brand">
+                      <span className="text-xs font-semibold text-brand-strong">
                         Submitted{sub.marks != null ? ` · ${sub.marks}/${a.max_marks}` : ""}
                       </span>
                     ) : (

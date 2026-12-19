@@ -65,9 +65,9 @@ export default async function TeacherDashboard() {
       <PageHeader title={`Welcome, ${user.fullName.split(" ")[0]}`} description="Your courses and what needs attention." />
       {!(await getMyDetails(user.id, user.fullName)).complete && <ProfileNudge href="/teach/profile" />}
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="My courses" value={courses.length} />
-        <StatCard label="Submissions to grade" value={(toGrade ?? 0) + testsToMark} note={testsToMark > 0 ? `incl. ${testsToMark} test${testsToMark === 1 ? "" : "s"} to mark` : undefined} />
-        <StatCard label="Open doubts" value={openDoubts ?? 0} />
+        <StatCard label="My courses" value={courses.length} index={0} />
+        <StatCard label="Submissions to grade" index={1} value={(toGrade ?? 0) + testsToMark} note={testsToMark > 0 ? `incl. ${testsToMark} test${testsToMark === 1 ? "" : "s"} to mark` : undefined} />
+        <StatCard label="Open doubts" value={openDoubts ?? 0} index={2} />
       </div>
 
       <div className="mt-10 mb-4 flex flex-wrap items-baseline justify-between gap-2">

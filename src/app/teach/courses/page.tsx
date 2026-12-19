@@ -40,7 +40,7 @@ export default async function TeacherCourses() {
             <li key={c!.id}>
               <Link
                 href={`/teach/courses/${c!.id}`}
-                className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-5 py-4 transition hover:border-brand"
+                className="lift flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-5 py-4 transition-colors hover:border-brand-strong/40"
               >
                 <div className="min-w-0">
                   <p className="font-semibold truncate">{c!.title}</p>

@@ -30,11 +30,11 @@ export default async function AdminOverview() {
     <>
       <PageHeader title="Overview" description="The academy at a glance." />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard label="Revenue (incl. GST)" value={formatINR(revenuePaise)} note="All paid orders" />
-        <StatCard label="Students" value={students} />
-        <StatCard label="Teachers" value={teachers} />
-        <StatCard label="Published courses" value={published} />
-        <StatCard label="Enrolments" value={enrolments} />
+        <StatCard index={0} label="Revenue (incl. GST)" value={formatINR(revenuePaise)} note="All paid orders" />
+        <StatCard index={1} label="Students" value={students} />
+        <StatCard index={2} label="Teachers" value={teachers} />
+        <StatCard index={3} label="Published courses" value={published} />
+        <StatCard index={4} label="Enrolments" value={enrolments} />
       </div>
     </>
   );

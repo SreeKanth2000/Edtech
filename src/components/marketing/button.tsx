@@ -7,7 +7,7 @@ type Size = "md" | "lg";
 
 const base =
   "group/btn relative inline-flex items-center justify-center gap-2 rounded-full font-display font-semibold " +
-  "transition-[translate,scale,box-shadow] duration-[420ms] ease-pop select-none " +
+  "transition-[translate,scale,box-shadow] duration-300 ease-pop select-none " +
   "focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-brand-strong " +
   // Squish: pressing flattens the paper edge and squashes the button (fast, ease-out);
   // letting go springs it back with a small overshoot (the slower ease-pop above).
