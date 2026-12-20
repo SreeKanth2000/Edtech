@@ -11,8 +11,6 @@ This document covers four things:
 
 | Folder | What's in it |
 |---|---|
-| `docs/ui-review/before/public/` | The site before this work |
-| `docs/ui-review/after/public/` | The site after this work |
 | `docs/ui-review/references/` | Reference sites: 6 frames each, plus `motion-dna.json` |
 
 **How to re-take them** (dev server on port 3100):
@@ -258,4 +256,4 @@ Changes here are crisp, not playful:
 - Browser Back/Forward: React runs these without a view transition, so the incoming page slides in from the left (`.page-in-back`) and keeps its restored scroll position.
 - Reduced motion: 160 ms crossfade only; the menu fades.
 
-**Recordings:** `docs/ui-review/menu/` (menu closed/open/expanded, 1440 and 360) and `docs/ui-review/transitions/` (forward, related, browser back, breadcrumb back, login ↔ signup, 1440 and 360). Re-record with `node scripts/menu-shots.mjs` and `node scripts/transition-shots.mjs` while `npm run dev -- --port 3100` runs.
+**Recordings:** deleted to save space. Re-record any time with `node scripts/menu-shots.mjs docs/ui-review/menu` and `node scripts/transition-shots.mjs docs/ui-review/transitions` while `npm run dev -- --port 3100` runs.
