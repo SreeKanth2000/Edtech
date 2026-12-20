@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DUR, EASE, gsap, ScrollTrigger, useGSAP } from "@/lib/motion";
+import type { MenuProgramme } from "@/lib/programmes";
 import { MarketingButton } from "./button";
+import { CoursesMenu, CoursesMenuTrigger } from "./courses-menu";
 import { Logo } from "./logo";
 import { useLenis } from "./smooth-scroll";
 import { SoundToggle } from "./sound-toggle";
@@ -22,7 +24,7 @@ const LINKS = [
  * fast, comes back on scroll up. Phones get a full-screen menu sheet.
  * `dashboardHref` is set when someone is signed in.
  */
-export function SiteHeader({ dashboardHref }: { dashboardHref?: string }) {
+export function SiteHeader({ dashboardHref, programmes }: { dashboardHref?: string; programmes: MenuProgramme[] }) {
   const bar = useRef<HTMLElement>(null);
   const [solid, setSolid] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -66,9 +68,15 @@ export function SiteHeader({ dashboardHref }: { dashboardHref?: string }) {
             <ul className="flex items-center gap-1">
               {LINKS.map((l) => (
                 <li key={l.href}>
-                  <Link href={l.href} className="link-draw mx-3 py-1 font-display text-[17px] font-medium text-ink">
-                    {l.label}
-                  </Link>
+                  {l.href === "/courses" ? (
+                    <CoursesMenuTrigger className="link-draw mx-3 inline-flex items-center gap-1.5 py-1 font-display text-[17px] font-medium text-ink">
+                      {l.label}
+                    </CoursesMenuTrigger>
+                  ) : (
+                    <Link href={l.href} className="link-draw mx-3 py-1 font-display text-[17px] font-medium text-ink">
+                      {l.label}
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
@@ -104,6 +112,7 @@ export function SiteHeader({ dashboardHref }: { dashboardHref?: string }) {
         </div>
       </header>
       <MenuSheet open={menuOpen} onClose={() => setMenuOpen(false)} dashboardHref={dashboardHref} />
+      <CoursesMenu programmes={programmes} />
     </>
   );
 }

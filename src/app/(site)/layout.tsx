@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/marketing/site-header";
 import { BOOT_SCRIPT } from "@/components/marketing/site-status";
 import { SmoothScroll } from "@/components/marketing/smooth-scroll";
 import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
+import { getMenu } from "@/lib/programmes";
 
 /**
  * Marketing pages (home, courses, pricing, legal…). Light theme only, per the
@@ -15,7 +16,7 @@ import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
  * live here only, never in the app areas.
  */
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  const user = await getCurrentUser();
+  const [user, programmes] = await Promise.all([getCurrentUser(), getMenu()]);
   return (
     <div data-theme="light" className="min-h-dvh bg-bg text-ink">
       {/* Before first paint: decides the loader and motion flags (see BOOT_SCRIPT). */}
@@ -28,7 +29,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       </a>
       <SmoothScroll>
         <Loader />
-        <SiteHeader dashboardHref={user ? HOME_FOR_ROLE[user.role] : undefined} />
+        <SiteHeader dashboardHref={user ? HOME_FOR_ROLE[user.role] : undefined} programmes={programmes} />
         <main id="main">{children}</main>
         <SiteFooter />
         <Cursor />

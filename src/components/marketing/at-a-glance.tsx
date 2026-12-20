@@ -1,3 +1,4 @@
+import { qualificationHref } from "@/lib/content/catalogue";
 import Link from "next/link";
 import { Reveal, SplitHeading } from "./reveal";
 import { SUBJECTS } from "./subjects-data";
@@ -44,7 +45,7 @@ export function AtAGlance() {
                 </div>
               </dl>
               <p className="mt-4 line-clamp-3 text-sm text-ink/85">{s.body}</p>
-              <Link href={`/courses?qualification=${s.slug}`} className="link-draw mt-auto w-fit pt-5 font-display font-semibold text-brand-strong">
+              <Link href={qualificationHref(s.slug)} className="link-draw mt-auto w-fit pt-5 font-display font-semibold text-brand-strong">
                 View courses <span aria-hidden>→</span>
               </Link>
             </li>

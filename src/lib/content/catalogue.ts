@@ -62,3 +62,11 @@ export const CATALOGUE: CatalogueEntry[] = ([igcse, alevel, ibdp] as SyllabusJso
   .map(toEntry);
 
 export const catalogueEntry = (id: string) => CATALOGUE.find((q) => q.id === id);
+
+/** The public subject page for a qualification (the Courses menu's URLs). */
+const QUALIFICATION_PAGES: Record<string, string> = {
+  "cie-igcse-0455": "/courses/igcse/economics?board=cambridge",
+  "cie-al-9708": "/courses/a-level/economics?board=cambridge",
+  "ib-dp-econ": "/courses/ib/economics",
+};
+export const qualificationHref = (id: string) => QUALIFICATION_PAGES[id] ?? "/courses";

@@ -18,7 +18,7 @@ const STOPS = [
     title: "Curious *b*eginnings.",
     body: "The basic economic problem, markets and the role of government, through short lessons, worked diagrams and quick quizzes.",
     cta: "See IGCSE courses",
-    href: "/courses?qualification=cie-igcse-0455",
+    href: "/courses/igcse/economics?board=cambridge",
     still: "beginnings",
   },
   {
@@ -27,7 +27,7 @@ const STOPS = [
     title: "Build real *u*nderstanding.",
     body: "Concepts explained step by step, then data response and essay practice that show exactly what's clicked and what needs another look.",
     cta: "See AS & A Level courses",
-    href: "/courses?qualification=cie-al-9708",
+    href: "/courses/a-level/economics?board=cambridge",
     still: "understanding",
   },
   {
@@ -36,7 +36,7 @@ const STOPS = [
     title: "Ace the *e*xams.",
     body: "SL and HL papers, timed past-paper style practice and Internal Assessment support, with teachers who answer your doubts.",
     cta: "See IBDP courses",
-    href: "/courses?qualification=ib-dp-econ",
+    href: "/courses/ib/economics",
     still: "boards",
   },
 ] as const;

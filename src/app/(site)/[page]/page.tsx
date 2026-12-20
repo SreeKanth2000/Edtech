@@ -3,7 +3,6 @@ import { MarketingButton } from "@/components/marketing/button";
 
 /** Placeholders for public pages built in Milestone 2 (catalogue and legal pages). */
 const PAGES: Record<string, string> = {
-  courses: "Courses",
   pricing: "Pricing",
   about: "About",
   contact: "Contact",

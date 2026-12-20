@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { catalogueEntry } from "@/lib/content/catalogue";
+import { catalogueEntry, qualificationHref } from "@/lib/content/catalogue";
 import { createClient } from "@/lib/supabase/server";
 import { CourseRail, type CourseCardData } from "./course-cards";
 import { SplitHeading } from "./reveal";
@@ -15,7 +15,7 @@ function sample(id: string, qualification: string, title: string): CourseCardDat
   const q = catalogueEntry(qualification);
   return {
     id,
-    href: `/courses?qualification=${qualification}`,
+    href: qualificationHref(qualification),
     title,
     summary: "A preview of how a course card will look.",
     qualificationLabel: q?.shortName ?? "",

@@ -1,5 +1,6 @@
 "use client";
 
+import { qualificationHref } from "@/lib/content/catalogue";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Component, useCallback, useEffect, useState, type ReactNode, type RefObject } from "react";
@@ -78,7 +79,7 @@ export function PlanetStage({
     setFallback(true);
     sceneReady.fire();
   }, []);
-  const onSelectSubject = useCallback((subject: string) => router.push(`/courses?qualification=${subject}`), [router]);
+  const onSelectSubject = useCallback((subject: string) => router.push(qualificationHref(subject)), [router]);
 
   const use3D = tier !== null && tier !== "low" && !fallback;
   const showIllustration = !use3D || !ready;

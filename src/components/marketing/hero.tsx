@@ -1,5 +1,6 @@
 import { CATALOGUE } from "@/lib/content/catalogue";
 import { MarketingButton } from "./button";
+import { CoursesMenuTrigger } from "./courses-menu";
 import { Reveal, SplitHeading } from "./reveal";
 
 export const HERO_SUB =
@@ -51,9 +52,9 @@ export function Hero() {
                 <path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </MarketingButton>
-            <MarketingButton href="/courses" variant="secondary" size="lg" className="w-full sm:w-auto">
-              Browse courses
-            </MarketingButton>
+            <CoursesMenuTrigger className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-surface px-8 font-display text-lg font-semibold text-ink shadow-[0_5px_0_0_rgba(27,35,64,0.12)] ring-2 ring-ink/12 transition-[translate,scale,box-shadow] duration-300 ease-pop select-none hover:-translate-y-0.5 hover:ring-ink/25 active:translate-y-[3px] active:scale-x-[1.03] active:scale-y-[0.94] active:shadow-[0_2px_0_0_rgba(27,35,64,0.12)] active:duration-[var(--dur-press)] active:ease-out aria-expanded:ring-brand-strong/50 sm:w-auto">
+              Courses
+            </CoursesMenuTrigger>
           </Reveal>
 
           <Reveal as="ul" mode="intro" delay={0.55} stagger={0.06} className="mt-8 grid max-w-[30rem] grid-cols-2 gap-2 sm:grid-cols-4 md:max-w-none">

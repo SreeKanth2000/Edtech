@@ -1,5 +1,6 @@
 "use client";
 
+import { qualificationHref } from "@/lib/content/catalogue";
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { DUR, EASE, gsap, useGSAP } from "@/lib/motion";
@@ -148,7 +149,7 @@ export function Subjects() {
                           </span>
                         ))}
                         <Link
-                          href={`/courses?qualification=${s.slug}`}
+                          href={qualificationHref(s.slug)}
                           className="link-draw ml-auto font-display font-semibold text-brand-strong"
                         >
                           View {s.name} courses <span aria-hidden>→</span>
