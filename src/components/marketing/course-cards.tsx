@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useRef, useState } from "react";
 import { formatINR } from "@/lib/money";
 import { DUR, EASE, gsap, hasFinePointer, REVEAL, STAGGER, useGSAP } from "@/lib/motion";

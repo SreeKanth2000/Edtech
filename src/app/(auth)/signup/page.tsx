@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { redirect } from "next/navigation";
 import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
 import { SignupForm } from "./signup-form";

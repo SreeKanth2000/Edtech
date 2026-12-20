@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useActionState } from "react";
 import { Confetti, PasswordInput, SubmitButton } from "@/components/form-controls";
 import { Field, FormMessage, Input, Select } from "@/components/ui";

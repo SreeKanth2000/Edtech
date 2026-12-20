@@ -1,10 +1,12 @@
-import Link from "next/link";
+import { ViewTransition } from "react";
+import Link from "@/components/app-link";
 import { CountUp } from "./dashboard-motion";
 import { Owl } from "./form-controls";
 import { Logo } from "./marketing/logo";
 import type { CurrentUser, Role } from "@/lib/auth";
 import { signOut } from "@/app/(auth)/actions";
 import { NavLinks, type NavItem } from "./nav-links";
+import { PageTransition } from "./page-transition";
 
 const NAV: Record<Role, NavItem[]> = {
   student: [
@@ -41,7 +43,7 @@ export function AppShell({ user, children }: { user: CurrentUser; children: Reac
   const items = NAV[user.role];
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="border-b border-line bg-surface lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">
+      <aside className="border-b border-line bg-surface [view-transition-name:app-sidebar] lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">
         <div className="flex items-center justify-between gap-3 px-5 py-4 lg:block lg:space-y-1 lg:py-6">
           <Link href={items[0].href} className="group block w-fit rounded-lg [&_.font-display]:text-xl">
             <Logo />
@@ -60,7 +62,9 @@ export function AppShell({ user, children }: { user: CurrentUser; children: Reac
         </div>
       </aside>
       <main className="app-main px-5 py-8 lg:px-10 lg:py-10">
-        <div className="mx-auto max-w-6xl">{children}</div>
+        <div className="mx-auto max-w-6xl">
+          <PageTransition>{children}</PageTransition>
+        </div>
         <form action={signOut} className="mt-12 lg:hidden">
           <button className="text-sm font-semibold text-muted hover:text-ink">Log out</button>
         </form>
@@ -69,10 +73,21 @@ export function AppShell({ user, children }: { user: CurrentUser; children: Reac
   );
 }
 
-export function PageHeader({ title, description }: { title: string; description?: string }) {
+/**
+ * Page title. Pass morph (a name shared with the card that links here) and the
+ * card title flies into this heading during the page transition.
+ */
+export function PageHeader({ title, description, morph }: { title: string; description?: string; morph?: string }) {
+  const h1 = <h1 className="w-fit font-display text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>;
   return (
     <header className="mb-8 space-y-1">
-      <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+      {morph ? (
+        <ViewTransition name={morph} share="morph" default="none">
+          {h1}
+        </ViewTransition>
+      ) : (
+        h1
+      )}
       {description && <p className="text-muted">{description}</p>}
     </header>
   );

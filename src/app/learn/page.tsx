@@ -1,5 +1,6 @@
+import { ViewTransition } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { ProgressRing } from "@/components/progress-ring";
 import { ButtonLink } from "@/components/ui";
@@ -110,7 +111,9 @@ export default async function StudentDashboard() {
                     <p className="text-xs font-semibold text-brand-strong">
                       Class {c.class_level} · {c.subject}
                     </p>
-                    <p className="mt-1 font-semibold">{c.title}</p>
+                    <ViewTransition name={`course-${c.slug}`} share="morph" default="none">
+                      <p className="mt-1 w-fit font-semibold">{c.title}</p>
+                    </ViewTransition>
                     <p className="mt-2 text-xs text-muted">
                       {p?.total ? `${p.done} of ${p.total} lessons` : "Lessons coming soon"}
                       <span aria-hidden className="ml-1 inline-block transition-transform duration-[var(--dur-ui)] group-hover:translate-x-1">
@@ -148,7 +151,9 @@ export default async function StudentDashboard() {
                       {q?.shortName ?? c.subject}
                       {enrolled && <span className="rounded-full bg-brand/10 px-2 py-0.5 text-brand-strong">Enrolled</span>}
                     </p>
-                    <p className="mt-1 font-semibold">{c.title}</p>
+                    <ViewTransition name={`explore-${c.slug}`} share="morph" default="none">
+                      <p className="mt-1 w-fit font-semibold">{c.title}</p>
+                    </ViewTransition>
                     {c.summary && <p className="mt-2 line-clamp-3 text-sm text-muted">{c.summary}</p>}
                     <span className="mt-auto pt-4 text-sm font-semibold text-brand-strong">
                       View details{" "}

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { Suspense, ViewTransition } from "react";
 import { Accent } from "@/components/marketing/accent";
@@ -93,7 +93,6 @@ export default async function SubjectPage({ params }: { params: Promise<Params> 
                 <li key={r.href}>
                   <Link
                     href={r.href}
-                    transitionTypes={["forward"]}
                     style={{ "--accent": r.accent } as React.CSSProperties}
                     className="lift group flex h-full flex-col rounded-2xl bg-surface p-5 ring-1 ring-ink/8 transition-colors hover:ring-[var(--accent)]"
                   >

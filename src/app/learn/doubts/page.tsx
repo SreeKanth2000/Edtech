@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { DoubtAttachments } from "@/components/doubt-attachments";
 import { requireRole } from "@/lib/auth";

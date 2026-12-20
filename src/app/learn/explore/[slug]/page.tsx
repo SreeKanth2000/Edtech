@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { ButtonLink } from "@/components/ui";
@@ -54,7 +54,7 @@ export default async function CourseDetails({ params }: { params: Promise<{ slug
       <nav className="mb-4 text-sm text-muted">
         <Link href="/learn" className="hover:text-ink">← Dashboard</Link>
       </nav>
-      <PageHeader title={course.title as string} description={q?.name ?? (course.subject as string)} />
+      <PageHeader title={course.title as string} morph={`explore-${slug}`} description={q?.name ?? (course.subject as string)} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="space-y-6">

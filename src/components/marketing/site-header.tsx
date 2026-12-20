@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DUR, EASE, gsap, ScrollTrigger, useGSAP } from "@/lib/motion";
@@ -55,7 +55,7 @@ export function SiteHeader({ dashboardHref, programmes }: { dashboardHref?: stri
     <>
       <header
         ref={bar}
-        className={`fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow,backdrop-filter] duration-300 ${
+        className={`fixed inset-x-0 top-0 z-50 [view-transition-name:site-header] transition-[background-color,box-shadow,backdrop-filter] duration-300 ${
           solid ? "bg-bg/85 shadow-[0_8px_30px_-16px_rgba(27,35,64,0.35)] backdrop-blur-xl" : "bg-transparent"
         }`}
       >

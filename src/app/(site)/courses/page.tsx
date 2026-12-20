@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { ViewTransition } from "react";
 import { Accent } from "@/components/marketing/accent";
 import { getMenu } from "@/lib/programmes";
@@ -36,7 +36,6 @@ export default async function CoursesPage() {
                 <li key={s.id}>
                   <Link
                     href={s.href}
-                    transitionTypes={["forward"]}
                     className="lift group flex h-full flex-col gap-3 rounded-2xl bg-surface p-5 ring-1 ring-ink/8 transition-colors hover:ring-[var(--accent)]"
                   >
                     <span className="flex items-center justify-between">

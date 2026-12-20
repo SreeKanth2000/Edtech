@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useRef } from "react";
 import { brand } from "@/config/brand";
 import { gsap, ScrollTrigger, useGSAP } from "@/lib/motion";

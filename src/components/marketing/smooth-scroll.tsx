@@ -1,6 +1,7 @@
 "use client";
 
 import Lenis from "lenis";
+import { isHistoryNavigation } from "@/components/page-transition";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import { gsap, prefersReducedMotion, ScrollTrigger } from "@/lib/motion";
@@ -54,9 +55,10 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // New marketing page: start at the top and re-measure every ScrollTrigger.
+  // New marketing page: start at the top (Back/Forward keeps the restored
+  // position) and re-measure every ScrollTrigger.
   useEffect(() => {
-    lenis?.scrollTo(0, { immediate: true, force: true });
+    if (!isHistoryNavigation()) lenis?.scrollTo(0, { immediate: true, force: true });
     const id = requestAnimationFrame(() => ScrollTrigger.refresh());
     return () => cancelAnimationFrame(id);
   }, [path, lenis]);

@@ -1,5 +1,6 @@
+import { ViewTransition } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { ButtonLink } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
@@ -51,7 +52,9 @@ export default async function MyCourses() {
                 <p className="text-xs font-semibold text-brand-strong uppercase tracking-wide">
                   {c.qualification_id ?? c.subject}
                 </p>
-                <p className="mt-1 font-semibold">{c.title}</p>
+                <ViewTransition name={`course-${c.slug}`} share="morph" default="none">
+                  <p className="mt-1 w-fit font-semibold">{c.title}</p>
+                </ViewTransition>
               </Link>
             </li>
           ))}

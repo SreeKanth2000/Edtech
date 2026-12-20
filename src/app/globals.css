@@ -557,3 +557,133 @@ html.has-custom-cursor .custom-cursor {
     rotate: -0.6deg;
   }
 }
+
+/* ───────────────────────────── Page transitions ─────────────────────────────
+   React <ViewTransition> (components/page-transition.tsx) names the page content
+   and tags each navigation: nav-forward (deeper), nav-back (shallower), nav-same
+   (sideways, or untyped). Only transform and opacity animate. The shell (site
+   header, app sidebar) is anchored so it never moves or flashes. */
+::view-transition {
+  pointer-events: none;
+}
+/* The rest of the page (backgrounds, 3D stage, footer chrome) swaps instantly underneath. */
+::view-transition-old(root) {
+  display: none;
+}
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(site-header),
+::view-transition-group(app-sidebar) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header),
+::view-transition-old(app-sidebar) {
+  display: none;
+}
+::view-transition-new(site-header),
+::view-transition-new(app-sidebar) {
+  animation: none;
+}
+
+/* Forward: the old page tucks away to the left like a turned sheet, the new one slides in from the right. */
+::view-transition-old(.nav-forward) {
+  animation: vt-out-left 260ms var(--ease-in-out) both;
+}
+::view-transition-new(.nav-forward) {
+  animation: vt-in-right 460ms var(--ease-drawer) 60ms both;
+}
+/* Back: the mirror image. */
+::view-transition-old(.nav-back) {
+  animation: vt-out-right 260ms var(--ease-in-out) both;
+}
+::view-transition-new(.nav-back) {
+  animation: vt-in-left 460ms var(--ease-drawer) 60ms both;
+}
+/* Same level: crossfade with a small rise. */
+::view-transition-old(.nav-same) {
+  animation: vt-fade-out 200ms var(--ease-out) both;
+}
+::view-transition-new(.nav-same) {
+  animation: vt-rise-in 400ms var(--ease-out) 40ms both;
+}
+
+/* Shared elements (menu subject → subject hero, course card → course title):
+   the box flies to its new place with a small springy overshoot. */
+::view-transition-group(.morph) {
+  animation-duration: 480ms;
+  animation-timing-function: cubic-bezier(0.34, 1.25, 0.64, 1);
+}
+::view-transition-old(.morph),
+::view-transition-new(.morph) {
+  height: 100%;
+  animation-duration: 280ms;
+}
+
+/* Login ↔ signup ↔ reset: the shared card resizes smoothly while its content crossfades. */
+::view-transition-group(auth-card) {
+  animation-duration: 440ms;
+  animation-timing-function: var(--ease-drawer);
+}
+::view-transition-old(auth-card),
+::view-transition-new(auth-card) {
+  height: 100%;
+}
+
+@keyframes vt-out-left {
+  to { opacity: 0; transform: translateX(-4%) scale(0.985); }
+}
+@keyframes vt-out-right {
+  to { opacity: 0; transform: translateX(4%) scale(0.985); }
+}
+@keyframes vt-in-right {
+  from { opacity: 0; transform: translateX(7%) rotate(0.6deg); }
+}
+@keyframes vt-in-left {
+  from { opacity: 0; transform: translateX(-7%) rotate(-0.6deg); }
+}
+@keyframes vt-fade-out {
+  to { opacity: 0; }
+}
+@keyframes vt-rise-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+/* Fallbacks without a view transition: no View Transitions API (.page-in), and
+   browser Back/Forward, which React runs without one (.page-in-back). */
+.page-in {
+  animation: vt-rise-in 400ms var(--ease-out) both;
+}
+.page-in-back {
+  animation: vt-in-left 420ms var(--ease-drawer) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) {
+    animation-duration: 0s;
+  }
+  ::view-transition-old(*) {
+    animation: vt-fade-out 160ms linear both;
+  }
+  ::view-transition-new(*) {
+    animation: vt-fade-in 160ms linear both;
+  }
+  ::view-transition-old(root),
+  ::view-transition-old(site-header),
+  ::view-transition-old(app-sidebar) {
+    display: none;
+  }
+  ::view-transition-new(root),
+  ::view-transition-new(site-header),
+  ::view-transition-new(app-sidebar) {
+    animation: none;
+  }
+  .page-in,
+  .page-in-back {
+    animation: vt-fade-in 160ms linear both;
+  }
+}
+@keyframes vt-fade-in {
+  from { opacity: 0; }
+}

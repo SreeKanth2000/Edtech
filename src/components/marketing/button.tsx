@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import type { ComponentProps } from "react";
 import { Magnetic } from "./magnetic";
 

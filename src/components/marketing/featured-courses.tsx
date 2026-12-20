@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { catalogueEntry, qualificationHref } from "@/lib/content/catalogue";
 import { createClient } from "@/lib/supabase/server";
 import { CourseRail, type CourseCardData } from "./course-cards";

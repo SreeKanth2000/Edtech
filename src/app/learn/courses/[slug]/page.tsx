@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
@@ -89,6 +89,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
     <>
       <PageHeader
         title={course.title}
+        morph={`course-${slug}`}
         description={course.qualification_id ?? course.subject}
       />
 

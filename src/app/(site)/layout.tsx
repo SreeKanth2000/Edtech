@@ -8,6 +8,7 @@ import { BOOT_SCRIPT } from "@/components/marketing/site-status";
 import { SmoothScroll } from "@/components/marketing/smooth-scroll";
 import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
 import { getMenu } from "@/lib/programmes";
+import { PageTransition } from "@/components/page-transition";
 
 /**
  * Marketing pages (home, courses, pricing, legal…). Light theme only, per the
@@ -30,7 +31,9 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       <SmoothScroll>
         <Loader />
         <SiteHeader dashboardHref={user ? HOME_FOR_ROLE[user.role] : undefined} programmes={programmes} />
-        <main id="main">{children}</main>
+        <main id="main">
+          <PageTransition>{children}</PageTransition>
+        </main>
         <SiteFooter />
         <Cursor />
         <PaperBurst />

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { usePathname, useRouter } from "next/navigation";
 import { addTransitionType, startTransition, useEffect, useId, useRef, useState, useSyncExternalStore, ViewTransition } from "react";
 import type { MenuProgramme } from "@/lib/programmes";

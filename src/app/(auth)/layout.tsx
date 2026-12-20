@@ -1,7 +1,8 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { Owl } from "@/components/form-controls";
 import { Logo } from "@/components/marketing/logo";
 import { brand } from "@/config/brand";
+import { PageTransition } from "@/components/page-transition";
 
 /**
  * Auth shell: a paper-sky panel with the owl on wide screens, and the same owl
@@ -33,14 +34,15 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       </aside>
 
       <main className="flex items-center justify-center px-5 py-10 sm:py-12">
-        <div className="rise-in w-full max-w-md">
+        {/* One card shared by login, signup and reset: it morphs between them (auth-card in globals.css). */}
+        <div className="w-full max-w-md [view-transition-name:auth-card]">
           <div className="mb-6 flex items-end justify-between lg:hidden">
             <Link href="/" className="group rounded-lg">
               <Logo />
             </Link>
             <Owl className="w-20 -mb-2" />
           </div>
-          {children}
+          <PageTransition>{children}</PageTransition>
         </div>
       </main>
     </div>

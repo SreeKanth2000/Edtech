@@ -1,7 +1,7 @@
 "use client";
 
 import { qualificationHref } from "@/lib/content/catalogue";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useId, useRef, useState } from "react";
 import { DUR, EASE, gsap, useGSAP } from "@/lib/motion";
 import { Reveal, SplitHeading } from "./reveal";

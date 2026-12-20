@@ -1,5 +1,5 @@
 import { qualificationHref } from "@/lib/content/catalogue";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { Reveal, SplitHeading } from "./reveal";
 import { SUBJECTS } from "./subjects-data";
 

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 
 /** Shown on a dashboard while the person's profile details are incomplete. */
 export function ProfileNudge({ href }: { href: string }) {
