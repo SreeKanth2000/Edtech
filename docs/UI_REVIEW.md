@@ -245,3 +245,17 @@ Changes here are crisp, not playful:
 - A streaks and achievements moment for students, once lesson completion dates are stored per day.
 - The owl on the 404 page, plus an Easter egg: click the logo mark seven times and the triangles fold into a paper crane.
 - Sound for the owl, tied to the existing sound toggle (off by default).
+
+## Courses menu, subject pages and page transitions (Dec 2026)
+
+**Signature moments**
+- Courses menu: the card unfolds from its top edge (rotateX −88° → 0°, springy settle, growing shadow), programmes stagger in at 70 ms, a programme expands its subjects with board/code chips; on phones it is a bottom sheet. Picking a subject morphs its name into the subject page title.
+- Subject pages: board tabs with a sliding underline, a level switch with a sliding pill, a syllabus that unfolds like paper.
+- Page transitions everywhere: forward slides on, back slides back, sideways crossfades; header and app sidebar never move; login ↔ signup ↔ reset share one resizing card; student course cards fly into the course page title.
+
+**Fallbacks**
+- No View Transitions API (older Safari/Firefox): new page crossfades and rises (`.page-in`).
+- Browser Back/Forward: React runs these without a view transition, so the incoming page slides in from the left (`.page-in-back`) and keeps its restored scroll position.
+- Reduced motion: 160 ms crossfade only; the menu fades.
+
+**Recordings:** `docs/ui-review/menu/` (menu closed/open/expanded, 1440 and 360) and `docs/ui-review/transitions/` (forward, related, browser back, breadcrumb back, login ↔ signup, 1440 and 360). Re-record with `node scripts/menu-shots.mjs` and `node scripts/transition-shots.mjs` while `npm run dev -- --port 3100` runs.
