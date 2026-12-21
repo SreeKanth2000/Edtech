@@ -17,5 +17,5 @@ export const brand = {
   /** Shown in the footer: the boards' names describe what we teach, not a partnership. */
   notice:
     "Not affiliated with or endorsed by Cambridge International, Pearson Edexcel, the International Baccalaureate or College Board.",
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://highachivers.com",
 } as const;
