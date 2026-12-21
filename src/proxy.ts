@@ -1,11 +1,21 @@
-import type { NextRequest } from "next/server";
-import { updateSession } from "@/lib/supabase/middleware";
+import { NextResponse, type NextRequest } from "next/server";
+import { getSessionCookie } from "better-auth/cookies";
 
-export async function proxy(request: NextRequest) {
-  return updateSession(request);
+/**
+ * Fast gate for the signed-in areas: no session cookie → login. This only
+ * checks the cookie exists (no database call); every page and action still
+ * verifies the session and role on the server (lib/auth requireRole +
+ * lib/permissions). Public pages never run this, so they stay cacheable.
+ */
+export function proxy(request: NextRequest) {
+  if (getSessionCookie(request)) return NextResponse.next();
+  const url = request.nextUrl.clone();
+  url.search = "";
+  url.searchParams.set("next", url.pathname);
+  url.pathname = "/login";
+  return NextResponse.redirect(url);
 }
 
 export const config = {
-  // Everything except static files and images.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/learn/:path*", "/teach/:path*", "/admin/:path*", "/onboarding/:path*"],
 };

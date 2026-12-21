@@ -2,9 +2,12 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
-import { HOME_FOR_ROLE, safeNext, type Role } from "@/lib/auth";
+import { getDb, t } from "@/db";
+import { getAuth } from "@/lib/auth-core/server";
+import { saveSignupDetails } from "@/lib/auth-core/people";
+import { HOME_FOR_ROLE, safeNext } from "@/lib/auth";
 import { toE164India } from "@/lib/phone";
 import { studentDetailsSchema } from "@/lib/profile-fields";
 
@@ -17,20 +20,10 @@ export type FormState = {
   values?: Record<string, string>;
 } | null;
 
-async function origin() {
-  const h = await headers();
-  return h.get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
-}
-
 /** After sign-in, send the user to `next` if given, else to their role's home. */
-async function redirectAfterLogin(next: FormDataEntryValue | null): Promise<never> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const home = HOME_FOR_ROLE[(profile?.role as Role) ?? "student"];
-  redirect(safeNext(next, home));
+async function redirectAfterLogin(userId: string, next: FormDataEntryValue | null): Promise<never> {
+  const profile = await getDb().select({ role: t.profiles.role }).from(t.profiles).where(eq(t.profiles.id, userId)).get();
+  redirect(safeNext(next, HOME_FOR_ROLE[profile?.role ?? "student"]));
 }
 
 // ---------- Email + password ----------
@@ -43,43 +36,60 @@ export async function signInWithPassword(_: FormState, form: FormData): Promise<
   const parsed = loginSchema.safeParse({ email: form.get("email"), password: form.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
-  if (error) return { error: "Email or password is incorrect." };
-
-  return redirectAfterLogin(form.get("next"));
+  let userId: string;
+  try {
+    const res = await getAuth().api.signInEmail({ body: parsed.data, headers: await headers() });
+    userId = res.user.id;
+  } catch {
+    return { error: "Email or password is incorrect." };
+  }
+  return redirectAfterLogin(userId, form.get("next"));
 }
 
 // ---------- Google ----------
 export async function signInWithGoogle(form: FormData) {
-  const supabase = await createClient();
   const next = safeNext(form.get("next"), "");
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: `${await origin()}/auth/callback${next ? `?next=${encodeURIComponent(next)}` : ""}` },
-  });
-  if (error || !data.url) redirect("/login?error=google");
-  redirect(data.url);
+  let url: string | undefined;
+  try {
+    const res = await getAuth().api.signInSocial({
+      body: { provider: "google", callbackURL: next || "/login", errorCallbackURL: "/login?error=google" },
+      headers: await headers(),
+    });
+    url = res.url;
+  } catch {
+    url = undefined;
+  }
+  redirect(url ?? "/login?error=google");
 }
 
 // ---------- Phone OTP (login) ----------
 export async function phoneOtp(_: FormState, form: FormData): Promise<FormState> {
   const phone = toE164India(String(form.get("phone") ?? ""));
   if (!phone) return { error: "Enter a valid 10-digit Indian mobile number." };
-
-  const supabase = await createClient();
   const code = String(form.get("code") ?? "").trim();
+  const auth = getAuth();
 
   if (!code) {
-    // Login only: do not create accounts from the phone tab (sign-up collects class and board).
-    const { error } = await supabase.auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
-    if (error) return { error: "We couldn't send a code to that number. Is it registered with us?" };
+    // Login only: no accounts are made from the phone tab (sign-up collects class and board).
+    const known = await getDb().select({ id: t.user.id }).from(t.user).where(eq(t.user.phoneNumber, phone)).get();
+    if (!known) return { error: "We couldn't send a code to that number. Is it registered with us?" };
+    try {
+      await auth.api.sendPhoneNumberOTP({ body: { phoneNumber: phone }, headers: await headers() });
+    } catch {
+      return { error: "We couldn't send a code to that number. Try again in a minute." };
+    }
     return { step: "code", phone, message: "We've sent a 6-digit code by SMS." };
   }
 
-  const { error } = await supabase.auth.verifyOtp({ phone, token: code, type: "sms" });
-  if (error) return { step: "code", phone, error: "That code is wrong or has expired." };
-  return redirectAfterLogin(form.get("next"));
+  let userId: string;
+  try {
+    const res = await auth.api.verifyPhoneNumber({ body: { phoneNumber: phone, code }, headers: await headers() });
+    if (!res?.user) throw new Error("no user");
+    userId = res.user.id;
+  } catch {
+    return { step: "code", phone, error: "That code is wrong or has expired." };
+  }
+  return redirectAfterLogin(userId, form.get("next"));
 }
 
 // ---------- Sign up (students only; teachers are invited by admin) ----------
@@ -94,59 +104,51 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
   const keep = ["firstName", "lastName", "email", "mobile", "parentMobile", "schoolName", "grade", "syllabus", "city"];
   const values = Object.fromEntries(keep.map((k) => [k, String(form.get(k) ?? "")]));
   if (!parsed.success) return { error: parsed.error.issues[0].message, values };
-  const { firstName, lastName, email, password, mobile, parentMobile, schoolName, grade, syllabus, city } = parsed.data;
+  const { email, password, ...rest } = parsed.data;
+  const { terms, ...details } = rest;
+  void terms;
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      // Copied into profiles and profile_details by database triggers.
-      data: {
-        full_name: `${firstName} ${lastName}`,
-        first_name: firstName,
-        last_name: lastName,
-        mobile,
-        parent_mobile: parentMobile,
-        school_name: schoolName,
-        grade,
-        syllabus,
-        city,
-      },
-      emailRedirectTo: `${await origin()}/auth/callback?next=/learn`,
-    },
-  });
-  if (error) return { error: error.message, values };
-
-  // If email confirmation is off, a session exists already. /learn sends the
-  // student to the consent step first when consent is switched on.
-  if (data.session) redirect("/learn");
-  return { message: `Check ${email} for a link to confirm your account.` };
+  try {
+    // The user.create hook adds the profile and students rows.
+    const res = await getAuth().api.signUpEmail({
+      body: { name: `${details.firstName} ${details.lastName}`, email, password },
+      headers: await headers(),
+    });
+    await saveSignupDetails(getDb(), res.user.id, details);
+  } catch (err) {
+    const msg = err instanceof Error && /exist/i.test(err.message) ? "An account with that email already exists. Try signing in." : "We couldn't create your account. Please try again.";
+    return { error: msg, values };
+  }
+  // Signed in straight away. /learn sends the student to the consent step first when it is switched on.
+  redirect("/learn");
 }
 
 // ---------- Password reset ----------
 export async function requestPasswordReset(_: FormState, form: FormData): Promise<FormState> {
   const email = z.email().safeParse(form.get("email"));
   if (!email.success) return { error: "Enter a valid email address" };
-  const supabase = await createClient();
-  await supabase.auth.resetPasswordForEmail(email.data, {
-    redirectTo: `${await origin()}/auth/callback?next=/reset/update`,
-  });
-  // Same message whether or not the account exists (no account enumeration).
+  try {
+    await getAuth().api.requestPasswordReset({ body: { email: email.data, redirectTo: "/reset/update" }, headers: await headers() });
+  } catch {
+    // Same answer either way (no account enumeration).
+  }
   return { message: "If that email has an account, a reset link is on its way." };
 }
 
 export async function updatePassword(_: FormState, form: FormData): Promise<FormState> {
   const password = z.string().min(8).safeParse(form.get("password"));
   if (!password.success) return { error: "Password must be at least 8 characters" };
-  const supabase = await createClient();
-  const { error } = await supabase.auth.updateUser({ password: password.data });
-  if (error) return { error: "This reset link has expired. Request a new one." };
-  return redirectAfterLogin(null);
+  const token = String(form.get("token") ?? "");
+  if (!token) return { error: "This reset link has expired. Request a new one." };
+  try {
+    await getAuth().api.resetPassword({ body: { newPassword: password.data, token }, headers: await headers() });
+  } catch {
+    return { error: "This reset link has expired. Request a new one." };
+  }
+  redirect("/login?reset=1");
 }
 
 export async function signOut() {
-  const supabase = await createClient();
-  await supabase.auth.signOut();
+  await getAuth().api.signOut({ headers: await headers() });
   redirect("/");
 }

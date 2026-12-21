@@ -2,7 +2,11 @@ import "server-only";
 
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { headers } from "next/headers";
+import { eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { getAuth } from "@/lib/auth-core/server";
+import type { Actor } from "@/lib/permissions";
 import { serverEnv } from "@/lib/env";
 
 export type Role = "student" | "teacher" | "admin";
@@ -33,32 +37,32 @@ export function safeNext(next: unknown, fallback = "/"): string {
 
 /** The signed-in user with their role, or null. Cached for one request. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  const session = await getAuth().api.getSession({ headers: await headers() });
+  if (!session) return null;
+  const { user } = session;
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, full_name, students(consent_status)")
-    .eq("id", user.id)
-    .single();
+  const profile = await getDb()
+    .select({ role: t.profiles.role, fullName: t.profiles.fullName, consent: t.students.consentStatus })
+    .from(t.profiles)
+    .leftJoin(t.students, eq(t.students.profileId, t.profiles.id))
+    .where(eq(t.profiles.id, user.id))
+    .get();
   if (!profile) return null;
-
-  const student = Array.isArray(profile.students) ? profile.students[0] : profile.students;
 
   return {
     id: user.id,
-    email: user.email ?? null,
-    role: profile.role as Role,
-    fullName: profile.full_name || user.email || "there",
-    consentPending:
-      profile.role === "student" &&
-      serverEnv.requireParentConsent() &&
-      student?.consent_status !== "verified",
+    email: user.email.endsWith("@phone.invalid") ? null : user.email,
+    role: profile.role,
+    fullName: profile.fullName || user.name || "there",
+    consentPending: profile.role === "student" && serverEnv.requireParentConsent() && profile.consent !== "verified",
   };
 });
+
+/** The signed-in user as a permissions Actor (id + role), or null. */
+export async function getActor(): Promise<Actor> {
+  const u = await getCurrentUser();
+  return u ? { id: u.id, role: u.role } : null;
+}
 
 /**
  * Guard for an app area. Redirects anonymous users to login and users with
