@@ -10,13 +10,20 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "content:check": "tsx scripts/import-content.ts --check",
-    "content:import": "tsx scripts/import-content.ts"
+    "content:import": "tsx scripts/import-content.ts",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:deploy:staging": "opennextjs-cloudflare build && opennextjs-cloudflare deploy --env staging",
+    "cf:deploy:production": "opennextjs-cloudflare build && opennextjs-cloudflare deploy --env production",
+    "cf:upload:staging": "opennextjs-cloudflare build && opennextjs-cloudflare upload --env staging",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@aws-sdk/client-s3": "^3.1185.0",
     "@aws-sdk/s3-request-presigner": "^3.1185.0",
     "@gsap/react": "2.1.2",
+    "@opennextjs/cloudflare": "^1.21.2",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
     "@supabase/ssr": "^0.12.7",
@@ -44,7 +51,8 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "wrangler": "^4.176.1"
   },
   "overrides": {
     "stats-gl": {

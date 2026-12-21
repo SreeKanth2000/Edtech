@@ -1,0 +1,27 @@
+// Cloudflare Workers config for High Achievers (built with @opennextjs/cloudflare).
+// Environments: the top level is local dev/preview; "staging" and "production" deploy.
+// Secrets are never here: set them with `npx wrangler secret put NAME --env <env>`.
+// Full guide: docs/DEPLOY_CLOUDFLARE.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "high-achievers",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achievers" }],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "env": {
+    "staging": {
+      "name": "high-achievers-staging",
+      "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achievers-staging" }],
+      "vars": { "NEXT_PUBLIC_SITE_URL": "https://high-achievers-staging.workers.dev" },
+      "observability": { "enabled": true, "head_sampling_rate": 1 }
+    },
+    "production": {
+      "name": "high-achievers-production",
+      "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achievers-production" }],
+      "observability": { "enabled": true, "head_sampling_rate": 1 }
+    }
+  }
+}
