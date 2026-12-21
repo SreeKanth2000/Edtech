@@ -3,16 +3,18 @@
 import { useRef } from "react";
 import { brand } from "@/config/brand";
 import { DUR, EASE, gsap, useGSAP } from "@/lib/motion";
-import { LOGO_COLORS, trianglePath } from "./logo";
+import { Accent } from "./accent";
+import { LogoMark } from "./logo";
 import { useLenis } from "./smooth-scroll";
 import { bootFlags, intro, LOADER_SEEN_KEY, sceneReady } from "./site-status";
 
 /** Hard limits (seconds): the exit wipe starts no earlier than MIN and no later than MAX. */
-const MIN_EXIT = 0.9;
-const MAX_EXIT = 1.6;
+const MIN_EXIT = 1.45;
+const MAX_EXIT = 2;
 
 /**
- * First-visit loader: paper triangles fly in and fold into the logo mark while
+ * First-visit loader: the logo's paper pieces fly in and fold into the summit,
+ * the star pops on top and the name slides in letter by letter, while
  * a counter tracks real loading (fonts + the 3D scene, if the page has one).
  * Rendered on every marketing page but only shown when the boot script set
  * data-loader="on" (first visit per session, motion allowed). CSS hides it
@@ -64,20 +66,27 @@ export function Loader() {
       // Belt and braces: exit even if frames stall completely.
       const hardStop = window.setTimeout(() => !exiting && exit(), (MAX_EXIT + 0.4) * 1000);
 
-      // 0–0.6 s: triangles fly in from the edges, spinning. 0.6–1.4 s: they fold into the mark.
-      const tris = q("[data-tri]");
-      const tl = gsap.timeline();
-      tl.from(tris, {
-        x: (i) => [-1, 1, 1, -1, 0, 0][i] * window.innerWidth * 0.6,
-        y: (i) => [-1, -1, 1, 1, -1, 1][i] * window.innerHeight * 0.6,
-        rotation: (i) => (i % 2 ? 540 : -540),
-        opacity: 0,
-        duration: 0.6,
-        ease: EASE.out,
-        stagger: 0.03,
-      })
-        .from(tris, { rotationY: 90, scale: 1.6, duration: 0.5, ease: EASE.bounce, stagger: 0.05 }, 0.6)
-        .from(q("[data-char]"), { opacity: 0, y: 8, duration: 0.05, stagger: 0.045, ease: "none" }, 0.75);
+      // 0–0.75 s: the paper pieces fly in from all sides, spinning, and land with a
+      // springy fold (big peak first, then the hills). 0.7 s: the star pops on top.
+      // 0.8–1.3 s: the name slides up letter by letter. SVG transforms only.
+      const pieces = q("[data-piece]:not([data-piece=star])");
+      const from = [
+        [-70, -40], [-60, 50], [-10, -70], [60, -60], [-30, -80], [20, -90], [80, 40], [70, 60], [-50, 20],
+      ];
+      gsap
+        .timeline()
+        .from(pieces, {
+          x: (i) => from[i % from.length][0],
+          y: (i) => from[i % from.length][1],
+          rotation: (i) => (i % 2 ? 200 : -200),
+          scale: 0.3,
+          opacity: 0,
+          duration: 0.62,
+          ease: EASE.bounce,
+          stagger: { each: 0.045, from: "center" },
+        })
+        .from(q("[data-piece=star]"), { scale: 0, rotation: -180, duration: 0.5, ease: EASE.bounce }, 0.68)
+        .from(q("[data-word] > *"), { yPercent: 60, opacity: 0, duration: 0.5, ease: EASE.out, stagger: 0.06 }, 0.8);
 
       function exit() {
         exiting = true;
@@ -119,21 +128,12 @@ export function Loader() {
       <div data-half="bottom" className="absolute inset-x-0 bottom-0 h-1/2 bg-bg" />
 
       <div data-content className="relative grid h-full place-items-center">
-        <div className="flex items-center gap-4 [perspective:600px]">
-          <div className="relative h-20 w-[69px]">
-            {LOGO_COLORS.map((color, k) => (
-              <div
-                key={k}
-                data-tri
-                className="absolute inset-0"
-                style={{ background: color, clipPath: trianglePath(k), filter: k % 2 ? "brightness(0.93)" : undefined }}
-              />
-            ))}
-          </div>
-          <p className="font-display text-4xl font-semibold tracking-tight text-ink">
-            {Array.from(brand.name).map((ch, i) => (
-              <span key={i} data-char className="inline-block whitespace-pre">
-                {ch}
+        <div className="flex flex-col items-center gap-4">
+          <LogoMark className="h-28 w-28 overflow-visible" />
+          <p data-word className="flex gap-[0.28em] overflow-hidden font-display text-4xl font-semibold tracking-tight text-ink">
+            {brand.accentName.split(" ").map((word) => (
+              <span key={word} className="inline-block">
+                <Accent text={word} />
               </span>
             ))}
           </p>

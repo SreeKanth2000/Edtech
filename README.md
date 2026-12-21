@@ -1,7 +1,8 @@
-# [BRAND] — IBDP, IGCSE and A Level Economics
+# High Achievers — Economics, Business & Accounting for top grades
 
-Web portal for IBDP Economics, Cambridge IGCSE Economics (0455) and Cambridge AS & A Level
-Economics (9708): a public website, a student hub, a teacher hub and a school admin area.
+Web portal for Economics, Business and Accounting across IGCSE, O Level, AS & A Level,
+IB Diploma and AP: a public website, a student hub, a teacher hub and a school admin area.
+Brand and logo files: [docs/BRAND.md](docs/BRAND.md).
 The requirements are in [docs/requirements.pdf](docs/requirements.pdf).
 
 **Principle:** courses are data. Boards, qualifications, the syllabus tree, concepts,

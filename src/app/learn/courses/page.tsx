@@ -38,7 +38,7 @@ export default async function MyCourses() {
       {courses.length === 0 ? (
         <EmptyState
           title="No courses yet"
-          body="Browse Economics courses for IBDP, IGCSE or AS & A Level and enrol."
+          body="Browse Economics, Business and Accounting courses for IGCSE, O Level, AS & A Level, IB Diploma and AP."
           action={<ButtonLink href="/courses">Browse courses</ButtonLink>}
         />
       ) : (

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fredoka, Instrument_Serif, Nunito } from "next/font/google";
 import { brand } from "@/config/brand";
 import "./globals.css";
@@ -18,7 +18,14 @@ export const metadata: Metadata = {
   metadataBase: new URL(brand.url),
   title: { default: `${brand.name} — ${brand.tagline}`, template: `%s · ${brand.name}` },
   description: brand.description,
+  applicationName: brand.name,
+  // opengraph-image.png, twitter-image.png, icon.svg, favicon.ico, apple-icon.png and
+  // manifest.ts in this folder are picked up automatically (made by scripts/brand).
+  openGraph: { type: "website", siteName: brand.name, title: brand.name, description: brand.description },
+  twitter: { card: "summary_large_image", title: brand.name, description: brand.description },
 };
+
+export const viewport: Viewport = { themeColor: "#FFF8EE" };
 
 // suppressHydrationWarning on <html>: the marketing pages' boot script sets
 // data-motion / data-loader on it before React hydrates.

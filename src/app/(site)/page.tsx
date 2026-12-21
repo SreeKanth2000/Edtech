@@ -15,7 +15,7 @@ import { StoryWorld } from "@/components/marketing/story-world";
 import { Subjects } from "@/components/marketing/subjects";
 
 export const metadata: Metadata = {
-  title: { absolute: `${brand.name}: Online Economics courses for IBDP, IGCSE and A Level` },
+  title: { absolute: `${brand.name}: Economics, Business & Accounting for IGCSE, A Level, IB and AP` },
   description: HERO_SUB,
 };
 

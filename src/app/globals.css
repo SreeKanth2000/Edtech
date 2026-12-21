@@ -687,3 +687,56 @@ html.has-custom-cursor .custom-cursor {
 @keyframes vt-fade-in {
   from { opacity: 0; }
 }
+
+/* ─────────────────────────────── Logo ───────────────────────────────
+   Hover (or tap) on a .group link holding the logo: the paper summit squashes
+   and springs back like folded card being pressed, the foothills follow a beat
+   later, and the star hops and turns. ~560 ms, transform only. */
+.ha-mark [data-piece],
+.ha-mark .ha-star {
+  transform-box: fill-box;
+}
+.ha-mark [data-group="peak"] {
+  transform-origin: 50% 100%;
+}
+.ha-mark [data-group="hill"] {
+  transform-origin: 100% 100%;
+}
+.ha-mark [data-group="ridge"] {
+  transform-origin: 0% 100%;
+}
+.ha-mark .ha-star {
+  transform-origin: 50% 50%;
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .ha-logo [data-group="peak"] {
+    animation: ha-fold 520ms var(--ease-pop) both;
+  }
+  .group:hover .ha-logo [data-group="hill"],
+  .group:hover .ha-logo [data-group="ridge"] {
+    animation: ha-fold 520ms var(--ease-pop) 70ms both;
+  }
+  .group:hover .ha-logo .ha-star {
+    animation: ha-star 560ms var(--ease-pop) 40ms both;
+  }
+}
+.group:active .ha-logo [data-group] {
+  animation: ha-fold 520ms var(--ease-pop) both;
+}
+.group:active .ha-logo .ha-star {
+  animation: ha-star 560ms var(--ease-pop) both;
+}
+@keyframes ha-fold {
+  30% { transform: scale(1.06, 0.86); }
+  65% { transform: scale(0.98, 1.05); }
+}
+@keyframes ha-star {
+  40% { transform: translate(1px, -5px) rotate(60deg) scale(1.25); }
+  100% { transform: rotate(90deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ha-logo [data-group],
+  .ha-logo .ha-star {
+    animation: none !important;
+  }
+}

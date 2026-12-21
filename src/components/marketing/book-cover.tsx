@@ -58,8 +58,8 @@ export function BookCover() {
           data-kicker
           className="pointer-events-none absolute inset-x-0 top-[max(88px,9svh)] px-6 text-center font-display text-[clamp(1rem,0.85rem+0.6vw,1.35rem)] font-semibold text-balance text-[#1b2340]"
         >
-          Online Economics courses for <span className="whitespace-nowrap">IBDP, IGCSE</span> and{" "}
-          <span className="whitespace-nowrap">AS &amp; A Level</span>
+          Economics, Business &amp; Accounting for <span className="whitespace-nowrap">IGCSE, O Level,</span>{" "}
+          <span className="whitespace-nowrap">A Level, IB</span> and AP
         </p>
 
         {/* CSS stand-in for the 3D book. */}
