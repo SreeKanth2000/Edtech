@@ -1,0 +1,334 @@
+import "server-only";
+import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import type { Db } from "@/db";
+import * as t from "@/db/schema";
+import type { Role } from "@/db/schema";
+
+/**
+ * Every access rule, in one place. These replace Supabase's row-level security
+ * (D1 has none), so EVERY read or write of user data must pass through one of
+ * these checks on the server. docs/SECURITY_MIGRATION.md maps each old policy
+ * to the function here that now enforces it; tests/permissions.test.ts proves them.
+ *
+ * Conventions:
+ * - `actor` is the signed-in user (id + role from profiles), or null.
+ * - can*() return booleans; ensure(await can…()) throws Forbidden.
+ * - Writes the server makes on its own (orders, payments, enrolments, consent
+ *   status, invoice numbers, AI reviews) never take an actor: they live in
+ *   server-only modules that no student action can call with chosen values.
+ */
+export type Actor = { id: string; role: Role } | null;
+
+export class Forbidden extends Error {
+  constructor(message = "You don't have access to this.") {
+    super(message);
+    this.name = "Forbidden";
+  }
+}
+export function ensure(condition: boolean, message?: string): asserts condition {
+  if (!condition) throw new Forbidden(message);
+}
+
+const now = () => new Date();
+export const isAdmin = (a: Actor) => a?.role === "admin";
+export const isStaff = (a: Actor) => a?.role === "teacher" || a?.role === "admin";
+
+/** public.teaches(course): the actor is assigned to teach this course. */
+export async function teaches(db: Db, a: Actor, courseId: string) {
+  if (!a || a.role !== "teacher") return false;
+  const row = await db
+    .select({ c: t.courseTeachers.courseId })
+    .from(t.courseTeachers)
+    .where(and(eq(t.courseTeachers.courseId, courseId), eq(t.courseTeachers.teacherId, a.id)))
+    .get();
+  return Boolean(row);
+}
+
+/** Teaches the course, or is an admin: may manage it. */
+export async function canManageCourse(db: Db, a: Actor, courseId: string) {
+  return isAdmin(a) || (await teaches(db, a, courseId));
+}
+
+/** public.is_enrolled(course): a live (unexpired) enrolment. */
+export async function isEnrolled(db: Db, a: Actor, courseId: string) {
+  if (!a) return false;
+  const row = await db
+    .select({ id: t.enrolments.id })
+    .from(t.enrolments)
+    .where(
+      and(
+        eq(t.enrolments.studentId, a.id),
+        eq(t.enrolments.courseId, courseId),
+        or(isNull(t.enrolments.expiresAt), gt(t.enrolments.expiresAt, now())),
+      ),
+    )
+    .get();
+  return Boolean(row);
+}
+
+/** public.in_batch(batch). */
+export async function inBatch(db: Db, a: Actor, batchId: string) {
+  if (!a) return false;
+  const row = await db
+    .select({ b: t.batchMembers.batchId })
+    .from(t.batchMembers)
+    .where(and(eq(t.batchMembers.batchId, batchId), eq(t.batchMembers.studentId, a.id)))
+    .get();
+  return Boolean(row);
+}
+
+/**
+ * public.can_view_student(student): the student themself, an admin, or a teacher
+ * of a course the student is enrolled in. Guards personal details, progress,
+ * attempts, submissions and files.
+ */
+export async function canViewStudent(db: Db, a: Actor, studentId: string) {
+  if (!a) return false;
+  if (a.id === studentId || isAdmin(a)) return true;
+  if (a.role !== "teacher") return false;
+  const row = await db
+    .select({ id: t.enrolments.id })
+    .from(t.enrolments)
+    .innerJoin(t.courseTeachers, eq(t.courseTeachers.courseId, t.enrolments.courseId))
+    .where(and(eq(t.enrolments.studentId, studentId), eq(t.courseTeachers.teacherId, a.id)))
+    .get();
+  return Boolean(row);
+}
+
+// ───────────── Profiles ─────────────
+
+/** profiles select: self, admin, a teacher of theirs, or anyone's teacher profile (names on course pages). */
+export async function canReadProfile(db: Db, a: Actor, profileId: string) {
+  const target = await db.select({ role: t.profiles.role }).from(t.profiles).where(eq(t.profiles.id, profileId)).get();
+  if (target?.role === "teacher") return true;
+  return canViewStudent(db, a, profileId);
+}
+/** profiles/students/profile_details update: self or admin. */
+export const canEditProfile = (a: Actor, profileId: string) => Boolean(a) && (a!.id === profileId || isAdmin(a));
+/** guard_role_change: only an admin changes roles. */
+export const canChangeRole = (a: Actor) => isAdmin(a);
+/** profile_details select: personal details (mobile, parent mobile, school…). */
+export const canReadPersonalDetails = canViewStudent;
+
+// ───────────── Courses & lessons ─────────────
+
+type CourseLike = { id: string; status: string };
+
+/** courses select: published, or staff of it. Also chapters/syllabus. */
+export async function canReadCourse(db: Db, a: Actor, course: CourseLike) {
+  return course.status === "published" || (await canManageCourse(db, a, course.id));
+}
+export const canCreateCourse = (a: Actor) => isAdmin(a);
+export const canDeleteCourse = (a: Actor) => isAdmin(a);
+/** courses update; chapters/lessons/quizzes/assignments/assessments writes. */
+export const canEditCourse = canManageCourse;
+/** course_teachers writes. */
+export const canAssignTeachers = (a: Actor) => isAdmin(a);
+
+/** lessons select: enrolled, staff of it, or a free preview of a published course. */
+export async function canReadLesson(db: Db, a: Actor, lesson: { courseId: string; isFreePreview: boolean }) {
+  if (await isEnrolled(db, a, lesson.courseId)) return true;
+  if (await canManageCourse(db, a, lesson.courseId)) return true;
+  if (!lesson.isFreePreview) return false;
+  const c = await db.select({ status: t.courses.status }).from(t.courses).where(eq(t.courses.id, lesson.courseId)).get();
+  return c?.status === "published";
+}
+
+/** Notes, assignments and the legacy quizzes of a course: enrolled or staff. */
+export async function canReadCourseMaterial(db: Db, a: Actor, courseId: string) {
+  return (await isEnrolled(db, a, courseId)) || (await canManageCourse(db, a, courseId));
+}
+
+/** enrolments select: the student, staff of the course, admin. */
+export async function canReadEnrolment(db: Db, a: Actor, e: { studentId: string; courseId: string }) {
+  return Boolean(a) && (a!.id === e.studentId || (await canManageCourse(db, a, e.courseId)));
+}
+
+/** lesson_progress / quiz_attempts / submissions select. */
+export const canReadStudentWork = canViewStudent;
+/** lesson_progress write: only the student, for themself. */
+export const canWriteOwnProgress = (a: Actor, studentId: string) => a?.role === "student" && a.id === studentId;
+
+// ───────────── Assessments ─────────────
+
+type AssessmentLike = { id: string; courseId: string; status: string; batchId: string | null };
+
+/** public.can_take_assessment: published, enrolled, and in its batch if it has one. */
+export async function canTakeAssessment(db: Db, a: Actor, x: AssessmentLike) {
+  if (!a || x.status !== "published") return false;
+  if (!(await isEnrolled(db, a, x.courseId))) return false;
+  return x.batchId == null || (await inBatch(db, a, x.batchId));
+}
+
+export async function hasAttempted(db: Db, a: Actor, assessmentId: string) {
+  if (!a) return false;
+  const row = await db
+    .select({ id: t.assessmentAttempts.id })
+    .from(t.assessmentAttempts)
+    .where(and(eq(t.assessmentAttempts.assessmentId, assessmentId), eq(t.assessmentAttempts.studentId, a.id)))
+    .get();
+  return Boolean(row);
+}
+
+/** public.results_published: the student's own grade for it has been published. */
+export async function resultsPublished(db: Db, a: Actor, assessmentId: string) {
+  if (!a) return false;
+  const row = await db
+    .select({ id: t.assessmentAttempts.id })
+    .from(t.assessmentAttempts)
+    .innerJoin(t.attemptGrades, eq(t.attemptGrades.attemptId, t.assessmentAttempts.id))
+    .where(
+      and(
+        eq(t.assessmentAttempts.assessmentId, assessmentId),
+        eq(t.assessmentAttempts.studentId, a.id),
+        isNotNull(t.attemptGrades.publishedAt),
+      ),
+    )
+    .get();
+  return Boolean(row);
+}
+
+/** assessments select for students: can take it now, or already did. Staff: canManageCourse. */
+export async function canReadAssessment(db: Db, a: Actor, x: AssessmentLike) {
+  if (await canManageCourse(db, a, x.courseId)) return true;
+  return (await canTakeAssessment(db, a, x)) || (await hasAttempted(db, a, x.id));
+}
+
+/** The answer key (answers + explanations): staff of the course, or a student after results are published. */
+export async function canSeeAnswerKey(db: Db, a: Actor, x: { id: string; courseId: string }) {
+  return (await canManageCourse(db, a, x.courseId)) || (await resultsPublished(db, a, x.id));
+}
+
+/** assessment_attempts / attempt files select: the student (or their teachers), or staff of the course. */
+export async function canReadAttempt(db: Db, a: Actor, attempt: { studentId: string; courseId: string }) {
+  return (await canViewStudent(db, a, attempt.studentId)) || (await canManageCourse(db, a, attempt.courseId));
+}
+/** attempt_ai_reviews select, grade_attempt, publish_assessment_results: staff of the course. */
+export const canGrade = canManageCourse;
+/** attempt_grades select: staff, or the student once published. */
+export async function canReadGrade(
+  db: Db,
+  a: Actor,
+  g: { studentId: string; courseId: string; publishedAt: Date | null },
+) {
+  if (await canManageCourse(db, a, g.courseId)) return true;
+  return Boolean(a) && a!.id === g.studentId && g.publishedAt != null;
+}
+
+/**
+ * What a student may see of a question before results are published: never the
+ * answer or explanation (get_quiz / assessment_paper only ever returned these fields).
+ */
+export function toPaperQuestion<Q extends { id: string; position: number; type: string; prompt: string; options: unknown; marks: number }>(
+  q: Q,
+) {
+  return { id: q.id, position: q.position, type: q.type, prompt: q.prompt, options: q.options, marks: q.marks };
+}
+
+// ───────────── Batches ─────────────
+
+export const canManageBatch = (db: Db, a: Actor, courseId: string) => canManageCourse(db, a, courseId);
+export const canReadBatch = async (db: Db, a: Actor, b: { id: string; courseId: string }) =>
+  (await canManageCourse(db, a, b.courseId)) || (await inBatch(db, a, b.id));
+
+// ───────────── Doubts ─────────────
+
+type DoubtLike = { studentId: string; courseId: string };
+
+/** doubts / doubt_replies / doubt_attachments select: the student, staff of the course, admin. */
+export async function canReadDoubt(db: Db, a: Actor, d: DoubtLike) {
+  return Boolean(a) && (a!.id === d.studentId || (await canManageCourse(db, a, d.courseId)));
+}
+/** doubts insert: a student, for themself, in a course they're enrolled in. */
+export async function canAskDoubt(db: Db, a: Actor, courseId: string) {
+  return a?.role === "student" && (await isEnrolled(db, a, courseId));
+}
+/** doubt_replies insert: participants (the student or staff of the course). */
+export const canReplyToDoubt = canReadDoubt;
+/** doubts update (status): staff of the course. */
+export const canUpdateDoubtStatus = (db: Db, a: Actor, d: DoubtLike) => canManageCourse(db, a, d.courseId);
+/** doubt_attachments insert: the doubt's own student. */
+export const canAttachToDoubt = (a: Actor, d: DoubtLike) => Boolean(a) && a!.id === d.studentId;
+
+// ───────────── Submissions ─────────────
+
+/** submissions insert: the student, for themself, enrolled in the course. Marks are never theirs to set. */
+export async function canSubmit(db: Db, a: Actor, courseId: string) {
+  return a?.role === "student" && (await isEnrolled(db, a, courseId));
+}
+/** submissions update (grading). */
+export const canGradeSubmission = canManageCourse;
+
+// ───────────── Commerce ─────────────
+
+/** orders / payments select: the buyer or admin. Writes are server-only (lib/data/orders). */
+export const canReadOrder = (a: Actor, o: { userId: string }) => Boolean(a) && (a!.id === o.userId || isAdmin(a));
+export const canManageCoupons = (a: Actor) => isAdmin(a);
+
+// ───────────── Curriculum, content review, library, AI tools ─────────────
+
+/** qualifications/units/topics/outcomes select: approved, or staff. Writes: admin. */
+export const canReadQualification = (a: Actor, q: { status: string }) => q.status === "approved" || isStaff(a);
+export const canEditCurriculum = (a: Actor) => isAdmin(a);
+/** bank_questions, diagrams (incl. answers), content_reviews: staff only. */
+export const canUseQuestionBank = (a: Actor) => isStaff(a);
+/** error_reports: anyone signed in reports; reporter or staff reads; staff updates. */
+export const canReportError = (a: Actor) => Boolean(a);
+export const canReadErrorReport = (a: Actor, r: { reporterId: string }) => Boolean(a) && (a!.id === r.reporterId || isStaff(a));
+/** resources / resource_chunks: admin only. Library search: teachers and admins. */
+export const canManageLibrary = (a: Actor) => isAdmin(a);
+export const canSearchLibrary = (a: Actor) => isStaff(a);
+/** library_questions select: own, or admin. */
+export const canReadLibraryQuestion = (a: Actor, q: { teacherId: string }) => Boolean(a) && (a!.id === q.teacherId || isAdmin(a));
+/** teacher_generations: own, for a course they teach. */
+export async function canUseTeacherTools(db: Db, a: Actor, courseId: string) {
+  return teaches(db, a, courseId);
+}
+
+// ───────────── Files (R2) ─────────────
+
+/**
+ * Storage keys are "<area>/<owner>/<file>":
+ *   notes/<courseId>/…        enrolled or staff read; staff write
+ *   submissions/<studentId>/… the student uploads; they or their teachers read
+ *   doubts/<studentId>/…      same
+ *   attempts/<studentId>/…    same
+ *   avatars/<profileId>/…     owner writes; anyone reads
+ *   library/…                 admin only (teachers get page text via search)
+ */
+export async function canReadFile(db: Db, a: Actor, key: string) {
+  const [area, owner] = key.split("/");
+  if (!owner) return false;
+  switch (area) {
+    case "notes":
+      return canReadCourseMaterial(db, a, owner);
+    case "submissions":
+    case "doubts":
+    case "attempts":
+      return canViewStudent(db, a, owner);
+    case "avatars":
+      return true;
+    case "library":
+      return isAdmin(a);
+    default:
+      return false;
+  }
+}
+export async function canWriteFile(db: Db, a: Actor, key: string) {
+  const [area, owner] = key.split("/");
+  if (!a || !owner) return false;
+  switch (area) {
+    case "notes":
+      return canManageCourse(db, a, owner);
+    case "submissions":
+    case "doubts":
+    case "attempts":
+      return a.role === "student" && a.id === owner;
+    case "avatars":
+      return a.id === owner;
+    case "library":
+      return isAdmin(a);
+    default:
+      return false;
+  }
+}
