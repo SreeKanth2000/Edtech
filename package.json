@@ -24,7 +24,8 @@
     "db:migrate:local": "node scripts/db-apply-local.mjs",
     "db:migrate:staging": "wrangler d1 migrations apply high-achivers-staging --env staging --remote",
     "db:migrate:production": "wrangler d1 migrations apply high-achivers-production --env production --remote",
-    "db:set-role": "node scripts/set-role.mjs"
+    "db:set-role": "node scripts/set-role.mjs",
+    "stream:setup": "node scripts/stream-setup.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

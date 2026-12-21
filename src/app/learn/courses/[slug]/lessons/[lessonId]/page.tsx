@@ -9,6 +9,7 @@ import { MarkCompleteButton } from "./mark-complete-button";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
 import { isAiConfigured } from "@/lib/ai";
 import { DoubtsPanel } from "./doubts-panel";
+import { LessonVideo } from "./lesson-video";
 
 export const metadata: Metadata = { title: "Lesson" };
 
@@ -73,17 +74,7 @@ export default async function LessonPage({
       <h1 className="text-2xl font-bold tracking-tight">{lesson.title}</h1>
 
       {/* Video */}
-      {lesson.video_playback_id && (
-        <div className="overflow-hidden rounded-2xl bg-black aspect-video">
-          <iframe
-            src={`https://customer-stream.cloudflarestream.com/${lesson.video_playback_id}/iframe`}
-            className="w-full h-full"
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-            title={lesson.title}
-          />
-        </div>
-      )}
+      {lesson.video_playback_id && <LessonVideo lessonId={lesson.id} title={lesson.title} trackProgress={user.role === "student"} />}
 
       {/* Notes / body */}
       {lesson.body && (

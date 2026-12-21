@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb, t } from "@/db";
 import { getActor } from "@/lib/auth";
 import { canEditCourse, canGradeSubmission, canReplyToDoubt, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
+import { isStreamVideoId } from "@/lib/stream";
 import { LESSON_KINDS } from "@/db/schema";
 
 /*
@@ -74,10 +75,14 @@ export async function updateLesson(
   if (!lesson || !(await canEditCourse(db, actor, lesson.courseId))) return denied;
   const title = input.title.trim();
   if (!title || title.length > 200) return { ok: false, error: "Enter a lesson title (up to 200 characters)." };
+  const videoId = input.videoPlaybackId?.trim() || null;
+  if (videoId && !isStreamVideoId(videoId)) {
+    return { ok: false, error: "That isn't a Cloudflare Stream video ID: copy the 32-character ID from the video's page in Stream." };
+  }
   const duration = input.durationSec != null && Number.isFinite(input.durationSec) && input.durationSec >= 0 ? Math.round(input.durationSec) : null;
   await db
     .update(t.lessons)
-    .set({ title, body: input.body || null, videoPlaybackId: input.videoPlaybackId?.trim() || null, durationSec: duration, isFreePreview: input.isFreePreview })
+    .set({ title, body: input.body || null, videoPlaybackId: videoId, durationSec: duration, isFreePreview: input.isFreePreview })
     .where(eq(t.lessons.id, lessonId));
   revalidatePath(`/teach/courses/${lesson.courseId}`);
   return { ok: true };

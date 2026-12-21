@@ -26,7 +26,6 @@ export const serverEnv = {
   razorpayWebhookSecret: () => process.env.RAZORPAY_WEBHOOK_SECRET || null,
   stripeSecretKey: () => process.env.STRIPE_SECRET_KEY || null,
   stripeWebhookSecret: () => process.env.STRIPE_WEBHOOK_SECRET || null,
-  cloudflareStreamToken: () => process.env.CLOUDFLARE_STREAM_TOKEN || null,
   resendApiKey: () => process.env.RESEND_API_KEY || null,
   sentryDsn: () => process.env.SENTRY_DSN || null,
 };
