@@ -2,29 +2,24 @@ import type { Metadata } from "next";
 import { PageHeader, StatCard } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { formatINR } from "@/lib/money";
-import { createClient } from "@/lib/supabase/server";
+import { count, eq, sum } from "drizzle-orm";
+import { getDb, t } from "@/db";
 
 export const metadata: Metadata = { title: "Admin overview" };
 
 export default async function AdminOverview() {
   await requireRole("admin");
-  const supabase = await createClient(); // admin passes every RLS policy
+  const db = await getDb();
 
-  const count = (table: string, filter?: [string, string]) => {
-    let q = supabase.from(table).select("*", { count: "exact", head: true });
-    if (filter) q = q.eq(filter[0], filter[1]);
-    return q.then((r) => r.count ?? 0);
-  };
-
-  const [students, teachers, published, enrolments, paidOrders] = await Promise.all([
-    count("profiles", ["role", "student"]),
-    count("profiles", ["role", "teacher"]),
-    count("courses", ["status", "published"]),
-    count("enrolments"),
-    supabase.from("orders").select("amount_paise").eq("status", "paid"),
+  const [[{ students }], [{ teachers }], [{ published }], [{ enrolments }], [{ revenue }]] = await Promise.all([
+    db.select({ students: count() }).from(t.profiles).where(eq(t.profiles.role, "student")),
+    db.select({ teachers: count() }).from(t.profiles).where(eq(t.profiles.role, "teacher")),
+    db.select({ published: count() }).from(t.courses).where(eq(t.courses.status, "published")),
+    db.select({ enrolments: count() }).from(t.enrolments),
+    db.select({ revenue: sum(t.orders.amountPaise) }).from(t.orders).where(eq(t.orders.status, "paid")),
   ]);
 
-  const revenuePaise = (paidOrders.data ?? []).reduce((sum, o) => sum + o.amount_paise, 0);
+  const revenuePaise = Number(revenue ?? 0);
 
   return (
     <>

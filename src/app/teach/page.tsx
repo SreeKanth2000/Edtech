@@ -6,7 +6,10 @@ import { ProfileNudge } from "@/components/profile-nudge";
 import { requireRole } from "@/lib/auth";
 import { getMyDetails } from "@/lib/profile-details";
 import { attachmentsFor } from "@/lib/doubt-attachments";
-import { createClient } from "@/lib/supabase/server";
+import { and, count, eq, inArray, isNull } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { teacherCourses } from "@/lib/data/courses";
+import { doubtsWithReplies } from "@/lib/data/doubts";
 
 export const metadata: Metadata = { title: "Teacher dashboard" };
 
@@ -21,44 +24,42 @@ const STATUS_STYLE: Record<string, string> = {
 
 export default async function TeacherDashboard() {
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
 
-  // RLS limits each query to this teacher's courses.
-  const [{ data: rows }, { count: toGrade }, { count: openDoubts }, { data: latestDoubts }] = await Promise.all([
-    supabase
-      .from("course_teachers")
-      .select("course:courses(id, title, status, qualification_id, subject)")
-      .eq("teacher_id", user.id),
-    supabase.from("submissions").select("id", { count: "exact", head: true }).is("graded_at", null),
-    supabase.from("doubts").select("id", { count: "exact", head: true }).eq("status", "open"),
-    supabase
-      .from("doubts")
-      .select("id, question, created_at, course:courses(title), lesson:lessons(title), student:students(profile:profiles(full_name))")
-      .eq("status", "open")
-      .order("created_at", { ascending: false })
-      .limit(5),
-  ]);
-  const doubtFiles = await attachmentsFor(supabase, (latestDoubts ?? []).map((d) => d.id as string));
-  // Test and quiz attempts in this teacher's courses whose result isn't published yet.
-  const myCourseIds = (rows ?? [])
-    .map((r) => (Array.isArray(r.course) ? r.course[0] : r.course) as { id: string } | null)
-    .filter((c): c is { id: string } => Boolean(c))
-    .map((c) => c.id);
-  const { data: testAttempts } = myCourseIds.length
-    ? await supabase
-        .from("assessment_attempts")
-        .select("id, assessments!inner(course_id), grade:attempt_grades(published_at)")
-        .in("assessments.course_id", myCourseIds)
-    : { data: [] };
-  const testsToMark = (testAttempts ?? []).filter((t) => {
-    const g = (Array.isArray(t.grade) ? t.grade[0] : t.grade) as { published_at: string | null } | null | undefined;
-    return !g?.published_at;
-  }).length;
+  // Everything is limited to this teacher's courses.
+  const courses: TeacherCourse[] = await teacherCourses(db, user.id);
+  const myCourseIds = courses.map((c) => c.id);
+  const none = myCourseIds.length === 0;
+
+  const [ungraded, openCount, allOpen, attempts] = none
+    ? [[{ n: 0 }], [{ n: 0 }], [], []]
+    : await Promise.all([
+        db
+          .select({ n: count() })
+          .from(t.submissions)
+          .innerJoin(t.assignments, eq(t.assignments.id, t.submissions.assignmentId))
+          .innerJoin(t.lessons, eq(t.lessons.id, t.assignments.lessonId))
+          .where(and(isNull(t.submissions.gradedAt), inArray(t.lessons.courseId, myCourseIds))),
+        db
+          .select({ n: count() })
+          .from(t.doubts)
+          .where(and(eq(t.doubts.status, "open"), inArray(t.doubts.courseId, myCourseIds))),
+        doubtsWithReplies(db, and(eq(t.doubts.status, "open"), inArray(t.doubts.courseId, myCourseIds))!, 5),
+        // Test and quiz attempts whose result isn't published yet.
+        db
+          .select({ id: t.assessmentAttempts.id })
+          .from(t.assessmentAttempts)
+          .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
+          .leftJoin(t.attemptGrades, eq(t.attemptGrades.attemptId, t.assessmentAttempts.id))
+          .where(and(inArray(t.assessments.courseId, myCourseIds), isNull(t.attemptGrades.publishedAt))),
+      ]);
+  const toGrade = ungraded[0]?.n ?? 0;
+  const openDoubts = openCount[0]?.n ?? 0;
+  const latestDoubts = allOpen;
+  const doubtFiles = await attachmentsFor(db, latestDoubts.map((d) => d.id));
+  const testsToMark = attempts.length;
   const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
 
-  const courses = (rows ?? [])
-    .map((r) => (Array.isArray(r.course) ? r.course[0] : r.course) as TeacherCourse | null)
-    .filter((c): c is TeacherCourse => Boolean(c));
 
   return (
     <>

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { assignTeacher } from "@/app/admin/actions";
 
 type Course = { id: string; title: string };
 
@@ -16,8 +16,7 @@ export function AssignCourseForm({ teacherId, courses }: { teacherId: string; co
   const assign = () => {
     if (!courseId) return;
     startTransition(async () => {
-      const supabase = createClient();
-      await supabase.from("course_teachers").insert({ teacher_id: teacherId, course_id: courseId });
+      await assignTeacher(teacherId, courseId);
       setCourseId("");
       router.refresh();
     });

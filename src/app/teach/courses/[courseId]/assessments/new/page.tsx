@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { isAiConfigured } from "@/lib/ai";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { asc, eq } from "drizzle-orm";
+import { getDb, t as T } from "@/db";
+import { teaches } from "@/lib/permissions";
+import { chaptersWithLessons } from "@/lib/data/courses";
 import { GenerateForm } from "./generate-form";
 
 export const metadata: Metadata = { title: "New assessment" };
@@ -18,30 +21,21 @@ export default async function NewAssessmentPage({
   const { courseId } = await params;
   const { chapter } = await searchParams;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
+  // Only a teacher assigned to this course.
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!ct) notFound();
-
-  const [{ data: chapters }, { data: batches }] = await Promise.all([
-    supabase
-      .from("chapters")
-      .select("id, title, lessons(id, title, kind, body)")
-      .eq("course_id", courseId)
-      .order("position")
-      .order("position", { referencedTable: "lessons" }),
-    supabase.from("batches").select("id, name").eq("course_id", courseId).order("name"),
+  const [chapters, batches, bodies] = await Promise.all([
+    chaptersWithLessons(db, courseId),
+    db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(eq(T.batches.courseId, courseId)).orderBy(asc(T.batches.name)),
+    db.select({ id: T.lessons.id, body: T.lessons.body }).from(T.lessons).where(eq(T.lessons.courseId, courseId)),
   ]);
+  const bodyBy = new Map(bodies.map((b) => [b.id, b.body]));
 
-  const sections = (chapters ?? []).map((ch) => ({
-    id: ch.id as string,
-    title: ch.title as string,
-    lessons: ((ch.lessons as { id: string; title: string; kind: string; body: string | null }[] | null) ?? []).map((l) => ({
+  const sections = chapters.map((ch) => ({
+    id: ch.id,
+    title: ch.title,
+    lessons: ch.lessons.map((c) => ({ ...c, body: bodyBy.get(c.id) ?? null })).map((l) => ({
       id: l.id,
       title: l.title,
       kind: l.kind,

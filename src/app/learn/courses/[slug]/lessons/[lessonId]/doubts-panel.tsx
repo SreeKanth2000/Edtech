@@ -1,15 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { myLessonDoubts, postDoubt, type LessonDoubt } from "@/app/learn/doubts/actions";
 
-type Reply = { id: string; body: string; created_at: string; profiles: { full_name: string }[] | { full_name: string } | null };
-type Doubt = { id: string; question: string; status: string; created_at: string; doubt_replies: Reply[] };
+type Doubt = LessonDoubt;
 
 export function DoubtsPanel({
   lessonId,
   courseId,
-  studentId,
 }: {
   lessonId: string;
   courseId: string;
@@ -23,14 +21,7 @@ export function DoubtsPanel({
 
   const load = async () => {
     if (loaded) return;
-    const supabase = createClient();
-    const { data } = await supabase
-      .from("doubts")
-      .select("id, question, status, created_at, doubt_replies(id, body, created_at, profiles(full_name))")
-      .eq("lesson_id", lessonId)
-      .eq("student_id", studentId)
-      .order("created_at", { ascending: false });
-    setDoubts((data as unknown as Doubt[]) ?? []);
+    setDoubts(await myLessonDoubts(lessonId));
     setLoaded(true);
   };
 
@@ -38,14 +29,8 @@ export function DoubtsPanel({
     if (!question.trim()) return;
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: err } = await supabase.from("doubts").insert({
-        lesson_id: lessonId,
-        course_id: courseId,
-        student_id: studentId,
-        question: question.trim(),
-      });
-      if (err) { setError(err.message); return; }
+      const res = await postDoubt({ courseId, lessonId, question: question.trim(), uploadId: "", files: [] });
+      if (!res.ok) { setError(res.error); return; }
       setQuestion("");
       setLoaded(false);
       await load();
@@ -96,7 +81,7 @@ export function DoubtsPanel({
           {d.doubt_replies.map((r) => (
             <div key={r.id} className="ml-4 border-l-2 border-brand/30 pl-3">
               <p className="text-xs font-semibold text-brand-strong">
-                {(Array.isArray(r.profiles) ? r.profiles[0]?.full_name : r.profiles?.full_name) ?? "Teacher"}
+                {r.author || "Teacher"}
               </p>
               <p className="text-sm">{r.body}</p>
             </div>

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { addLesson } from "@/app/teach/actions";
 
 // Quizzes are now assessments (Generate assessment); existing quiz lessons stay as they are.
 const KINDS = ["video", "notes", "assignment"] as const;
@@ -19,15 +19,8 @@ export function AddLessonForm({ courseId, chapterId }: { courseId: string; chapt
     if (!title.trim()) return;
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: err } = await supabase.from("lessons").insert({
-        chapter_id: chapterId,
-        course_id: courseId,
-        title: title.trim(),
-        kind,
-        position: 999, // server sorts; teacher can reorder later
-      });
-      if (err) { setError(err.message); return; }
+      const res = await addLesson(courseId, chapterId, title, kind);
+      if (!res.ok) { setError(res.error); return; }
       setTitle(""); setOpen(false);
       router.refresh();
     });

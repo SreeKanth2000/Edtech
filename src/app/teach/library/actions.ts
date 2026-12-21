@@ -5,7 +5,9 @@ import { requireRole } from "@/lib/auth";
 import { presignDownload, R2NotConfiguredError } from "@/lib/r2";
 import { errorMessage, UserError } from "@/lib/teaching/access";
 import { libraryDailyLimit } from "@/lib/teaching/library-limit";
-import { createAdminClient, createClient } from "@/lib/supabase/server";
+import { eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { claimLibraryQuestion, searchLibrary, type LibraryHit } from "@/lib/data/library";
 
 /** How many passages are sent to the AI. */
 const TOP_CHUNKS = 8;
@@ -24,17 +26,7 @@ export type AskResult =
     }
   | { ok: false; error: string };
 
-type Hit = {
-  chunk_id: string;
-  resource_id: string;
-  title: string;
-  subject: string;
-  grade: string;
-  kind: string;
-  page_number: number;
-  content: string;
-  rank: number;
-};
+type Hit = LibraryHit;
 
 export async function askLibrary(input: { question: string; subject: string; grade: string }): Promise<AskResult> {
   try {
@@ -44,16 +36,14 @@ export async function askLibrary(input: { question: string; subject: string; gra
     if (question.length > 1000) return { ok: false, error: "Keep the question under 1,000 characters." };
     if (!isAiConfigured()) return { ok: false, error: AI_NOT_SET_UP_MESSAGE };
 
-    // 1. Full-text search (the function itself refuses non-teachers).
-    const supabase = await createClient();
-    const { data, error } = await supabase.rpc("search_library", {
-      p_query: question,
-      p_subject: input.subject || null,
-      p_grade: input.grade || null,
-      p_limit: TOP_CHUNKS,
+    // 1. Full-text search (teachers and admins only).
+    const db = getDb();
+    const hits: Hit[] = await searchLibrary(db, { id: user.id, role: user.role }, {
+      query: question,
+      subject: input.subject || null,
+      grade: input.grade || null,
+      limit: TOP_CHUNKS,
     });
-    if (error) throw error;
-    const hits = (data ?? []) as Hit[];
     if (hits.length === 0) {
       return {
         ok: true,
@@ -67,17 +57,15 @@ export async function askLibrary(input: { question: string; subject: string; gra
 
     // 2. Daily limit: record the question atomically, or stop if the limit is reached.
     const limit = libraryDailyLimit();
-    const admin = createAdminClient();
-    const { data: claimRows, error: claimErr } = await admin.rpc("claim_library_question", {
-      p_teacher: user.id,
-      p_question: question,
-      p_subject: input.subject || null,
-      p_grade: input.grade || null,
-      p_limit: limit,
+    const claimed = await claimLibraryQuestion(db, {
+      teacherId: user.id,
+      question,
+      subject: input.subject || null,
+      grade: input.grade || null,
+      limit,
     });
-    if (claimErr) throw claimErr;
-    const claim = (claimRows as { question_id: string | null; used_today: number }[] | null)?.[0];
-    if (!claim?.question_id) {
+    const claim = { question_id: claimed.questionId, used_today: claimed.usedToday };
+    if (!claim.question_id) {
       throw new UserError(`You've asked ${limit} questions today, the daily limit. It resets at midnight (India time).`);
     }
 
@@ -87,7 +75,7 @@ export async function askLibrary(input: { question: string; subject: string; gra
     try {
       answer = await answerFromLibrary({ userId: user.id, question, passages });
     } catch (err) {
-      await admin.from("library_questions").delete().eq("id", claim.question_id);
+      await db.delete(t.libraryQuestions).where(eq(t.libraryQuestions.id, claim.question_id));
       throw err;
     }
 
@@ -106,7 +94,7 @@ export async function askLibrary(input: { question: string; subject: string; gra
       .filter((r) => cited.has(r.ref));
 
     const result = { covered: answer.covered, reason: answer.reason, claims, references };
-    await admin.from("library_questions").update({ answer: result }).eq("id", claim.question_id);
+    await db.update(t.libraryQuestions).set({ answer: result }).where(eq(t.libraryQuestions.id, claim.question_id));
 
     return { ok: true, ...result, remaining: Math.max(0, limit - claim.used_today) };
   } catch (err) {
@@ -118,14 +106,14 @@ export async function askLibrary(input: { question: string; subject: string; gra
 export async function openSource(resourceId: string, page: number): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   try {
     await requireRole("teacher");
-    const admin = createAdminClient();
-    const { data: r } = await admin
-      .from("resources")
-      .select("storage_key, content_type, file_name, kind, status")
-      .eq("id", resourceId)
-      .maybeSingle();
+    const R = t.resources;
+    const r = await getDb()
+      .select({ storage_key: R.storageKey, content_type: R.contentType, file_name: R.fileName, kind: R.kind, status: R.status })
+      .from(R)
+      .where(eq(R.id, resourceId))
+      .get();
     if (!r || r.status !== "ready") throw new UserError("That file is no longer in the library.");
-    const url = await presignDownload(r.storage_key as string, r.content_type as string, r.file_name as string, 300);
+    const url = await presignDownload(r.storage_key, r.content_type, r.file_name, 300);
     const p = Math.max(1, Math.floor(page) || 1);
     return { ok: true, url: r.kind === "pdf" ? `${url}#page=${p}` : url };
   } catch (err) {

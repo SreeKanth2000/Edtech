@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { replyToDoubt } from "@/app/teach/actions";
 
-export function ReplyForm({ doubtId, teacherId }: { doubtId: string; teacherId: string }) {
+export function ReplyForm({ doubtId }: { doubtId: string }) {
   const [body, setBody] = useState("");
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -14,15 +14,8 @@ export function ReplyForm({ doubtId, teacherId }: { doubtId: string; teacherId: 
     if (!body.trim()) return;
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: replyErr } = await supabase.from("doubt_replies").insert({
-        doubt_id: doubtId,
-        author_id: teacherId,
-        body: body.trim(),
-      });
-      if (replyErr) { setError(replyErr.message); return; }
-      // Mark doubt as answered
-      await supabase.from("doubts").update({ status: "answered" }).eq("id", doubtId);
+      const res = await replyToDoubt(doubtId, body);
+      if (!res.ok) { setError(res.error); return; }
       setBody("");
       router.refresh();
     });

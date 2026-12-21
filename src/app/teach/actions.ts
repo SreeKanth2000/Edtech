@@ -1,0 +1,117 @@
+"use server";
+
+import { and, eq, max } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { getDb, t } from "@/db";
+import { getActor } from "@/lib/auth";
+import { canEditCourse, canGradeSubmission, canReplyToDoubt, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
+import { LESSON_KINDS } from "@/db/schema";
+
+/*
+ * Teacher writes that the browser used to make straight to Supabase (where RLS
+ * checked them). Each one now checks lib/permissions on the server first.
+ */
+
+type Result = { ok: true } | { ok: false; error: string };
+const denied: Result = { ok: false, error: "You don't have access to this." };
+
+async function staff(): Promise<Actor> {
+  const a = await getActor();
+  return a && (a.role === "teacher" || a.role === "admin") ? a : null;
+}
+
+/** Reply to a doubt and mark it answered (participants reply; staff set status). */
+export async function replyToDoubt(doubtId: string, body: string): Promise<Result> {
+  const actor = await staff();
+  const text = body.trim();
+  if (!text) return { ok: false, error: "Write a reply." };
+  if (text.length > 4000) return { ok: false, error: "Keep the reply under 4,000 characters." };
+  const db = getDb();
+  const d = await db.select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId }).from(t.doubts).where(eq(t.doubts.id, doubtId)).get();
+  if (!d || !(await canReplyToDoubt(db, actor, d)) || !(await canUpdateDoubtStatus(db, actor, d))) return denied;
+  await db.batch([
+    db.insert(t.doubtReplies).values({ doubtId, authorId: actor!.id, body: text }),
+    db.update(t.doubts).set({ status: "answered" }).where(eq(t.doubts.id, doubtId)),
+  ]);
+  revalidatePath("/teach/doubts");
+  return { ok: true };
+}
+
+export async function addChapter(courseId: string, title: string): Promise<Result> {
+  const actor = await staff();
+  const db = getDb();
+  if (!(await canEditCourse(db, actor, courseId))) return denied;
+  const name = title.trim();
+  if (!name || name.length > 200) return { ok: false, error: "Enter a chapter title (up to 200 characters)." };
+  const [last] = await db.select({ p: max(t.chapters.position) }).from(t.chapters).where(eq(t.chapters.courseId, courseId));
+  await db.insert(t.chapters).values({ courseId, title: name, position: (last?.p ?? -1) + 1 });
+  revalidatePath(`/teach/courses/${courseId}`);
+  return { ok: true };
+}
+
+export async function addLesson(courseId: string, chapterId: string, title: string, kind: string): Promise<Result> {
+  const actor = await staff();
+  const db = getDb();
+  if (!(await canEditCourse(db, actor, courseId))) return denied;
+  const ch = await db.select({ id: t.chapters.id }).from(t.chapters).where(and(eq(t.chapters.id, chapterId), eq(t.chapters.courseId, courseId))).get();
+  if (!ch) return { ok: false, error: "That chapter isn't part of this course." };
+  const name = title.trim();
+  if (!name || name.length > 200) return { ok: false, error: "Enter a lesson title (up to 200 characters)." };
+  if (!(LESSON_KINDS as readonly string[]).includes(kind)) return { ok: false, error: "Choose a lesson type." };
+  const [last] = await db.select({ p: max(t.lessons.position) }).from(t.lessons).where(eq(t.lessons.chapterId, chapterId));
+  await db.insert(t.lessons).values({ chapterId, courseId, title: name, kind: kind as (typeof LESSON_KINDS)[number], position: (last?.p ?? -1) + 1 });
+  revalidatePath(`/teach/courses/${courseId}`);
+  return { ok: true };
+}
+
+export async function updateLesson(
+  lessonId: string,
+  input: { title: string; body: string | null; videoPlaybackId: string | null; durationSec: number | null; isFreePreview: boolean },
+): Promise<Result> {
+  const actor = await staff();
+  const db = getDb();
+  const lesson = await db.select({ courseId: t.lessons.courseId }).from(t.lessons).where(eq(t.lessons.id, lessonId)).get();
+  if (!lesson || !(await canEditCourse(db, actor, lesson.courseId))) return denied;
+  const title = input.title.trim();
+  if (!title || title.length > 200) return { ok: false, error: "Enter a lesson title (up to 200 characters)." };
+  const duration = input.durationSec != null && Number.isFinite(input.durationSec) && input.durationSec >= 0 ? Math.round(input.durationSec) : null;
+  await db
+    .update(t.lessons)
+    .set({ title, body: input.body || null, videoPlaybackId: input.videoPlaybackId?.trim() || null, durationSec: duration, isFreePreview: input.isFreePreview })
+    .where(eq(t.lessons.id, lessonId));
+  revalidatePath(`/teach/courses/${lesson.courseId}`);
+  return { ok: true };
+}
+
+/** Publish or unpublish ("teacher or admin edits"). */
+export async function setCoursePublished(courseId: string, published: boolean): Promise<Result> {
+  const actor = await staff();
+  const db = getDb();
+  if (!(await canEditCourse(db, actor, courseId))) return denied;
+  await db.update(t.courses).set({ status: published ? "published" : "draft" }).where(eq(t.courses.id, courseId));
+  revalidatePath(`/teach/courses/${courseId}`);
+  revalidatePath("/admin/courses");
+  revalidatePath("/learn");
+  return { ok: true };
+}
+
+/** Grade an assignment submission (staff of the course only; the student never sets marks). */
+export async function gradeSubmission(submissionId: string, marks: number, feedback: string): Promise<Result> {
+  const actor = await staff();
+  const db = getDb();
+  const s = await db
+    .select({ courseId: t.lessons.courseId, maxMarks: t.assignments.maxMarks })
+    .from(t.submissions)
+    .innerJoin(t.assignments, eq(t.assignments.id, t.submissions.assignmentId))
+    .innerJoin(t.lessons, eq(t.lessons.id, t.assignments.lessonId))
+    .where(eq(t.submissions.id, submissionId))
+    .get();
+  if (!s || !(await canGradeSubmission(db, actor, s.courseId))) return denied;
+  if (!Number.isFinite(marks) || marks < 0 || marks > s.maxMarks) return { ok: false, error: `Marks must be 0–${s.maxMarks}.` };
+  await db
+    .update(t.submissions)
+    .set({ marks, feedback: feedback.trim() || null, gradedBy: actor!.id, gradedAt: new Date() })
+    .where(eq(t.submissions.id, submissionId));
+  revalidatePath("/teach/grading");
+  return { ok: true };
+}

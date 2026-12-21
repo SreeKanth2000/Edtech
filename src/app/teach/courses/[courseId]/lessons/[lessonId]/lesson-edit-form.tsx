@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { updateLesson } from "@/app/teach/actions";
 
 type Lesson = {
   id: string;
@@ -14,7 +14,7 @@ type Lesson = {
   is_free_preview: boolean;
 };
 
-export function LessonEditForm({ lesson, courseId: _courseId }: { lesson: Lesson; courseId: string }) {
+export function LessonEditForm({ lesson }: { lesson: Lesson }) {
   const [title, setTitle] = useState(lesson.title);
   const [body, setBody] = useState(lesson.body ?? "");
   const [videoId, setVideoId] = useState(lesson.video_playback_id ?? "");
@@ -28,15 +28,14 @@ export function LessonEditForm({ lesson, courseId: _courseId }: { lesson: Lesson
   const save = () => {
     setError(""); setSaved(false);
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: err } = await supabase.from("lessons").update({
-        title: title.trim(),
+      const res = await updateLesson(lesson.id, {
+        title,
         body: body || null,
-        video_playback_id: videoId.trim() || null,
-        duration_sec: durationSec ? parseInt(durationSec, 10) : null,
-        is_free_preview: freePreview,
-      }).eq("id", lesson.id);
-      if (err) { setError(err.message); return; }
+        videoPlaybackId: videoId.trim() || null,
+        durationSec: durationSec ? parseInt(durationSec, 10) : null,
+        isFreePreview: freePreview,
+      });
+      if (!res.ok) { setError(res.error); return; }
       setSaved(true);
       router.refresh();
     });

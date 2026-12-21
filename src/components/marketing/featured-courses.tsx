@@ -1,6 +1,7 @@
 import Link from "@/components/app-link";
 import { catalogueEntry, qualificationHref } from "@/lib/content/catalogue";
-import { createClient } from "@/lib/supabase/server";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { getDb, t } from "@/db";
 import { CourseRail, type CourseCardData } from "./course-cards";
 import { SplitHeading } from "./reveal";
 
@@ -28,25 +29,33 @@ function sample(id: string, qualification: string, title: string): CourseCardDat
 /** Up to 6 published courses, newest first, with a "Free preview" flag. Falls back to samples on any error. */
 async function loadCourses(): Promise<CourseCardData[]> {
   try {
-    const supabase = await createClient();
-    const { data: courses, error } = await supabase
-      .from("courses")
-      .select("id, slug, title, summary, qualification_id, subject, price_paise, thumbnail_url")
-      .eq("status", "published")
-      .order("created_at", { ascending: false })
+    const db = await getDb();
+    const courses = await db
+      .select({
+        id: t.courses.id,
+        slug: t.courses.slug,
+        title: t.courses.title,
+        summary: t.courses.summary,
+        qualificationId: t.courses.qualificationId,
+        subject: t.courses.subject,
+        pricePaise: t.courses.pricePaise,
+        thumbnailUrl: t.courses.thumbnailUrl,
+      })
+      .from(t.courses)
+      .where(eq(t.courses.status, "published"))
+      .orderBy(desc(t.courses.createdAt))
       .limit(6);
-    if (error || !courses?.length) return SAMPLES;
+    if (!courses.length) return SAMPLES;
 
-    // Free preview lessons of published courses are readable by anyone (RLS).
-    const { data: previews } = await supabase
-      .from("lessons")
-      .select("course_id")
-      .eq("is_free_preview", true)
-      .in("course_id", courses.map((c) => c.id));
-    const withPreview = new Set((previews ?? []).map((p) => p.course_id as string));
+    // Free preview lessons of published courses are public.
+    const previews = await db
+      .selectDistinct({ courseId: t.lessons.courseId })
+      .from(t.lessons)
+      .where(and(eq(t.lessons.isFreePreview, true), inArray(t.lessons.courseId, courses.map((c) => c.id))));
+    const withPreview = new Set(previews.map((p) => p.courseId));
 
     return courses.map((c) => {
-      const q = c.qualification_id ? catalogueEntry(c.qualification_id) : undefined;
+      const q = c.qualificationId ? catalogueEntry(c.qualificationId) : undefined;
       return {
         id: c.id,
         href: `/courses/${c.slug}`,
@@ -54,9 +63,9 @@ async function loadCourses(): Promise<CourseCardData[]> {
         summary: c.summary,
         qualificationLabel: q?.shortName ?? c.subject,
         board: q?.boardShort ?? "",
-        subject: c.qualification_id ?? c.subject,
-        pricePaise: c.price_paise,
-        thumbnail: c.thumbnail_url,
+        subject: c.qualificationId ?? c.subject,
+        pricePaise: c.pricePaise,
+        thumbnail: c.thumbnailUrl,
         freePreview: withPreview.has(c.id),
       };
     });

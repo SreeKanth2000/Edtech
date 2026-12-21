@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import Link from "@/components/app-link";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { and, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { teaches } from "@/lib/permissions";
 import { LessonEditForm } from "./lesson-edit-form";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
 import { isAiConfigured } from "@/lib/ai";
@@ -17,33 +19,28 @@ export default async function EditLesson({
 }) {
   const { courseId, lessonId } = await params;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
 
-  // Auth check
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .single();
-  if (!ct) notFound();
+  // Only a teacher assigned to this course.
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: lesson } = await supabase
-    .from("lessons")
-    .select("id, title, kind, body, video_playback_id, duration_sec, is_free_preview, position")
-    .eq("id", lessonId)
-    .eq("course_id", courseId)
-    .single();
+  const L = t.lessons;
+  const lesson = await db
+    .select({ id: L.id, title: L.title, kind: L.kind, body: L.body, video_playback_id: L.videoPlaybackId, duration_sec: L.durationSec, is_free_preview: L.isFreePreview, position: L.position })
+    .from(L)
+    .where(and(eq(L.id, lessonId), eq(L.courseId, courseId)))
+    .get();
   if (!lesson) notFound();
 
   // Assignment if kind === assignment
-  const { data: assignment } = lesson.kind === "assignment"
-    ? await supabase
-        .from("assignments")
-        .select("id, instructions, max_marks, due_at")
-        .eq("lesson_id", lessonId)
-        .single()
-    : { data: null };
+  const assignment =
+    lesson.kind === "assignment"
+      ? await db
+          .select({ id: t.assignments.id, instructions: t.assignments.instructions, max_marks: t.assignments.maxMarks, due_at: t.assignments.dueAt })
+          .from(t.assignments)
+          .where(eq(t.assignments.lessonId, lessonId))
+          .get()
+      : null;
 
   return (
     <>
@@ -52,7 +49,7 @@ export default async function EditLesson({
       </nav>
       <PageHeader title={`Edit: ${lesson.title}`} />
 
-      <LessonEditForm lesson={lesson} courseId={courseId} />
+      <LessonEditForm lesson={lesson} />
 
       <div className="mt-8">
         <LessonSummaryPanel lessonId={lessonId} canRegenerate aiReady={isAiConfigured()} />

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { setRole } from "@/app/admin/actions";
 
 const ROLES = ["student", "teacher", "admin"];
 
@@ -14,9 +14,8 @@ export function RoleSelect({ userId, current }: { userId: string; current: strin
   const change = (role: string) => {
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: err } = await supabase.from("profiles").update({ role }).eq("id", userId);
-      if (err) { setError(err.message); return; }
+      const res = await setRole(userId, role);
+      if (!res.ok) { setError(res.error); return; }
       router.refresh();
     });
   };

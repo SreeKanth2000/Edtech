@@ -3,7 +3,10 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { chaptersWithLessons } from "@/lib/data/courses";
+import { teaches } from "@/lib/permissions";
 import { AddChapterForm } from "./add-chapter-form";
 import { AddLessonForm } from "./add-lesson-form";
 import { PublishToggle } from "./publish-toggle";
@@ -13,30 +16,19 @@ export const metadata: Metadata = { title: "Course builder" };
 export default async function CourseBuilder({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = await params;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
 
-  // Confirm this teacher is assigned to this course
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .single();
-  if (!ct) notFound();
+  // Only a teacher assigned to this course.
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: course } = await supabase
-    .from("courses")
-    .select("id, title, status, qualification_id, subject, description")
-    .eq("id", courseId)
-    .single();
+  const course = await db
+    .select({ id: t.courses.id, title: t.courses.title, status: t.courses.status, qualification_id: t.courses.qualificationId, subject: t.courses.subject, description: t.courses.description })
+    .from(t.courses)
+    .where(eq(t.courses.id, courseId))
+    .get();
   if (!course) notFound();
 
-  const { data: chapters } = await supabase
-    .from("chapters")
-    .select("id, title, position, lessons(id, title, kind, duration_sec, position)")
-    .eq("course_id", courseId)
-    .order("position")
-    .order("position", { referencedTable: "lessons" });
+  const chapters = await chaptersWithLessons(db, courseId);
 
   const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
 
@@ -96,7 +88,7 @@ export default async function CourseBuilder({ params }: { params: Promise<{ cour
       {/* Add chapter */}
       <div className="mt-6 rounded-2xl border border-dashed border-line p-5">
         <p className="mb-3 text-sm font-semibold text-muted">Add a chapter</p>
-        <AddChapterForm courseId={courseId} nextPosition={(chapters ?? []).length} />
+        <AddChapterForm courseId={courseId} />
       </div>
     </>
   );

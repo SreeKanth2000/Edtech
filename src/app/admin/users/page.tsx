@@ -1,25 +1,26 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { desc, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
 import { RoleSelect } from "./role-select";
 
 export const metadata: Metadata = { title: "Users" };
 
 export default async function AdminUsers() {
   await requireRole("admin");
-  const supabase = await createClient();
+  const db = await getDb();
 
-  const { data: profiles } = await supabase
-    .from("profiles")
-    .select("id, full_name, role, created_at")
-    .order("created_at", { ascending: false });
-  const { data: emailRows } = await supabase.rpc("user_emails", { ids: (profiles ?? []).map((p) => p.id) });
-  const emails = new Map((emailRows as { id: string; email: string }[] | null ?? []).map((r) => [r.id, r.email]));
+  const rows = await db
+    .select({ id: t.profiles.id, fullName: t.profiles.fullName, role: t.profiles.role, createdAt: t.profiles.createdAt, email: t.user.email })
+    .from(t.profiles)
+    .innerJoin(t.user, eq(t.user.id, t.profiles.id))
+    .orderBy(desc(t.profiles.createdAt));
+  const profiles = rows.map((p) => ({ ...p, email: p.email.endsWith("@phone.invalid") ? null : p.email }));
 
   return (
     <>
-      <PageHeader title="Users" description={`${profiles?.length ?? 0} total`} />
+      <PageHeader title="Users" description={`${profiles.length} total`} />
       <div className="rounded-2xl border border-line bg-surface overflow-hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-line bg-line/30">
@@ -31,15 +32,15 @@ export default async function AdminUsers() {
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {(profiles ?? []).map((p) => (
+            {profiles.map((p) => (
               <tr key={p.id} className="hover:bg-line/20">
-                <td className="px-5 py-3 font-medium">{p.full_name ?? "—"}</td>
-                <td className="px-5 py-3 text-muted hidden sm:table-cell">{emails.get(p.id) ?? "—"}</td>
+                <td className="px-5 py-3 font-medium">{p.fullName || "—"}</td>
+                <td className="px-5 py-3 text-muted hidden sm:table-cell">{p.email ?? "—"}</td>
                 <td className="px-5 py-3">
-                  <RoleSelect userId={p.id} current={p.role as string} />
+                  <RoleSelect userId={p.id} current={p.role} />
                 </td>
                 <td className="px-5 py-3 text-muted hidden md:table-cell">
-                  {new Date(p.created_at).toLocaleDateString()}
+                  {p.createdAt.toLocaleDateString()}
                 </td>
               </tr>
             ))}

@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
 import { QUALIFICATIONS } from "./qualifications";
 
 export type CourseFormState = { error?: string; message?: string } | null;
@@ -36,18 +37,18 @@ export async function updateCourseDetails(courseId: string, _: CourseFormState, 
     if (!parsed.success) return { error: parsed.error.issues[0].message };
     const d = parsed.data;
 
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("courses")
-      .update({
-        title: d.title,
-        summary: d.summary,
-        description: d.description,
-        qualification_id: d.qualificationId || null,
-        price_paise: d.price === "" ? 0 : Number(d.price) * 100,
-      })
-      .eq("id", courseId);
-    if (error) {
+    try {
+      await getDb()
+        .update(t.courses)
+        .set({
+          title: d.title,
+          summary: d.summary,
+          description: d.description,
+          qualificationId: d.qualificationId || null,
+          pricePaise: d.price === "" ? 0 : Number(d.price) * 100,
+        })
+        .where(eq(t.courses.id, courseId));
+    } catch (error) {
       console.error(error);
       return { error: "Couldn't save the course. Please try again." };
     }
@@ -65,17 +66,34 @@ export async function setCourseStatus(courseId: string, status: "published" | "d
   try {
     await requireRole("admin");
     if (status !== "published" && status !== "draft") return { ok: false, error: "Unknown status." };
-    const supabase = await createClient();
-    const { error } = await supabase.from("courses").update({ status }).eq("id", courseId);
-    if (error) {
-      console.error(error);
-      return { ok: false, error: "Couldn't change the status. Please try again." };
-    }
+    await getDb().update(t.courses).set({ status }).where(eq(t.courses.id, courseId));
     revalidateCourse(courseId);
     return { ok: true };
   } catch (err) {
     unstable_rethrow(err);
     console.error(err);
     return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/** Admin only: creates a draft course. */
+export async function createCourse(input: { title: string; slug: string; qualificationId: string; priceRupees: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await requireRole("admin");
+    const title = input.title.trim();
+    const slug = input.slug.trim();
+    if (title.length < 2 || title.length > 200) return { ok: false, error: "Enter a title." };
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return { ok: false, error: "The URL slug can use lowercase letters, numbers and hyphens." };
+    if (input.qualificationId && !QUALIFICATIONS.some((q) => q.id === input.qualificationId)) return { ok: false, error: "Choose a qualification." };
+    const price = input.priceRupees.trim() === "" ? 0 : Math.max(0, parseInt(input.priceRupees, 10) || 0);
+    const db = getDb();
+    if (await db.select({ id: t.courses.id }).from(t.courses).where(eq(t.courses.slug, slug)).get()) return { ok: false, error: "A course already uses that URL slug." };
+    await db.insert(t.courses).values({ title, slug, qualificationId: input.qualificationId || null, pricePaise: price * 100, status: "draft", subject: "economics" });
+    revalidatePath("/admin/courses");
+    return { ok: true };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error(err);
+    return { ok: false, error: "Couldn't create the course. Please try again." };
   }
 }

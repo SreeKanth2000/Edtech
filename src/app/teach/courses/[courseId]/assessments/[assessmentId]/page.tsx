@@ -6,7 +6,9 @@ import { PageHeader } from "@/components/app-shell";
 import { isAiConfigured } from "@/lib/ai";
 import { requireRole } from "@/lib/auth";
 import { PublishResults } from "./publish-results";
-import { createClient } from "@/lib/supabase/server";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { getDb, t as T } from "@/db";
+import { teaches } from "@/lib/permissions";
 import { DetailsForm } from "./details-form";
 import { QuestionList } from "./question-list";
 import { StatusToggle } from "./status-toggle";
@@ -20,44 +22,68 @@ export default async function AssessmentEditor({
 }) {
   const { courseId, assessmentId } = await params;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
+  // Only a teacher assigned to this course.
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!ct) notFound();
+  const A = T.assessments;
+  const aRow = await db
+    .select({ id: A.id, title: A.title, kind: A.kind, status: A.status, lesson_ids: A.lessonIds, batch_id: A.batchId, chapter_title: T.chapters.title, batch_name: T.batches.name })
+    .from(A)
+    .innerJoin(T.chapters, eq(T.chapters.id, A.chapterId))
+    .leftJoin(T.batches, eq(T.batches.id, A.batchId))
+    .where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)))
+    .get();
+  if (!aRow) notFound();
+  const a = { ...aRow, chapter: { title: aRow.chapter_title }, batch: aRow.batch_name ? { name: aRow.batch_name } : null };
 
-  const { data: a } = await supabase
-    .from("assessments")
-    .select("id, title, kind, status, lesson_ids, batch_id, chapter:chapters(title), batch:batches(name)")
-    .eq("id", assessmentId)
-    .eq("course_id", courseId)
-    .single();
-  if (!a) notFound();
-
-  const [{ data: questions }, { data: lessons }, { data: attempts }, { data: batches }] = await Promise.all([
-    supabase
-      .from("assessment_questions")
-      .select("id, position, type, difficulty, prompt, options, answer, explanation, marks, source_lesson_id")
-      .eq("assessment_id", assessmentId)
-      .order("position"),
-    supabase.from("lessons").select("id, title").in("id", (a.lesson_ids as string[]) ?? []),
-    supabase
-      .from("assessment_attempts")
-      .select(
-        "id, answers, score, max_score, submitted_at, student:students(profile:profiles(full_name)), grade:attempt_grades(final_score, final_max, question_marks, published_at), review:attempt_ai_reviews(status)",
-      )
-      .eq("assessment_id", assessmentId)
-      .order("submitted_at", { ascending: false }),
-    supabase.from("batches").select("id, name").eq("course_id", courseId).order("name"),
+  const Q = T.assessmentQuestions;
+  const [questions, lessons, attemptRows, batches] = await Promise.all([
+    db
+      .select({ id: Q.id, position: Q.position, type: Q.type, difficulty: Q.difficulty, prompt: Q.prompt, options: Q.options, answer: Q.answer, explanation: Q.explanation, marks: Q.marks, source_lesson_id: Q.sourceLessonId })
+      .from(Q)
+      .where(eq(Q.assessmentId, assessmentId))
+      .orderBy(asc(Q.position)),
+    a.lesson_ids.length ? db.select({ id: T.lessons.id, title: T.lessons.title }).from(T.lessons).where(inArray(T.lessons.id, a.lesson_ids)) : [],
+    db
+      .select({
+        id: T.assessmentAttempts.id,
+        answers: T.assessmentAttempts.answers,
+        score: T.assessmentAttempts.score,
+        max_score: T.assessmentAttempts.maxScore,
+        submitted_at: T.assessmentAttempts.submittedAt,
+        full_name: T.profiles.fullName,
+        final_score: T.attemptGrades.finalScore,
+        final_max: T.attemptGrades.finalMax,
+        question_marks: T.attemptGrades.questionMarks,
+        published_at: T.attemptGrades.publishedAt,
+        review_status: T.attemptAiReviews.status,
+      })
+      .from(T.assessmentAttempts)
+      .innerJoin(T.profiles, eq(T.profiles.id, T.assessmentAttempts.studentId))
+      .leftJoin(T.attemptGrades, eq(T.attemptGrades.attemptId, T.assessmentAttempts.id))
+      .leftJoin(T.attemptAiReviews, eq(T.attemptAiReviews.attemptId, T.assessmentAttempts.id))
+      .where(eq(T.assessmentAttempts.assessmentId, assessmentId))
+      .orderBy(desc(T.assessmentAttempts.submittedAt)),
+    db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(eq(T.batches.courseId, courseId)).orderBy(asc(T.batches.name)),
   ]);
+  const attempts = attemptRows.map((r) => ({
+    id: r.id,
+    answers: r.answers,
+    score: r.score,
+    max_score: r.max_score,
+    submitted_at: r.submitted_at.toISOString(),
+    student: { profile: { full_name: r.full_name } },
+    grade:
+      r.final_score != null
+        ? { final_score: r.final_score, final_max: r.final_max!, question_marks: r.question_marks ?? {}, published_at: r.published_at?.toISOString() ?? null }
+        : null,
+    review: r.review_status ? { status: r.review_status } : null,
+  }));
 
   const one = <T,>(x: T | T[] | null): T | null => (Array.isArray(x) ? (x[0] ?? null) : x);
-  const lessonTitles = Object.fromEntries((lessons ?? []).map((l) => [l.id as string, l.title as string]));
-  const qs = (questions ?? []) as (KeyQuestion & { position: number; difficulty: string; source_lesson_id: string | null })[];
+  const lessonTitles = Object.fromEntries(lessons.map((l) => [l.id, l.title]));
+  const qs = questions as (KeyQuestion & { position: number; difficulty: string; source_lesson_id: string | null })[];
   const chapter = one(a.chapter as { title: string } | { title: string }[] | null);
   const batch = one(a.batch as { name: string } | { name: string }[] | null);
 

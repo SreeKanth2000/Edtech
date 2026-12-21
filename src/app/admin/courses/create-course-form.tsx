@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { createCourse } from "./actions";
 import { QUALIFICATIONS } from "./qualifications";
 
 export function CreateCourseForm() {
@@ -25,16 +25,8 @@ export function CreateCourseForm() {
     if (!title.trim() || !slug.trim()) { setError("Title and slug are required."); return; }
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: err } = await supabase.from("courses").insert({
-        title: title.trim(),
-        slug: slug.trim(),
-        qualification_id: qualId || null,
-        price_paise: pricePaise ? Math.max(0, parseInt(pricePaise, 10) || 0) * 100 : 0,
-        status: "draft",
-        subject: "economics",
-      });
-      if (err) { setError(err.message); return; }
+      const res = await createCourse({ title, slug, qualificationId: qualId, priceRupees: pricePaise });
+      if (!res.ok) { setError(res.error); return; }
       setTitle(""); setSlug(""); setQualId(""); setPricePaise("");
       router.refresh();
     });

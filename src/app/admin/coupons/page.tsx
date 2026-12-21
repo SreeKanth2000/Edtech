@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { desc } from "drizzle-orm";
+import { getDb, t } from "@/db";
 import { CreateCouponForm } from "./create-coupon-form";
 import { ToggleCouponButton } from "./toggle-coupon-button";
 
@@ -9,16 +10,13 @@ export const metadata: Metadata = { title: "Coupons" };
 
 export default async function AdminCoupons() {
   await requireRole("admin");
-  const supabase = await createClient();
+  const db = await getDb();
 
-  const { data: coupons } = await supabase
-    .from("coupons")
-    .select("id, code, percent_off, amount_off_paise, valid_until, max_uses, used_count, active")
-    .order("created_at", { ascending: false });
+  const coupons = await db.select().from(t.coupons).orderBy(desc(t.coupons.createdAt));
 
   return (
     <>
-      <PageHeader title="Coupons" description={`${coupons?.length ?? 0} total`} />
+      <PageHeader title="Coupons" description={`${coupons.length} total`} />
 
       <div className="mb-8 rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-4 font-semibold">Create coupon</h2>
@@ -37,20 +35,20 @@ export default async function AdminCoupons() {
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {(coupons ?? []).map((c) => (
+            {coupons.map((c) => (
               <tr key={c.id} className="hover:bg-line/20">
                 <td className="px-5 py-3 font-mono font-semibold">{c.code}</td>
                 <td className="px-5 py-3">
-                  {c.percent_off != null ? `${c.percent_off}%` : c.amount_off_paise != null ? `₹${c.amount_off_paise / 100}` : "—"}
+                  {c.percentOff != null ? `${c.percentOff}%` : c.amountOffPaise != null ? `₹${c.amountOffPaise / 100}` : "—"}
                 </td>
                 <td className="px-5 py-3 text-muted hidden sm:table-cell">
-                  {c.used_count ?? 0}{c.max_uses != null ? ` / ${c.max_uses}` : ""}
+                  {c.usedCount}{c.maxUses != null ? ` / ${c.maxUses}` : ""}
                 </td>
                 <td className="px-5 py-3 text-muted hidden md:table-cell">
-                  {c.valid_until ? new Date(c.valid_until).toLocaleDateString() : "No expiry"}
+                  {c.validUntil ? c.validUntil.toLocaleDateString() : "No expiry"}
                 </td>
                 <td className="px-5 py-3">
-                  <ToggleCouponButton couponId={c.id} active={c.active ?? false} />
+                  <ToggleCouponButton couponId={c.id} active={c.active} />
                 </td>
               </tr>
             ))}

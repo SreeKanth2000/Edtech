@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { toggleCoupon } from "@/app/admin/actions";
 
 export function ToggleCouponButton({ couponId, active }: { couponId: string; active: boolean }) {
   const [isPending, startTransition] = useTransition();
@@ -10,8 +10,7 @@ export function ToggleCouponButton({ couponId, active }: { couponId: string; act
 
   const toggle = () => {
     startTransition(async () => {
-      const supabase = createClient();
-      await supabase.from("coupons").update({ active: !active }).eq("id", couponId);
+      await toggleCoupon(couponId, !active);
       router.refresh();
     });
   };

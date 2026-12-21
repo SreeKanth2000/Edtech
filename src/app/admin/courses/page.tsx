@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { desc } from "drizzle-orm";
+import { getDb, t } from "@/db";
 import { CreateCourseForm } from "./create-course-form";
 
 export const metadata: Metadata = { title: "Courses" };
@@ -16,16 +17,16 @@ const STATUS_STYLES: Record<string, string> = {
 
 export default async function AdminCourses() {
   await requireRole("admin");
-  const supabase = await createClient();
+  const db = await getDb();
 
-  const { data: courses } = await supabase
-    .from("courses")
-    .select("id, slug, title, qualification_id, price_paise, status, created_at")
-    .order("created_at", { ascending: false });
+  const courses = await db
+    .select({ id: t.courses.id, title: t.courses.title, qualificationId: t.courses.qualificationId, pricePaise: t.courses.pricePaise, status: t.courses.status })
+    .from(t.courses)
+    .orderBy(desc(t.courses.createdAt));
 
   return (
     <>
-      <PageHeader title="Courses" description={`${courses?.length ?? 0} total`} />
+      <PageHeader title="Courses" description={`${courses.length} total`} />
 
       <div className="mb-8 rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-4 font-semibold">Create course</h2>
@@ -44,14 +45,14 @@ export default async function AdminCourses() {
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {(courses ?? []).map((c) => (
+            {courses.map((c) => (
               <tr key={c.id} className="hover:bg-line/20">
                 <td className="px-5 py-3 font-medium">
                   <Link href={`/admin/courses/${c.id}`} className="hover:underline">{c.title}</Link>
                 </td>
-                <td className="px-5 py-3 text-muted hidden sm:table-cell">{c.qualification_id ?? "—"}</td>
+                <td className="px-5 py-3 text-muted hidden sm:table-cell">{c.qualificationId ?? "—"}</td>
                 <td className="px-5 py-3 text-muted hidden md:table-cell">
-                  {Number(c.price_paise) > 0 ? `₹${(c.price_paise / 100).toFixed(0)}` : "Free"}
+                  {c.pricePaise > 0 ? `₹${(c.pricePaise / 100).toFixed(0)}` : "Free"}
                 </td>
                 <td className="px-5 py-3">
                   <span className={`text-xs font-semibold rounded-full px-2.5 py-0.5 ${STATUS_STYLES[c.status] ?? ""}`}>

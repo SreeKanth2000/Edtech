@@ -8,7 +8,8 @@ import { ProfileNudge } from "@/components/profile-nudge";
 import { requireRole } from "@/lib/auth";
 import { catalogueEntry } from "@/lib/content/catalogue";
 import { getMyDetails } from "@/lib/profile-details";
-import { createClient } from "@/lib/supabase/server";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { getDb, t } from "@/db";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -20,58 +21,59 @@ const COURSES_PAGE = "/courses";
 
 export default async function StudentDashboard() {
   const user = await requireRole("student");
-  const supabase = await createClient();
+  const db = getDb();
+  const C = t.courses;
 
-  const [{ data: enrolments }, { count: completedCount }, { count: openDoubts }, { data: published }] = await Promise.all([
-    supabase
-      .from("enrolments")
-      .select("course:courses(id, slug, title, subject, class_level)")
-      .eq("student_id", user.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("lesson_progress")
-      .select("lesson_id", { count: "exact", head: true })
-      .eq("student_id", user.id)
-      .eq("completed", true),
-    supabase
-      .from("doubts")
-      .select("id", { count: "exact", head: true })
-      .eq("student_id", user.id)
-      .eq("status", "open"),
-    // Courses the admin has published (RLS shows students only published ones).
-    supabase
-      .from("courses")
-      .select("id, slug, title, summary, subject, qualification_id")
-      .eq("status", "published")
-      .order("created_at", { ascending: false })
+  // Only this student's own rows; published courses only (canReadCourse).
+  const [courses, [completed], [open], published] = await Promise.all([
+    db
+      .select({ id: C.id, slug: C.slug, title: C.title, subject: C.subject, class_level: C.classLevel })
+      .from(t.enrolments)
+      .innerJoin(C, eq(C.id, t.enrolments.courseId))
+      .where(eq(t.enrolments.studentId, user.id))
+      .orderBy(desc(t.enrolments.createdAt)) as Promise<EnrolledCourse[]>,
+    db
+      .select({ n: count() })
+      .from(t.lessonProgress)
+      .where(and(eq(t.lessonProgress.studentId, user.id), eq(t.lessonProgress.completed, true))),
+    db
+      .select({ n: count() })
+      .from(t.doubts)
+      .where(and(eq(t.doubts.studentId, user.id), eq(t.doubts.status, "open"))),
+    db
+      .select({ id: C.id, slug: C.slug, title: C.title, summary: C.summary, subject: C.subject, qualification_id: C.qualificationId })
+      .from(C)
+      .where(eq(C.status, "published"))
+      .orderBy(desc(C.createdAt))
       .limit(12),
   ]);
-
-  const courses = (enrolments ?? [])
-    .map((e) => (Array.isArray(e.course) ? e.course[0] : e.course) as EnrolledCourse | null)
-    .filter((c): c is EnrolledCourse => Boolean(c));
+  const completedCount = completed?.n ?? 0;
+  const openDoubts = open?.n ?? 0;
 
   // Progress per enrolled course: lessons completed out of lessons in the course.
   const courseIds = courses.map((c) => c.id);
-  const [{ data: lessonRows }, { data: doneRows }] = courseIds.length
+  const [lessonRows, doneRows] = courseIds.length
     ? await Promise.all([
-        supabase.from("lessons").select("id, course_id").in("course_id", courseIds),
-        supabase.from("lesson_progress").select("lesson_id").eq("student_id", user.id).eq("completed", true),
+        db.select({ id: t.lessons.id, course_id: t.lessons.courseId }).from(t.lessons).where(inArray(t.lessons.courseId, courseIds)),
+        db
+          .select({ lesson_id: t.lessonProgress.lessonId })
+          .from(t.lessonProgress)
+          .where(and(eq(t.lessonProgress.studentId, user.id), eq(t.lessonProgress.completed, true))),
       ])
-    : [{ data: [] }, { data: [] }];
-  const done = new Set((doneRows ?? []).map((r) => r.lesson_id as string));
+    : [[], []];
+  const done = new Set(doneRows.map((r) => r.lesson_id));
   const progress = new Map<string, { total: number; done: number }>();
-  for (const l of lessonRows ?? []) {
-    const p = progress.get(l.course_id as string) ?? { total: 0, done: 0 };
+  for (const l of lessonRows) {
+    const p = progress.get(l.course_id) ?? { total: 0, done: 0 };
     p.total++;
-    if (done.has(l.id as string)) p.done++;
-    progress.set(l.course_id as string, p);
+    if (done.has(l.id)) p.done++;
+    progress.set(l.course_id, p);
   }
   const totals = [...progress.values()].reduce((a, p) => ({ total: a.total + p.total, done: a.done + p.done }), { total: 0, done: 0 });
   const overall = totals.total ? totals.done / totals.total : 0;
   const mine = new Set(courses.map((c) => c.id));
   // Every published course; ones the student is enrolled in are marked.
-  const explore = ((published ?? []) as OpenCourse[]).slice(0, 6);
+  const explore = (published as OpenCourse[]).slice(0, 6);
 
   return (
     <>

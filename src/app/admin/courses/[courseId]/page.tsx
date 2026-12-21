@@ -3,41 +3,27 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { count, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { chaptersWithLessons, courseTeacherNames } from "@/lib/data/courses";
 import { CourseDetailsForm, CourseStatusButton } from "./course-forms";
 
 export const metadata: Metadata = { title: "Edit course" };
 
-const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
-
 export default async function AdminCourseEdit({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = await params;
   await requireRole("admin");
-  const supabase = await createClient();
+  const db = await getDb();
 
-  const { data: course } = await supabase
-    .from("courses")
-    .select("id, slug, title, summary, description, qualification_id, price_paise, status")
-    .eq("id", courseId)
-    .maybeSingle();
+  const course = await db.select().from(t.courses).where(eq(t.courses.id, courseId)).get();
   if (!course) notFound();
 
-  const [{ data: chapters }, { data: teacherRows }, { count: enrolled }] = await Promise.all([
-    supabase
-      .from("chapters")
-      .select("id, title, position, lessons(id, title, position)")
-      .eq("course_id", courseId)
-      .order("position")
-      .order("position", { referencedTable: "lessons" }),
-    supabase.from("course_teachers").select("teacher:teachers(profile:profiles(full_name))").eq("course_id", courseId),
-    supabase.from("enrolments").select("id", { count: "exact", head: true }).eq("course_id", courseId),
+  const [sections, teachers, [{ enrolled }]] = await Promise.all([
+    chaptersWithLessons(db, courseId),
+    courseTeacherNames(db, courseId),
+    db.select({ enrolled: count() }).from(t.enrolments).where(eq(t.enrolments.courseId, courseId)),
   ]);
-
-  const teachers = (teacherRows ?? [])
-    .map((r) => one(one(r.teacher as { profile: unknown } | { profile: unknown }[] | null)?.profile as { full_name: string } | { full_name: string }[] | null)?.full_name)
-    .filter((n): n is string => Boolean(n?.trim()));
-  const sections = (chapters ?? []) as { id: string; title: string; lessons: { id: string; title: string }[] | null }[];
-  const lessonCount = sections.reduce((n, s) => n + (s.lessons?.length ?? 0), 0);
+  const lessonCount = sections.reduce((n, s) => n + s.lessons.length, 0);
   const published = course.status === "published";
 
   return (
@@ -47,10 +33,10 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
       </nav>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <PageHeader
-          title={course.title as string}
-          description={`${published ? "Published: students can see it" : `${course.status === "draft" ? "Draft" : course.status}: students can't see it yet`} · ${enrolled ?? 0} enrolled`}
+          title={course.title}
+          description={`${published ? "Published: students can see it" : `${course.status === "draft" ? "Draft" : course.status}: students can't see it yet`} · ${enrolled} enrolled`}
         />
-        <CourseStatusButton courseId={courseId} status={course.status as string} />
+        <CourseStatusButton courseId={courseId} status={course.status} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
@@ -59,11 +45,11 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
           <CourseDetailsForm
             courseId={courseId}
             details={{
-              title: (course.title as string) ?? "",
-              summary: (course.summary as string) ?? "",
-              description: (course.description as string) ?? "",
-              qualificationId: (course.qualification_id as string | null) ?? "",
-              priceRupees: Number(course.price_paise) > 0 ? String(Number(course.price_paise) / 100) : "",
+              title: course.title,
+              summary: course.summary ?? "",
+              description: course.description ?? "",
+              qualificationId: course.qualificationId ?? "",
+              priceRupees: course.pricePaise > 0 ? String(course.pricePaise / 100) : "",
             }}
           />
         </section>
@@ -91,14 +77,14 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
               <ol className="space-y-1 text-sm">
                 {sections.map((s, i) => (
                   <li key={s.id}>
-                    {i + 1}. {s.title} <span className="text-xs text-muted">({s.lessons?.length ?? 0})</span>
+                    {i + 1}. {s.title} <span className="text-xs text-muted">({s.lessons.length})</span>
                   </li>
                 ))}
               </ol>
             )}
             {published && (
               <Link href={`/learn/explore/${course.slug}`} className="block text-sm text-muted">
-                Students see it at /learn/explore/{course.slug as string}
+                Students see it at /learn/explore/{course.slug}
               </Link>
             )}
           </div>

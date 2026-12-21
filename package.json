@@ -14,8 +14,7 @@
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "cf:deploy:staging": "node scripts/cf-build.mjs staging && wrangler deploy --env staging --autoconfig=false",
-    "cf:deploy:production": "opennextjs-cloudflare build && opennextjs-cloudflare deploy --env production",
-    "cf:upload:staging": "opennextjs-cloudflare build && opennextjs-cloudflare upload --env staging",
+    "cf:deploy:production": "node scripts/cf-build.mjs production && wrangler deploy --env production --autoconfig=false",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv --include-runtime=false cloudflare-env.d.ts",
     "cf:push:staging": "wrangler deploy --env staging --autoconfig=false",
     "cf:push:production": "wrangler deploy --env production --autoconfig=false",
@@ -24,7 +23,8 @@
     "db:seed:generate": "tsx scripts/gen-catalogue-seed.ts",
     "db:migrate:local": "node scripts/db-apply-local.mjs",
     "db:migrate:staging": "wrangler d1 migrations apply high-achivers-staging --env staging --remote",
-    "db:migrate:production": "wrangler d1 migrations apply high-achivers-production --env production --remote"
+    "db:migrate:production": "wrangler d1 migrations apply high-achivers-production --env production --remote",
+    "db:set-role": "node scripts/set-role.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -35,8 +35,6 @@
     "@opennextjs/cloudflare": "^1.21.2",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.120.0",
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.4",
     "gsap": "3.15.1",

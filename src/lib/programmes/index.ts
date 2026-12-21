@@ -1,8 +1,8 @@
 import "server-only";
 
 import { cache } from "react";
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { publicEnv } from "@/lib/env";
+import { eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
 import { BOARDS, OFFERINGS, PROGRAMMES, SUBJECTS, type ExamBoard, type Level, type Offering, type Programme, type Subject } from "./seed";
 
 export type { ExamBoard, Level, Offering, Paper, Programme, Subject } from "./seed";
@@ -24,47 +24,41 @@ export type MenuProgramme = Programme & {
 const byPos = <T extends { position: number }>(a: T, b: T) => a.position - b.position;
 
 /**
- * The public catalogue, read server-side with the anon key and no cookies
- * (it's the same for everyone, so pages using it stay cacheable). Deduped per
- * request with React cache. Falls back to the bundled seed if the tables are
- * missing, so the menu works before the migration has been run.
+ * The public catalogue from D1. The same for everyone, so pages using it stay
+ * cacheable; deduped per request with React cache. Falls back to the bundled
+ * seed when there's no database (static generation at build time).
  */
 export const getCatalogue = cache(async (): Promise<Catalogue> => {
   try {
-    const db = createSupabaseClient(publicEnv.supabaseUrl(), publicEnv.supabaseAnonKey(), {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const [p, b, s, o] = await Promise.all([
-      db.from("programmes").select("id, name, helper, age_range, accent, position").eq("active", true),
-      db.from("boards").select("id, name, short_name, position"),
-      db.from("subjects").select("id, name, position"),
-      db
-        .from("offerings")
-        .select("id, programme_id, board_id, subject_id, code, levels, grading, exam_sessions, syllabus_years, notes, qualification_id, topics, includes, add_on, position")
-        .eq("active", true),
+    const db = getDb();
+    const [programmes, boards, subjects, offerings] = await Promise.all([
+      db.select().from(t.programmes).where(eq(t.programmes.active, true)),
+      db.select().from(t.boards),
+      db.select().from(t.subjects),
+      db.select().from(t.offerings).where(eq(t.offerings.active, true)),
     ]);
-    if (p.error || b.error || s.error || o.error || !p.data?.length || !o.data?.length) throw p.error ?? o.error ?? new Error("empty");
+    if (!programmes.length || !offerings.length) throw new Error("empty catalogue");
     return {
       source: "database",
-      programmes: p.data.map((r) => ({ id: r.id, name: r.name, helper: r.helper, ageRange: r.age_range, accent: r.accent, position: r.position })).sort(byPos),
-      boards: b.data.map((r) => ({ id: r.id, name: r.name, shortName: r.short_name, position: r.position })).sort(byPos),
-      subjects: s.data.map((r) => ({ id: r.id, name: r.name, position: r.position })).sort(byPos),
-      offerings: o.data
+      programmes: programmes.map((r) => ({ id: r.id, name: r.name, helper: r.helper, ageRange: r.ageRange, accent: r.accent, position: r.position })).sort(byPos),
+      boards: boards.map((r) => ({ id: r.id, name: r.name, shortName: r.shortName, position: r.position })).sort(byPos),
+      subjects: subjects.map((r) => ({ id: r.id, name: r.name, position: r.position })).sort(byPos),
+      offerings: offerings
         .map((r) => ({
           id: r.id,
-          programmeId: r.programme_id,
-          boardId: r.board_id,
-          subjectId: r.subject_id,
+          programmeId: r.programmeId,
+          boardId: r.boardId,
+          subjectId: r.subjectId,
           code: r.code,
-          levels: (r.levels ?? []) as Level[],
+          levels: r.levels as Level[],
           grading: r.grading,
-          examSessions: r.exam_sessions ?? [],
-          syllabusYears: r.syllabus_years,
+          examSessions: r.examSessions,
+          syllabusYears: r.syllabusYears,
           notes: r.notes,
-          qualificationId: r.qualification_id,
-          topics: r.topics as string[] | null,
-          includes: r.includes ?? [],
-          addOn: r.add_on as Offering["addOn"],
+          qualificationId: r.qualificationId,
+          topics: r.topics,
+          includes: r.includes,
+          addOn: r.addOn as Offering["addOn"],
           position: r.position,
         }))
         .sort(byPos),

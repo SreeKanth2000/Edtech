@@ -1,7 +1,9 @@
 "use server";
 
 import { getCurrentUser } from "@/lib/auth";
-import { createAdminClient, createClient } from "@/lib/supabase/server";
+import { eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { canManageCourse, canReadLesson } from "@/lib/permissions";
 import { summarizeNotes, type LessonSummary } from "@/lib/ai";
 import { errorMessage } from "./access";
 import { hashText, toLessonText } from "./lesson-text";
@@ -19,36 +21,35 @@ export async function getLessonSummary(lessonId: string, refresh = false): Promi
     const user = await getCurrentUser();
     if (!user) return { ok: false, error: "Please sign in." };
 
-    // Reading through the user's session applies the lesson's access rules.
-    const supabase = await createClient();
-    const { data: lesson } = await supabase.from("lessons").select("id, title, body, course_id").eq("id", lessonId).maybeSingle();
-    if (!lesson) return { ok: false, error: "Lesson not found." };
-
-    const text = toLessonText(lesson as { id: string; title: string; body: string | null });
-    const hash = hashText(text.text);
-    const admin = createAdminClient();
-    const { data: cached } = await admin.from("lesson_summaries").select("summary, source_hash, generated_at").eq("lesson_id", lessonId).maybeSingle();
-
-    let canRefresh = false;
-    if (refresh) {
-      const { data: teaches } = await supabase
-        .from("course_teachers")
-        .select("course_id")
-        .eq("course_id", lesson.course_id)
-        .eq("teacher_id", user.id)
-        .maybeSingle();
-      canRefresh = !!teaches || user.role === "admin";
+    const db = getDb();
+    const actor = { id: user.id, role: user.role };
+    const lesson = await db
+      .select({ id: t.lessons.id, title: t.lessons.title, body: t.lessons.body, course_id: t.lessons.courseId, is_free_preview: t.lessons.isFreePreview })
+      .from(t.lessons)
+      .where(eq(t.lessons.id, lessonId))
+      .get();
+    // Same answer whether it doesn't exist or they can't read it.
+    if (!lesson || !(await canReadLesson(db, actor, { courseId: lesson.course_id, isFreePreview: lesson.is_free_preview }))) {
+      return { ok: false, error: "Lesson not found." };
     }
 
-    if (cached && cached.source_hash === hash && !canRefresh) {
-      return { ok: true, summary: JSON.parse(cached.summary as string) as LessonSummary, generatedAt: cached.generated_at as string };
+    const text = toLessonText(lesson);
+    const hash = hashText(text.text);
+    const S = t.lessonSummaries;
+    const cached = await db.select().from(S).where(eq(S.lessonId, lessonId)).get();
+
+    // Only the course's teachers (or an admin) can force a fresh one.
+    const canRefresh = refresh && (await canManageCourse(db, actor, lesson.course_id));
+
+    if (cached && cached.sourceHash === hash && !canRefresh) {
+      return { ok: true, summary: JSON.parse(cached.summary) as LessonSummary, generatedAt: cached.generatedAt.toISOString() };
     }
 
     const summary = await summarizeNotes({ userId: user.id, lesson: text });
-    const generatedAt = new Date().toISOString();
-    await admin
-      .from("lesson_summaries")
-      .upsert({ lesson_id: lessonId, summary: JSON.stringify(summary), source_hash: hash, generated_at: generatedAt });
+    const now = new Date();
+    const row = { summary: JSON.stringify(summary), sourceHash: hash, generatedAt: now };
+    await db.insert(S).values({ lessonId, ...row }).onConflictDoUpdate({ target: S.lessonId, set: row });
+    const generatedAt = now.toISOString();
     return { ok: true, summary, generatedAt };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };

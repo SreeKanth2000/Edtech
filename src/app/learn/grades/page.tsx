@@ -1,19 +1,36 @@
 import type { Metadata } from "next";
 import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { desc, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
 
 export const metadata: Metadata = { title: "Grades" };
 
 export default async function GradesPage() {
   const user = await requireRole("student");
-  const supabase = await createClient();
-
-  const { data: submissions } = await supabase
-    .from("submissions")
-    .select("id, marks, feedback, submitted_at, assignment:assignments(max_marks, lesson:lessons(title, courses(slug, title)))")
-    .eq("student_id", user.id)
-    .order("submitted_at", { ascending: false });
+  // Only their own submissions.
+  const rows = await getDb()
+    .select({
+      id: t.submissions.id,
+      marks: t.submissions.marks,
+      feedback: t.submissions.feedback,
+      submitted_at: t.submissions.submittedAt,
+      max_marks: t.assignments.maxMarks,
+      lesson_title: t.lessons.title,
+      course_slug: t.courses.slug,
+      course_title: t.courses.title,
+    })
+    .from(t.submissions)
+    .innerJoin(t.assignments, eq(t.assignments.id, t.submissions.assignmentId))
+    .innerJoin(t.lessons, eq(t.lessons.id, t.assignments.lessonId))
+    .innerJoin(t.courses, eq(t.courses.id, t.lessons.courseId))
+    .where(eq(t.submissions.studentId, user.id))
+    .orderBy(desc(t.submissions.submittedAt));
+  const submissions = rows.map((r) => ({
+    ...r,
+    submitted_at: r.submitted_at.toISOString(),
+    assignment: { max_marks: r.max_marks, lesson: { title: r.lesson_title, courses: { slug: r.course_slug, title: r.course_title } } },
+  }));
 
   const gradedSubs = (submissions ?? []).filter((s) => s.marks != null);
   const assignAvg =

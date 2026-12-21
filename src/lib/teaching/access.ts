@@ -1,7 +1,9 @@
 import "server-only";
+import { and, eq, inArray } from "drizzle-orm";
 import { unstable_rethrow } from "next/navigation";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { getDb, t, type Db } from "@/db";
+import { teaches } from "@/lib/permissions";
 import { AI_NOT_SET_UP_MESSAGE, AiError, AiNotConfiguredError } from "@/lib/ai";
 import { toLessonText } from "./lesson-text";
 
@@ -11,31 +13,23 @@ export class UserError extends Error {}
 /** The signed-in teacher, if assigned to this course; throws otherwise. */
 export async function teacherForCourse(courseId: string) {
   const user = await requireRole("teacher");
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!data) throw new UserError("You don't teach this course.");
-  return { user, supabase };
+  const db = getDb();
+  const actor = { id: user.id, role: user.role };
+  if (!(await teaches(db, actor, courseId))) throw new UserError("You don't teach this course.");
+  return { user, db, actor };
 }
 
-type Supabase = Awaited<ReturnType<typeof createClient>>;
-
 /** Lessons of this course as plain text, in the order given. */
-export async function loadLessons(supabase: Supabase, courseId: string, lessonIds: string[]) {
+export async function loadLessons(db: Db, courseId: string, lessonIds: string[]) {
   if (lessonIds.length === 0) return [];
-  const { data } = await supabase
-    .from("lessons")
-    .select("id, title, body")
-    .eq("course_id", courseId)
-    .in("id", lessonIds);
-  const byId = new Map((data ?? []).map((l) => [l.id as string, l]));
+  const rows = await db
+    .select({ id: t.lessons.id, title: t.lessons.title, body: t.lessons.body })
+    .from(t.lessons)
+    .where(and(eq(t.lessons.courseId, courseId), inArray(t.lessons.id, lessonIds)));
+  const byId = new Map(rows.map((l) => [l.id, l]));
   return lessonIds.flatMap((id) => {
     const l = byId.get(id);
-    return l ? [toLessonText(l as { id: string; title: string; body: string | null })] : [];
+    return l ? [toLessonText(l)] : [];
   });
 }
 

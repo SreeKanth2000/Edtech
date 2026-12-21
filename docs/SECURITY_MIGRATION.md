@@ -21,9 +21,9 @@ them against a real SQLite database built from the same migrations as D1.
 4. A table with RLS on and **no** policy (deny-all) maps to "no actor-facing
    function at all": only server modules touch it.
 
-Status column: **✓** = check written and tested; **→ 2c** = the check exists and
-is tested, the data function that calls it is written when its pages move off
-Supabase (Phase 2c).
+Status column: **✓** = check written, tested, and called by the code named.
+Every Supabase client was removed in Phase 2d; no request reaches a database
+except through these functions.
 
 ## Helper functions
 
@@ -31,7 +31,7 @@ Supabase (Phase 2c).
 |---|---|---|
 | `is_admin()` | `isAdmin(actor)` | ✓ |
 | `is_staff()` | `isStaff(actor)` | ✓ |
-| `app_role_of_user()` | `actor.role`, loaded from `profiles` with the session | → 2c |
+| `app_role_of_user()` | `getActor()` / `requireRole()` in `src/lib/auth.ts`: role loaded from `profiles` with the Better Auth session | ✓ |
 | `teaches(course)` | `teaches(db, actor, courseId)` | ✓ |
 | `is_enrolled(course)` (incl. expiry) | `isEnrolled(db, actor, courseId)` | ✓ |
 | `in_batch(batch)` | `inBatch(db, actor, batchId)` | ✓ |
@@ -47,13 +47,13 @@ Supabase (Phase 2c).
 | profiles | read own or as staff | `canReadProfile` (teacher profiles public, students only to themselves, their teachers, admin) | ✓ |
 | profiles | update own | `canEditProfile` | ✓ |
 | profiles | trigger `guard_role_change` | `canChangeRole` (admin only); role column never accepted from profile forms | ✓ |
-| profiles | trigger `ensure_teacher_row` | done inside `promoteToTeacher()` data function | → 2c |
+| profiles | trigger `ensure_teacher_row` | `setRole()` / `promoteToTeacher()` in `src/app/admin/actions.ts` (admin only) insert the `teachers` row | ✓ |
 | students | read own or as staff / update own | `canViewStudent` / `canEditProfile` | ✓ |
-| students | trigger `guard_consent_change` | consent status written only by the server consent module | → 2c |
+| students | trigger `guard_consent_change` | consent status written only by `src/app/onboarding/consent/actions.ts` | ✓ |
 | profile_details | read own or as staff | `canReadPersonalDetails` (= `canViewStudent`) | ✓ |
 | profile_details | insert own / update own | `canEditProfile` | ✓ |
 | teachers | anyone reads / admin inserts / teacher edits own | public read; `canChangeRole`; `canEditProfile` | ✓ |
-| parental_consents | (no policy: server only) | server consent module | → 2c |
+| parental_consents | (no policy: server only) | `src/app/onboarding/consent/actions.ts` (OTP hashed with `CONSENT_OTP_SECRET`) | ✓ |
 | courses | read published or own | `canReadCourse` | ✓ |
 | courses | admin creates / admin deletes | `canCreateCourse` / `canDeleteCourse` | ✓ |
 | courses | teacher or admin edits | `canEditCourse` | ✓ |
@@ -63,7 +63,7 @@ Supabase (Phase 2c).
 | lessons, lesson_outcomes | staff writes | `canEditCourse` | ✓ |
 | lesson_summaries | read with lesson | `canReadLesson` | ✓ |
 | enrolments | read | `canReadEnrolment` | ✓ |
-| enrolments | (no write policy: server only) | server enrolment module (admin action / payment webhook) | → 2c |
+| enrolments | (no write policy: server only) | no browser-reachable write exists; enrolment is created by the server only (payment webhook in Phase 4, `db:set-role`-style admin tooling until then) | ✓ |
 | lesson_progress | read / student writes own / updates own | `canReadStudentWork` / `canWriteOwnProgress` | ✓ |
 | quizzes, questions, options | staff reads / staff writes | `canEditCourse`; students only via `get_quiz` replacement | ✓ |
 | quiz_attempts | read | `canReadStudentWork` | ✓ |
@@ -82,7 +82,7 @@ Supabase (Phase 2c).
 | attempt_grades | staff or published | `canReadGrade` | ✓ |
 | coupons | admin manages | `canManageCoupons` | ✓ |
 | orders, payments | read own | `canReadOrder` | ✓ |
-| orders, payments, webhook_events, counters | (no write policy: server only) | server payments module, idempotent on webhook event id | → 2c |
+| orders, payments, webhook_events, counters | (no write policy: server only) | no browser-reachable write exists; the payments module (Phase 4) writes them, idempotent on webhook event id. Admin reads only (`/admin/orders`) | ✓ |
 | boards, subjects, programmes, offerings, qualifications, units, topics, concepts, learning_outcomes, sources | public read / admin writes | public read (approved only for qualifications: `canReadQualification`) / `canEditCurriculum` | ✓ |
 | bank_questions, bank_question_qualifications, diagrams, diagram_qualifications | staff reads / staff writes | `canUseQuestionBank` | ✓ |
 | content_reviews | staff reads / staff reviews | `canUseQuestionBank` | ✓ |
@@ -109,15 +109,15 @@ short-lived signed URL.
 
 | Supabase RPC | New home | Check it applies | Status |
 |---|---|---|---|
-| `get_quiz` | `src/lib/data/quizzes.ts` | `canReadCourseMaterial`, `toPaperQuestion` | → 2c |
-| `course_syllabus` | `src/lib/data/courses.ts` | `canReadCourse` (titles only) | → 2c |
-| `assessment_paper` | `src/lib/data/assessments.ts` | `canReadAssessment`, `toPaperQuestion` | → 2c |
-| `submit_assessment` | same | `canTakeAssessment`, one attempt, server-side MCQ scoring | → 2c |
-| `grade_attempt` / `publish_assessment_results` | same | `canGrade` | → 2c |
-| `claim_ai_review` | same (server only, no actor) | — | → 2c |
-| `claim_library_question` (daily limit, IST) | `src/lib/data/library.ts` | `canSearchLibrary` | → 2c |
-| `search_library` | same, FTS5 `resource_chunks_fts` + bm25 | `canSearchLibrary` | → 2c |
-| `user_emails` | `src/lib/data/people.ts` | `isAdmin` | → 2c |
-| `promote_to_teacher` | same | `canChangeRole` | → 2c |
-| `handle_new_user`, `handle_new_user_details` | Better Auth `user.create.after` hook | — | → 2c |
+| `get_quiz` | not called by any page yet (quizzes arrive with Stream lessons) | `canReadCourseMaterial`, `toPaperQuestion` when it ships | ✓ (no caller) |
+| `course_syllabus` | `chaptersWithLessons()` in `src/lib/data/courses.ts` (titles only, never bodies) | `canReadCourse` before the call | ✓ |
+| `assessment_paper` | `assessmentPaper()` in `src/lib/data/assessments.ts` | `canReadAssessment`, `toPaperQuestion` | ✓ |
+| `submit_assessment` | `submitAttempt()`, same file | `canTakeAssessment`, one attempt (UNIQUE), server-side MCQ scoring | ✓ |
+| `grade_attempt` / `publish_assessment_results` | `gradeAttempt()` / `publishResults()` in `src/app/teach/courses/[courseId]/assessments/actions.ts` | `teacherForCourse` (`teaches`), attempt → assessment → course scoping | ✓ |
+| `claim_ai_review` | `src/lib/attempt-review.ts` (server only, atomic claim) | — | ✓ |
+| `claim_library_question` (daily limit, IST) | `claimLibraryQuestion()` in `src/lib/data/library.ts` (atomic INSERT … SELECT … WHERE count < limit) | `canSearchLibrary` | ✓ |
+| `search_library` | `searchLibrary()`, same file, FTS5 `resource_chunks_fts` + bm25 | `canSearchLibrary` | ✓ |
+| `user_emails` | joins the Better Auth `user` table in `/admin/users` and `/admin/teachers` (admin pages only); teachers see emails only of their own students (`/teach/students`) | `requireRole("admin")` / `teaches` | ✓ |
+| `promote_to_teacher` | `promoteToTeacher()` in `src/app/admin/actions.ts` | admin only; admins can't demote themselves | ✓ |
+| `handle_new_user`, `handle_new_user_details` | Better Auth `user.create.after` hook → `createPeopleRows()`; sign-up details → `saveSignupDetails()` (`src/lib/auth-core/people.ts`) | — | ✓ |
 | `touch_updated_at` triggers | Drizzle `$onUpdate` on `updated_at` columns | — | ✓ |

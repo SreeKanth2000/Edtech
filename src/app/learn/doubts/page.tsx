@@ -4,7 +4,9 @@ import { EmptyState, PageHeader } from "@/components/app-shell";
 import { DoubtAttachments } from "@/components/doubt-attachments";
 import { requireRole } from "@/lib/auth";
 import { attachmentsFor } from "@/lib/doubt-attachments";
-import { createClient } from "@/lib/supabase/server";
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { doubtsWithReplies } from "@/lib/data/doubts";
 import { AskDoubtForm } from "./ask-form";
 
 export const metadata: Metadata = { title: "Doubts" };
@@ -13,36 +15,33 @@ const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ?
 
 export default async function DoubtsPage() {
   const user = await requireRole("student");
-  const supabase = await createClient();
+  const db = getDb();
 
-  const [{ data: doubts }, { data: enrolments }] = await Promise.all([
-    supabase
-      .from("doubts")
-      .select(
-        "id, question, status, created_at, course:courses(slug, title), lesson:lessons(id, title), doubt_replies(id, body, created_at, profiles(full_name))"
-      )
-      .eq("student_id", user.id)
-      .order("created_at", { ascending: false }),
-    supabase.from("enrolments").select("course:courses(id, title)").eq("student_id", user.id),
+  // Only their own doubts, and the courses they're enrolled in.
+  const [doubts, courseList] = await Promise.all([
+    doubtsWithReplies(db, eq(t.doubts.studentId, user.id)),
+    db
+      .select({ id: t.courses.id, title: t.courses.title })
+      .from(t.enrolments)
+      .innerJoin(t.courses, eq(t.courses.id, t.enrolments.courseId))
+      .where(eq(t.enrolments.studentId, user.id))
+      .orderBy(desc(t.enrolments.createdAt)),
   ]);
 
   // Courses the student can ask about, with their lessons for the optional lesson picker.
-  const courseList = (enrolments ?? [])
-    .map((e) => one(e.course as { id: string; title: string } | { id: string; title: string }[] | null))
-    .filter((c): c is { id: string; title: string } => Boolean(c));
-  const { data: lessons } = courseList.length
-    ? await supabase
-        .from("lessons")
-        .select("id, title, course_id")
-        .in("course_id", courseList.map((c) => c.id))
-        .order("position")
-    : { data: [] };
+  const lessons = courseList.length
+    ? await db
+        .select({ id: t.lessons.id, title: t.lessons.title, course_id: t.lessons.courseId })
+        .from(t.lessons)
+        .where(inArray(t.lessons.courseId, courseList.map((c) => c.id)))
+        .orderBy(asc(t.lessons.position))
+    : [];
   const courses = courseList.map((c) => ({
     ...c,
-    lessons: (lessons ?? []).filter((l) => l.course_id === c.id).map((l) => ({ id: l.id as string, title: l.title as string })),
+    lessons: lessons.filter((l) => l.course_id === c.id).map((l) => ({ id: l.id, title: l.title })),
   }));
 
-  const files = await attachmentsFor(supabase, (doubts ?? []).map((d) => d.id as string));
+  const files = await attachmentsFor(db, doubts.map((d) => d.id));
 
   return (
     <>

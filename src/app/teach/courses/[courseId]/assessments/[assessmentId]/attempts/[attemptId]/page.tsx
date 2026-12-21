@@ -6,7 +6,9 @@ import { PageHeader } from "@/components/app-shell";
 import { DoubtAttachments } from "@/components/doubt-attachments";
 import { attemptFilesFor } from "@/lib/attempt-files";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { and, asc, eq } from "drizzle-orm";
+import { getDb, t as T } from "@/db";
+import { teaches } from "@/lib/permissions";
 import { AiReviewPanel, type ReviewStatus } from "./ai-review";
 import { MarkForm } from "./mark-form";
 
@@ -21,54 +23,58 @@ export default async function MarkAttemptPage({
 }) {
   const { courseId, assessmentId, attemptId } = await params;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
+  // Only a teacher assigned to this course.
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!ct) notFound();
+  const A = T.assessments;
+  const aRow = await db
+    .select({ id: A.id, title: A.title, kind: A.kind, batch_name: T.batches.name })
+    .from(A)
+    .leftJoin(T.batches, eq(T.batches.id, A.batchId))
+    .where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)))
+    .get();
+  if (!aRow) notFound();
+  const a = { ...aRow, batch: aRow.batch_name ? { name: aRow.batch_name } : null };
 
-  const { data: a } = await supabase
-    .from("assessments")
-    .select("id, title, kind, batch:batches(name)")
-    .eq("id", assessmentId)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!a) notFound();
+  const tRow = await db
+    .select({ id: T.assessmentAttempts.id, answers: T.assessmentAttempts.answers, submitted_at: T.assessmentAttempts.submittedAt, full_name: T.profiles.fullName })
+    .from(T.assessmentAttempts)
+    .innerJoin(T.profiles, eq(T.profiles.id, T.assessmentAttempts.studentId))
+    .where(and(eq(T.assessmentAttempts.id, attemptId), eq(T.assessmentAttempts.assessmentId, assessmentId)))
+    .get();
+  if (!tRow) notFound();
+  const t = { ...tRow, submitted_at: tRow.submitted_at.toISOString(), student: { profile: { full_name: tRow.full_name } } };
 
-  const { data: t } = await supabase
-    .from("assessment_attempts")
-    .select("id, answers, submitted_at, student:students(profile:profiles(full_name))")
-    .eq("id", attemptId)
-    .eq("assessment_id", assessmentId)
-    .maybeSingle();
-  if (!t) notFound();
-
-  const [{ data: questions }, files, { data: grade }, { data: review }] = await Promise.all([
-    supabase
-      .from("assessment_questions")
-      .select("id, type, prompt, options, answer, explanation, marks")
-      .eq("assessment_id", assessmentId)
-      .order("position"),
-    attemptFilesFor(supabase, [attemptId]),
-    supabase
-      .from("attempt_grades")
-      .select("question_marks, teacher_comment, graded_at, published_at")
-      .eq("attempt_id", attemptId)
-      .maybeSingle(),
-    // RLS: only this course's teachers and admins can read AI reviews.
-    supabase.from("attempt_ai_reviews").select("status, marks, summary, error, updated_at").eq("attempt_id", attemptId).maybeSingle(),
+  const Q = T.assessmentQuestions;
+  // Teacher of this course (checked above): full key, grade and the AI review.
+  const [questions, files, gradeRow, reviewRow] = await Promise.all([
+    db
+      .select({ id: Q.id, type: Q.type, prompt: Q.prompt, options: Q.options, answer: Q.answer, explanation: Q.explanation, marks: Q.marks })
+      .from(Q)
+      .where(eq(Q.assessmentId, assessmentId))
+      .orderBy(asc(Q.position)),
+    attemptFilesFor(db, [attemptId]),
+    db
+      .select({ question_marks: T.attemptGrades.questionMarks, teacher_comment: T.attemptGrades.teacherComment, graded_at: T.attemptGrades.gradedAt, published_at: T.attemptGrades.publishedAt })
+      .from(T.attemptGrades)
+      .where(eq(T.attemptGrades.attemptId, attemptId))
+      .get(),
+    db
+      .select({ status: T.attemptAiReviews.status, marks: T.attemptAiReviews.marks, summary: T.attemptAiReviews.summary, error: T.attemptAiReviews.error, updated_at: T.attemptAiReviews.updatedAt })
+      .from(T.attemptAiReviews)
+      .where(eq(T.attemptAiReviews.attemptId, attemptId))
+      .get(),
   ]);
+  const grade = gradeRow ?? null;
+  const review = reviewRow ?? null;
 
   const student = one(t.student as { profile: unknown } | { profile: unknown }[] | null);
   const profile = one(student?.profile as { full_name: string } | { full_name: string }[] | null);
   const batch = one(a.batch as { name: string } | { name: string }[] | null);
   const pages = files[attemptId] ?? [];
   const status = ((review?.status as ReviewStatus | undefined) ?? "none") as ReviewStatus;
-  const updatedAt = review?.updated_at ? new Date(review.updated_at as string).getTime() : 0;
+  const updatedAt = review?.updated_at ? review.updated_at.getTime() : 0;
   const stale = status === "running" && Date.now() - updatedAt > 3 * 60 * 1000;
   const aiMarks = status === "done" ? ((review?.marks as Record<string, QuestionGrade>) ?? {}) : {};
   const published = Boolean(grade?.published_at);
@@ -85,7 +91,7 @@ export default async function MarkAttemptPage({
         description={`${a.kind === "test" ? "Test" : "Quiz"} · ${batch?.name ?? "All enrolled students"} · submitted ${new Date(
           t.submitted_at,
         ).toLocaleString()}${
-          grade ? ` · ${published ? "published" : "marked (not published)"} ${new Date((grade.published_at ?? grade.graded_at) as string).toLocaleString()}` : ""
+          grade ? ` · ${published ? "published" : "marked (not published)"} ${(grade.published_at ?? grade.graded_at).toLocaleString()}` : ""
         }`}
       />
 

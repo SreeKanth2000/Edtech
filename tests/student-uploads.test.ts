@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(), createAdminClient: vi.fn() }));
 
 const objects = new Map<string, { size: number; contentType: string }>();
 const deleted: string[] = [];
@@ -12,16 +11,16 @@ vi.mock("@/lib/r2", () => ({
   presignDownload: vi.fn(),
 }));
 
-const { isR2Key, uploadFolder, verifyUploads } = await import("@/lib/student-uploads");
+const { uploadFolder, verifyUploads } = await import("@/lib/student-uploads");
 
 const student = "11111111-1111-4111-8111-111111111111";
 const uploadId = "22222222-2222-4222-8222-222222222222";
 const folder = uploadFolder(student, "tests", uploadId);
 
 describe("student uploads in R2", () => {
-  it("tells R2 keys apart from older Supabase paths", () => {
-    expect(isR2Key(`${folder}/1-page.jpg`)).toBe(true);
-    expect(isR2Key(`${student}/tests/${uploadId}/1-page.jpg`)).toBe(false);
+  it("keeps each student's files under <area>/<student>/ (what lib/permissions checks)", () => {
+    expect(folder).toBe(`attempts/${student}/${uploadId}`);
+    expect(uploadFolder(student, "doubts", uploadId)).toBe(`doubts/${student}/${uploadId}`);
   });
 
   it("accepts files in the student's own folder with an allowed type and size", async () => {

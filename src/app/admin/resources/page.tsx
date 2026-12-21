@@ -3,7 +3,8 @@ import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { CATALOGUE } from "@/lib/content/catalogue";
 import { isR2Configured } from "@/lib/r2";
-import { createClient } from "@/lib/supabase/server";
+import { desc } from "drizzle-orm";
+import { getDb, t } from "@/db";
 import { ResourceActions } from "./resource-actions";
 import { UploadForm } from "./upload-form";
 
@@ -21,32 +22,19 @@ const STATUS: Record<string, { label: string; style: string }> = {
 const size = (bytes: number) =>
   bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-type Row = {
-  id: string;
-  title: string;
-  subject: string;
-  grade: string;
-  kind: "pdf" | "image";
-  file_name: string;
-  size_bytes: number;
-  status: string;
-  pages_total: number | null;
-  pages_done: number;
-  chunk_count: number;
-  error: string | null;
-  created_at: string;
-};
-
 export default async function AdminResources() {
   await requireRole("admin");
-  const supabase = await createClient();
+  const db = await getDb();
   const storageReady = isR2Configured();
 
-  const { data, error } = await supabase
-    .from("resources")
-    .select("id, title, subject, grade, kind, file_name, size_bytes, status, pages_total, pages_done, chunk_count, error, created_at")
-    .order("created_at", { ascending: false });
-  const resources = (data ?? []) as Row[];
+  let resources: (typeof t.resources.$inferSelect)[] = [];
+  let error = false;
+  try {
+    resources = await db.select().from(t.resources).orderBy(desc(t.resources.createdAt));
+  } catch (err) {
+    console.error(err);
+    error = true;
+  }
 
   return (
     <>
@@ -67,7 +55,7 @@ export default async function AdminResources() {
       </div>
 
       {error ? (
-        <p className="text-sm text-red-600">Couldn&apos;t load resources. Has the resources SQL been run in Supabase?</p>
+        <p className="text-sm text-red-600">Couldn&apos;t load resources. Please refresh the page.</p>
       ) : resources.length === 0 ? (
         <EmptyState title="No resources yet" body="Upload a textbook, PDF or image above." />
       ) : (
@@ -90,7 +78,7 @@ export default async function AdminResources() {
                     <td className="px-5 py-3">
                       <p className="font-medium">{r.title}</p>
                       <p className="text-xs text-muted">
-                        {r.kind === "pdf" ? "PDF" : "Image"} · {size(r.size_bytes)} · {r.file_name}
+                        {r.kind === "pdf" ? "PDF" : "Image"} · {size(r.sizeBytes)} · {r.fileName}
                       </p>
                     </td>
                     <td className="px-5 py-3 text-muted hidden md:table-cell">
@@ -98,15 +86,15 @@ export default async function AdminResources() {
                     </td>
                     <td className="px-5 py-3">
                       <span className={`text-xs font-semibold rounded-full px-2.5 py-0.5 ${status.style}`}>{status.label}</span>
-                      {r.status === "processing" && r.pages_total ? (
+                      {r.status === "processing" && r.pagesTotal ? (
                         <p className="mt-1 text-xs text-muted tabular-nums">
-                          {r.pages_done} / {r.pages_total} pages
+                          {r.pagesDone} / {r.pagesTotal} pages
                         </p>
                       ) : null}
                       {r.error && <p className="mt-1 max-w-xs text-xs text-muted">{r.error}</p>}
                     </td>
                     <td className="px-5 py-3 text-muted hidden sm:table-cell tabular-nums">
-                      {r.status === "ready" ? `${r.chunk_count} chunks · ${r.pages_total ?? 0} pages` : "—"}
+                      {r.status === "ready" ? `${r.chunkCount} chunks · ${r.pagesTotal ?? 0} pages` : "—"}
                     </td>
                     <td className="px-5 py-3 text-right">
                       <ResourceActions id={r.id} status={r.status} title={r.title} />

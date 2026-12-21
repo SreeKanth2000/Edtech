@@ -2,54 +2,104 @@ import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import { getDb, t as T } from "@/db";
+import { teacherCourseIds } from "@/lib/data/courses";
 import { GradeForm } from "./grade-form";
 
 export const metadata: Metadata = { title: "Grading queue" };
 
 export default async function GradingQueue() {
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
+  const courseIds = await teacherCourseIds(db, user.id);
+  const studentProfile = alias(T.profiles, "student_profile");
 
-  // Ungraded submissions for this teacher's courses
-  const { data: submissions } = await supabase
-    .from("submissions")
-    .select(`
-      id, file_path, submitted_at, marks, feedback,
-      student:students(profile:profiles(full_name)),
-      assignment:assignments(
-        id, instructions, max_marks,
-        lesson:lessons(title, course_id, courses(title))
-      )
-    `)
-    .is("graded_at", null)
-    .order("submitted_at");
+  // Only this teacher's courses: ungraded assignment submissions, and test/quiz
+  // attempts whose result isn't published yet.
+  const [subRows, attemptRows] = courseIds.length
+    ? await Promise.all([
+        db
+          .select({
+            id: T.submissions.id,
+            file_path: T.submissions.filePath,
+            submitted_at: T.submissions.submittedAt,
+            marks: T.submissions.marks,
+            feedback: T.submissions.feedback,
+            student_name: studentProfile.fullName,
+            assignment_id: T.assignments.id,
+            instructions: T.assignments.instructions,
+            max_marks: T.assignments.maxMarks,
+            lesson_title: T.lessons.title,
+            course_id: T.lessons.courseId,
+            course_title: T.courses.title,
+          })
+          .from(T.submissions)
+          .innerJoin(T.assignments, eq(T.assignments.id, T.submissions.assignmentId))
+          .innerJoin(T.lessons, eq(T.lessons.id, T.assignments.lessonId))
+          .innerJoin(T.courses, eq(T.courses.id, T.lessons.courseId))
+          .innerJoin(studentProfile, eq(studentProfile.id, T.submissions.studentId))
+          .where(and(isNull(T.submissions.gradedAt), inArray(T.lessons.courseId, courseIds)))
+          .orderBy(asc(T.submissions.submittedAt)),
+        db
+          .select({
+            id: T.assessmentAttempts.id,
+            submitted_at: T.assessmentAttempts.submittedAt,
+            score: T.assessmentAttempts.score,
+            max_score: T.assessmentAttempts.maxScore,
+            a_id: T.assessments.id,
+            a_title: T.assessments.title,
+            a_kind: T.assessments.kind,
+            course_id: T.assessments.courseId,
+            course_title: T.courses.title,
+            batch_name: T.batches.name,
+            student_name: studentProfile.fullName,
+            published_at: T.attemptGrades.publishedAt,
+            review_status: T.attemptAiReviews.status,
+          })
+          .from(T.assessmentAttempts)
+          .innerJoin(T.assessments, eq(T.assessments.id, T.assessmentAttempts.assessmentId))
+          .innerJoin(T.courses, eq(T.courses.id, T.assessments.courseId))
+          .leftJoin(T.batches, eq(T.batches.id, T.assessments.batchId))
+          .innerJoin(studentProfile, eq(studentProfile.id, T.assessmentAttempts.studentId))
+          .leftJoin(T.attemptGrades, eq(T.attemptGrades.attemptId, T.assessmentAttempts.id))
+          .leftJoin(T.attemptAiReviews, eq(T.attemptAiReviews.attemptId, T.assessmentAttempts.id))
+          .where(and(inArray(T.assessments.courseId, courseIds), isNull(T.attemptGrades.publishedAt)))
+          .orderBy(asc(T.assessmentAttempts.submittedAt)),
+      ])
+    : [[], []];
+  const fileCounts = attemptRows.length
+    ? await db
+        .select({ id: T.assessmentAttemptFiles.attemptId, n: count() })
+        .from(T.assessmentAttemptFiles)
+        .where(inArray(T.assessmentAttemptFiles.attemptId, attemptRows.map((r) => r.id)))
+        .groupBy(T.assessmentAttemptFiles.attemptId)
+    : [];
+  const pagesBy = new Map(fileCounts.map((f) => [f.id, f.n]));
 
-  // Filter to this teacher's courses
-  const { data: teacherCourses } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id);
-  const myCourseIds = new Set((teacherCourses ?? []).map((r) => r.course_id as string));
-
-  // Test and quiz attempts whose result isn't published yet, in this teacher's courses only.
-  const { data: attempts } = await supabase
-    .from("assessment_attempts")
-    .select("id, submitted_at, score, max_score, assessment:assessments(id, title, kind, course_id, course:courses(title), batch:batches(name)), student:students(profile:profiles(full_name)), assessment_attempt_files(count), grade:attempt_grades(published_at), review:attempt_ai_reviews(status)")
-    .order("submitted_at");
+  const toMark = attemptRows.map((r) => ({
+    id: r.id,
+    submitted_at: r.submitted_at.toISOString(),
+    score: r.score,
+    max_score: r.max_score,
+    assessment: { id: r.a_id, title: r.a_title, kind: r.a_kind, course_id: r.course_id, course: { title: r.course_title }, batch: r.batch_name ? { name: r.batch_name } : null },
+    student: { profile: { full_name: r.student_name } },
+    assessment_attempt_files: [{ count: pagesBy.get(r.id) ?? 0 }],
+    grade: { published_at: null as string | null },
+    review: r.review_status ? { status: r.review_status } : null,
+  }));
+  const mine = subRows.map((r) => ({
+    id: r.id,
+    file_path: r.file_path,
+    submitted_at: r.submitted_at.toISOString(),
+    marks: r.marks,
+    feedback: r.feedback,
+    student: { profile: { full_name: r.student_name } },
+    assignment: { id: r.assignment_id, instructions: r.instructions, max_marks: r.max_marks, lesson: { title: r.lesson_title, course_id: r.course_id, courses: { title: r.course_title } } },
+  }));
   const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
   type AttemptAssessment = { id: string; title: string; kind: string; course_id: string; course: unknown; batch: unknown };
-  const toMark = (attempts ?? []).filter((t) => {
-    const a = one(t.assessment as AttemptAssessment | AttemptAssessment[] | null);
-    const grade = one(t.grade as { published_at: string | null } | { published_at: string | null }[] | null);
-    return a && myCourseIds.has(a.course_id) && !grade?.published_at;
-  });
-
-  const mine = (submissions ?? []).filter((s) => {
-    const asgn = Array.isArray(s.assignment) ? s.assignment[0] : s.assignment;
-    const lesson = asgn ? (Array.isArray((asgn as { lesson: unknown }).lesson) ? ((asgn as { lesson: unknown[] }).lesson[0] as { course_id: string }) : (asgn as unknown as { lesson: { course_id: string } | null }).lesson) : null;
-    return lesson && myCourseIds.has(lesson.course_id);
-  });
 
   return (
     <>

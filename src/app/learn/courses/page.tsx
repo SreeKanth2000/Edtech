@@ -4,7 +4,8 @@ import Link from "@/components/app-link";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { ButtonLink } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { desc, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
 
 export const metadata: Metadata = { title: "My courses" };
 
@@ -19,18 +20,13 @@ type Course = {
 
 export default async function MyCourses() {
   const user = await requireRole("student");
-  const supabase = await createClient();
-
-  const { data: rows } = await supabase
-    .from("enrolments")
-    .select("id, course:courses(id, slug, title, subject, qualification_id)")
-    .eq("student_id", user.id)
-    .order("created_at", { ascending: false });
-
-  const courses: Course[] = (rows ?? []).map((r) => {
-    const c = Array.isArray(r.course) ? r.course[0] : r.course;
-    return { ...c, enrolment_id: r.id } as Course;
-  });
+  const C = t.courses;
+  const courses: Course[] = await getDb()
+    .select({ id: C.id, slug: C.slug, title: C.title, subject: C.subject, qualification_id: C.qualificationId, enrolment_id: t.enrolments.id })
+    .from(t.enrolments)
+    .innerJoin(C, eq(C.id, t.enrolments.courseId))
+    .where(eq(t.enrolments.studentId, user.id))
+    .orderBy(desc(t.enrolments.createdAt));
 
   return (
     <>

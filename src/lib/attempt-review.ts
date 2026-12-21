@@ -1,7 +1,8 @@
 import "server-only";
 import { AiError, evaluateAttempt, isAiConfigured, type AnswerPage, type AttemptQuestion } from "@/lib/ai";
 import { readStoredFile } from "@/lib/student-uploads";
-import { createAdminClient } from "@/lib/supabase/server";
+import { and, asc, eq, inArray, lt, or } from "drizzle-orm";
+import { getDb, t } from "@/db";
 
 /** Keeps one request well under the API's 32 MB limit once files are base64-encoded. */
 const MAX_TOTAL_PAGE_BYTES = 18 * 1024 * 1024;
@@ -11,64 +12,69 @@ export const AI_REVIEW_NOT_SET_UP = "AI isn't set up yet, so this attempt wasn't
 /**
  * Has the AI suggest marks and comments for one attempt and stores them in
  * attempt_ai_reviews, which only the course's teachers can read. Runs with the
- * service role, so callers must check who is asking first. Never throws: a
+ * server's own access, so callers must check who is asking first. Never throws: a
  * problem is saved as the review's error for the teacher to see.
  */
 export async function runAiReview(attemptId: string): Promise<void> {
-  const admin = createAdminClient();
+  const db = getDb();
+  const R = t.attemptAiReviews;
 
   if (!isAiConfigured()) {
-    await admin
-      .from("attempt_ai_reviews")
-      .upsert({ attempt_id: attemptId, status: "skipped", error: AI_REVIEW_NOT_SET_UP, updated_at: new Date().toISOString() });
+    const skipped = { status: "skipped" as const, error: AI_REVIEW_NOT_SET_UP, updatedAt: new Date() };
+    await db.insert(R).values({ attemptId, ...skipped }).onConflictDoUpdate({ target: R.attemptId, set: skipped });
     return;
   }
 
-  // Only one review of an attempt at a time.
-  const { data: claimed, error: claimErr } = await admin.rpc("claim_ai_review", { p_attempt: attemptId });
-  if (claimErr) {
-    console.error("claim_ai_review", claimErr);
-    return;
-  }
-  if (!claimed) return;
+  // claim_ai_review: only one review of an attempt at a time (a stuck one is retried after 3 minutes).
+  await db.insert(R).values({ attemptId }).onConflictDoNothing();
+  const claimed = await db
+    .update(R)
+    .set({ status: "running", error: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(R.attemptId, attemptId),
+        or(inArray(R.status, ["pending", "failed", "skipped"]), and(eq(R.status, "running"), lt(R.updatedAt, new Date(Date.now() - 3 * 60_000)))),
+      ),
+    )
+    .returning({ id: R.attemptId });
+  if (claimed.length === 0) return;
 
-  const finish = (fields: Record<string, unknown>) =>
-    admin
-      .from("attempt_ai_reviews")
-      .update({ ...fields, updated_at: new Date().toISOString() })
-      .eq("attempt_id", attemptId);
+  const finish = (fields: Partial<typeof R.$inferInsert>) =>
+    db.update(R).set({ ...fields, updatedAt: new Date() }).where(eq(R.attemptId, attemptId));
 
   try {
-    const { data: attempt } = await admin
-      .from("assessment_attempts")
-      .select("id, assessment_id, answers")
-      .eq("id", attemptId)
-      .maybeSingle();
+    const attempt = await db
+      .select({ id: t.assessmentAttempts.id, assessment_id: t.assessmentAttempts.assessmentId, answers: t.assessmentAttempts.answers })
+      .from(t.assessmentAttempts)
+      .where(eq(t.assessmentAttempts.id, attemptId))
+      .get();
     if (!attempt) throw new AiError("The attempt no longer exists.");
 
-    const [{ data: questions }, { data: files }] = await Promise.all([
-      admin
-        .from("assessment_questions")
-        .select("id, type, prompt, options, answer, marks")
-        .eq("assessment_id", attempt.assessment_id)
-        .order("position"),
-      admin
-        .from("assessment_attempt_files")
-        .select("storage_path, file_name, content_type, size_bytes")
-        .eq("attempt_id", attemptId)
-        .order("storage_path"),
+    const Q = t.assessmentQuestions;
+    const F = t.assessmentAttemptFiles;
+    const [questions, files] = await Promise.all([
+      db
+        .select({ id: Q.id, type: Q.type, prompt: Q.prompt, options: Q.options, answer: Q.answer, marks: Q.marks })
+        .from(Q)
+        .where(eq(Q.assessmentId, attempt.assessment_id))
+        .orderBy(asc(Q.position)),
+      db
+        .select({ storage_path: F.storagePath, file_name: F.fileName, content_type: F.contentType, size_bytes: F.sizeBytes })
+        .from(F)
+        .where(eq(F.attemptId, attemptId))
+        .orderBy(asc(F.storagePath)),
     ]);
 
     const pages: AnswerPage[] = [];
     const notRead: string[] = [];
     let total = 0;
-    for (const f of files ?? []) {
+    for (const f of files) {
       const size = Number(f.size_bytes);
       if (total + size > MAX_TOTAL_PAGE_BYTES) {
         notRead.push(f.file_name as string);
         continue;
       }
-      const data = await readStoredFile("tests", f.storage_path as string);
+      const data = await readStoredFile(f.storage_path);
       if (!data) {
         notRead.push(f.file_name as string);
         continue;
@@ -78,7 +84,7 @@ export async function runAiReview(attemptId: string): Promise<void> {
     }
 
     const review = await evaluateAttempt({
-      questions: (questions ?? []) as AttemptQuestion[],
+      questions: questions as AttemptQuestion[],
       answers: (attempt.answers as Record<string, string>) ?? {},
       pages,
     });

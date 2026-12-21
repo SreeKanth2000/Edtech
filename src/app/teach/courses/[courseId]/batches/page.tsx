@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { asc, eq, inArray } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { teaches } from "@/lib/permissions";
 import { BatchManager } from "./batch-manager";
 
 export const metadata: Metadata = { title: "Batches" };
@@ -10,28 +12,24 @@ export const metadata: Metadata = { title: "Batches" };
 export default async function BatchesPage({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = await params;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!ct) notFound();
-
-  const [{ data: course }, { data: batches }, { data: enrolments }] = await Promise.all([
-    supabase.from("courses").select("title").eq("id", courseId).single(),
-    supabase.from("batches").select("id, name, batch_members(student_id)").eq("course_id", courseId).order("name"),
-    supabase.from("enrolments").select("student_id, student:students(profile:profiles(full_name))").eq("course_id", courseId),
+  const [course, batchRows, enrolments] = await Promise.all([
+    db.select({ title: t.courses.title }).from(t.courses).where(eq(t.courses.id, courseId)).get(),
+    db.select({ id: t.batches.id, name: t.batches.name }).from(t.batches).where(eq(t.batches.courseId, courseId)).orderBy(asc(t.batches.name)),
+    db
+      .select({ student_id: t.enrolments.studentId, full_name: t.profiles.fullName })
+      .from(t.enrolments)
+      .innerJoin(t.profiles, eq(t.profiles.id, t.enrolments.studentId))
+      .where(eq(t.enrolments.courseId, courseId)),
   ]);
+  const members = batchRows.length
+    ? await db.select().from(t.batchMembers).where(inArray(t.batchMembers.batchId, batchRows.map((b) => b.id)))
+    : [];
+  const batches = batchRows.map((b) => ({ ...b, batch_members: members.filter((m) => m.batchId === b.id).map((m) => ({ student_id: m.studentId })) }));
 
-  const one = <T,>(x: T | T[] | null): T | null => (Array.isArray(x) ? (x[0] ?? null) : x);
-  const students = (enrolments ?? []).map((e) => {
-    const s = one(e.student as { profile: unknown } | { profile: unknown }[] | null);
-    const p = one(s?.profile as { full_name: string } | { full_name: string }[] | null);
-    return { id: e.student_id as string, name: p?.full_name || "Unnamed student" };
-  });
+  const students = enrolments.map((e) => ({ id: e.student_id, name: e.full_name || "Unnamed student" }));
 
   return (
     <>
@@ -39,11 +37,7 @@ export default async function BatchesPage({ params }: { params: Promise<{ course
       <BatchManager
         courseId={courseId}
         students={students}
-        batches={(batches ?? []).map((b) => ({
-          id: b.id as string,
-          name: b.name as string,
-          members: ((b.batch_members as { student_id: string }[] | null) ?? []).map((m) => m.student_id),
-        }))}
+        batches={batches.map((b) => ({ id: b.id, name: b.name, members: b.batch_members.map((m) => m.student_id) }))}
       />
     </>
   );

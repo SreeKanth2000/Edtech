@@ -3,31 +3,52 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { count, desc, eq } from "drizzle-orm";
+import { getDb, t as T } from "@/db";
+import { teaches } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "Assessments" };
 
 export default async function AssessmentsPage({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = await params;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
+  // Only a teacher assigned to this course.
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!ct) notFound();
-
-  const [{ data: course }, { data: assessments }] = await Promise.all([
-    supabase.from("courses").select("title").eq("id", courseId).single(),
-    supabase
-      .from("assessments")
-      .select("id, title, kind, status, created_at, chapter:chapters(title), batch:batches(name), assessment_questions(count), assessment_attempts(count)")
-      .eq("course_id", courseId)
-      .order("created_at", { ascending: false }),
+  const A = T.assessments;
+  const [course, rows, qCounts, aCounts] = await Promise.all([
+    db.select({ title: T.courses.title }).from(T.courses).where(eq(T.courses.id, courseId)).get(),
+    db
+      .select({ id: A.id, title: A.title, kind: A.kind, status: A.status, created_at: A.createdAt, chapter_title: T.chapters.title, batch_name: T.batches.name })
+      .from(A)
+      .innerJoin(T.chapters, eq(T.chapters.id, A.chapterId))
+      .leftJoin(T.batches, eq(T.batches.id, A.batchId))
+      .where(eq(A.courseId, courseId))
+      .orderBy(desc(A.createdAt)),
+    db
+      .select({ id: T.assessmentQuestions.assessmentId, n: count() })
+      .from(T.assessmentQuestions)
+      .innerJoin(A, eq(A.id, T.assessmentQuestions.assessmentId))
+      .where(eq(A.courseId, courseId))
+      .groupBy(T.assessmentQuestions.assessmentId),
+    db
+      .select({ id: T.assessmentAttempts.assessmentId, n: count() })
+      .from(T.assessmentAttempts)
+      .innerJoin(A, eq(A.id, T.assessmentAttempts.assessmentId))
+      .where(eq(A.courseId, courseId))
+      .groupBy(T.assessmentAttempts.assessmentId),
   ]);
+  const qBy = new Map(qCounts.map((r) => [r.id, r.n]));
+  const aBy = new Map(aCounts.map((r) => [r.id, r.n]));
+  const assessments = rows.map((r) => ({
+    ...r,
+    created_at: r.created_at.toISOString(),
+    chapter: { title: r.chapter_title },
+    batch: r.batch_name ? { name: r.batch_name } : null,
+    assessment_questions: [{ count: qBy.get(r.id) ?? 0 }],
+    assessment_attempts: [{ count: aBy.get(r.id) ?? 0 }],
+  }));
 
   const one = <T,>(x: T | T[] | null): T | null => (Array.isArray(x) ? (x[0] ?? null) : x);
 

@@ -6,6 +6,7 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
+    files: ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
     // React Compiler advisories that arrived with eslint-config-next 16. The project
     // doesn't use the compiler, and the 3D scene mutates three.js objects inside
     // useFrame by design (react-three-fiber's model), so these warn instead of fail.
@@ -17,7 +18,12 @@ const eslintConfig = defineConfig([
       "react-hooks/purity": "warn",
     },
   },
-  globalIgnores(["node_modules/**", ".next/**", ".next-*/**", "out/**", "build/**", "next-env.d.ts"]),
+  {
+    // CommonJS build scripts (scripts/brand) load modules with require() by design.
+    files: ["**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  globalIgnores(["node_modules/**", ".next/**", ".next-*/**", ".open-next/**", ".wrangler/**", ".data/**", ".claude/**", "out/**", "build/**", "next-env.d.ts"]),
 ]);
 
 export default eslintConfig;

@@ -13,13 +13,15 @@ database, so adding a board or subject means new content, not new code.
 
 | Layer | Choice |
 | --- | --- |
-| App | Next.js 15 (App Router), TypeScript, Tailwind CSS 4 |
-| Database, auth, files | Supabase (Postgres + Row Level Security, Auth, Storage) |
+| App | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| Database | Cloudflare D1 (SQLite) with Drizzle ORM; a local SQLite file in development |
+| Auth | Better Auth (email + password, Google, phone OTP) |
+| Files | Cloudflare R2, private, via short-lived signed links |
 | Payments | Razorpay (Milestone 4) |
 | Video | Cloudflare Stream |
 | AI (tutor, question writing, marking feedback) | AI model API, with a monthly spend limit |
 | SMS (parent consent OTP) | MSG91 |
-| Hosting | Vercel |
+| Hosting | Cloudflare Workers (OpenNext adapter) |
 
 ## Roles
 
@@ -29,7 +31,7 @@ database, so adding a board or subject means new content, not new code.
 - **Teacher**: created by an admin; sees only assigned courses and their students.
 - **Admin**: full access.
 
-Every rule is enforced in the database with Row Level Security, not just in the UI.
+Every rule is enforced on the server in one permissions module (`src/lib/permissions.ts`), not just in the UI. See `docs/SECURITY_MIGRATION.md`.
 
 ## Getting started
 
@@ -40,32 +42,19 @@ npm install
 cp .env.example .env.local
 ```
 
-### 2. Create the Supabase project
+### 2. Create the local database
 
-1. Create a project at [supabase.com](https://supabase.com) (region: Mumbai).
-2. Copy the project URL, anon key and service role key into `.env.local`.
-3. Run the migration: open **SQL Editor**, paste
-   `supabase/migrations/20261206000001_init.sql`, run it. (Or with the Supabase CLI:
-   `supabase link` then `supabase db push`.)
-4. Run `supabase/migrations/20261207000001_curriculum.sql` and then
-   `supabase/migrations/20261208000001_qualification_summary.sql` the same way (migrations run in
-   file-name order).
-5. Load the syllabus and content: `npm run content:import` (only approved questions and
-   diagrams). On a test database, `npm run content:import -- --drafts` loads the drafts too.
-6. Optional, for local testing only: run `supabase/seed.sql` for sample courses.
+```bash
+npm run db:migrate:local      # creates .data/local.db with every table
+npm run content:import        # syllabus + approved questions and diagrams
+```
 
-### 3. Configure Supabase Auth
+On a test database, `npm run content:import -- --drafts` loads the drafts too.
 
-In **Authentication → URL Configuration**:
+### 3. Fill in .env.local
 
-- Site URL: `http://localhost:3000` (your real domain in production)
-- Redirect URLs: `http://localhost:3000/auth/callback`, `https://your-domain/auth/callback`
-
-In **Authentication → Providers**:
-
-- **Email**: on. Keep "Confirm email" on for production.
-- **Google**: add a Google OAuth client ID and secret.
-- **Phone** (mobile OTP login): needs an SMS provider configured in Supabase.
+At minimum set `BETTER_AUTH_SECRET` (any long random string). Google sign-in, email,
+SMS and file uploads each switch on when their keys are set; see `.env.example`.
 
 ### 4. Run
 
@@ -79,24 +68,15 @@ consent codes are printed in the terminal running `npm run dev`.
 
 ### 5. Make yourself an admin
 
-Sign up once, then in the Supabase SQL Editor:
+Sign up once, then:
 
-```sql
-update public.profiles set role = 'admin'
-where id = (select id from auth.users where email = 'you@example.com');
-
--- Remove the student row created at sign-up:
-delete from public.students
-where profile_id = (select id from auth.users where email = 'you@example.com');
+```bash
+npm run db:set-role -- you@example.com admin
+npm run db:set-role -- someone@example.com teacher
 ```
 
-To make a teacher (until the admin UI exists, Milestone 6):
-
-```sql
-update public.profiles set role = 'teacher' where id = '<user id>';
-insert into public.teachers (profile_id, subjects) values ('<user id>', '{Mathematics}');
-delete from public.students where profile_id = '<user id>';
-```
+Add `--staging` or `--production` to change a deployed database (needs `npx wrangler login`).
+After that, admins change roles from **Admin → Teachers**.
 
 ## Project structure
 
@@ -105,18 +85,18 @@ src/
   app/
     (auth)/            login, signup, password reset + server actions
     (site)/[page]/     public placeholder pages (Milestone 2)
-    auth/callback/     Google / email-link landing
+    api/auth/          Better Auth (email, Google, phone OTP, reset)
     onboarding/consent parent consent by SMS OTP
     learn/             student app
     teach/             teacher app
     admin/             admin panel
   components/          UI primitives, app shell
   config/brand.ts      brand name and contact details (one place to rebrand)
-  lib/                 auth guards, Supabase clients, money, phone, SMS
-  middleware.ts        session refresh + login redirect for app areas
-supabase/
-  migrations/          database schema, RLS policies, storage buckets
-  seed.sql             sample data for development
+  db/                  Drizzle schema and database drivers (D1 / local SQLite)
+  lib/                 auth, permissions, data queries, R2, money, phone, SMS
+  proxy.ts             login redirect for app areas
+drizzle/migrations/    database schema (applied to D1 and the local file)
+supabase/              the old Postgres schema, kept for reference only
 ```
 
 ## Rebranding
@@ -153,7 +133,6 @@ must be checked against each board's current published syllabus before launch.
 
 ## Deploying
 
-Push to GitHub, import the repo in Vercel, add the variables from `.env.example`, and
-add the production `/auth/callback` URL in Supabase. When you turn on parent consent
+See `docs/DEPLOY_CLOUDFLARE.md` for environments, secrets and the deploy steps. When you turn on parent consent
 (`REQUIRE_PARENT_CONSENT=true`), also set `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID` (a
 DLT-approved OTP template): in production, consent SMS fails loudly if these are missing.

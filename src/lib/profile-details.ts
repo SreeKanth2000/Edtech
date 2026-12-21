@@ -1,5 +1,6 @@
 import "server-only";
-import { createClient } from "@/lib/supabase/server";
+import { eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
 
 export type MyDetails = {
   firstName: string;
@@ -22,23 +23,18 @@ export async function getMyDetails(
   fullName: string,
   student = false,
 ): Promise<{ details: MyDetails; complete: boolean }> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("profile_details")
-    .select("first_name, last_name, mobile, parent_mobile, school_name, grade, syllabus, city")
-    .eq("profile_id", userId)
-    .maybeSingle();
+  const data = await getDb().select().from(t.profileDetails).where(eq(t.profileDetails.profileId, userId)).get();
 
   const [first, ...rest] = fullName.includes("@") ? [""] : fullName.trim().split(/\s+/);
   const details: MyDetails = {
-    firstName: (data?.first_name as string | null) ?? first ?? "",
-    lastName: (data?.last_name as string | null) ?? rest.join(" "),
-    mobile: (data?.mobile as string | null) ?? null,
-    parentMobile: (data?.parent_mobile as string | null) ?? null,
-    schoolName: (data?.school_name as string | null) ?? "",
-    grade: (data?.grade as string | null) ?? "",
-    syllabus: (data?.syllabus as string | null) ?? "",
-    city: (data?.city as string | null) ?? "",
+    firstName: (data?.firstName ?? null) ?? first ?? "",
+    lastName: (data?.lastName ?? null) ?? rest.join(" "),
+    mobile: (data?.mobile ?? null) ?? null,
+    parentMobile: (data?.parentMobile ?? null) ?? null,
+    schoolName: (data?.schoolName ?? null) ?? "",
+    grade: (data?.grade ?? null) ?? "",
+    syllabus: (data?.syllabus ?? null) ?? "",
+    city: (data?.city ?? null) ?? "",
   };
   const complete = Boolean(
     details.firstName &&

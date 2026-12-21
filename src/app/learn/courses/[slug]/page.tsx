@@ -3,7 +3,11 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { and, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { isEnrolled } from "@/lib/permissions";
+import { chaptersWithLessons } from "@/lib/data/courses";
+import { studentAssessments, studentAttemptsWithPublishedGrades } from "@/lib/data/assessments";
 
 export const metadata: Metadata = { title: "Course" };
 
@@ -27,46 +31,32 @@ type Chapter = {
 export default async function CoursePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const user = await requireRole("student");
-  const supabase = await createClient();
+  const db = getDb();
+  const C = t.courses;
 
-  // Verify enrolment and fetch course
-  const { data: course } = await supabase
-    .from("courses")
-    .select("id, title, subject, qualification_id, description")
-    .eq("slug", slug)
-    .eq("status", "published")
-    .single();
+  const course = await db
+    .select({ id: C.id, title: C.title, subject: C.subject, qualification_id: C.qualificationId, description: C.description })
+    .from(C)
+    .where(and(eq(C.slug, slug), eq(C.status, "published")))
+    .get();
   if (!course) notFound();
+  // Not enrolled (or expired) → 404, so nothing about the course leaks.
+  if (!(await isEnrolled(db, { id: user.id, role: user.role }, course.id))) notFound();
 
-  const { data: enrolment } = await supabase
-    .from("enrolments")
-    .select("id")
-    .eq("student_id", user.id)
-    .eq("course_id", course.id)
-    .single();
-  if (!enrolment) notFound(); // not enrolled → 404 (no info leak)
+  const [chapters, progress] = await Promise.all([
+    chaptersWithLessons(db, course.id),
+    db
+      .select({ lesson_id: t.lessonProgress.lessonId })
+      .from(t.lessonProgress)
+      .where(and(eq(t.lessonProgress.studentId, user.id), eq(t.lessonProgress.completed, true))),
+  ]);
+  const done = new Set(progress.map((p) => p.lesson_id));
 
-  // Chapters and lessons
-  const { data: chapters } = await supabase
-    .from("chapters")
-    .select("id, title, position, lessons(id, title, kind, duration_sec, is_free_preview, position)")
-    .eq("course_id", course.id)
-    .order("position")
-    .order("position", { referencedTable: "lessons" });
-
-  // Progress: which lessons has this student completed?
-  const { data: progress } = await supabase
-    .from("lesson_progress")
-    .select("lesson_id")
-    .eq("student_id", user.id)
-    .eq("completed", true);
-  const done = new Set((progress ?? []).map((p) => p.lesson_id as string));
-
-  const chapterList: Chapter[] = (chapters ?? []).map((ch) => ({
+  const chapterList: Chapter[] = chapters.map((ch) => ({
     id: ch.id,
     title: ch.title,
     position: ch.position,
-    lessons: ((ch.lessons as Lesson[] | null) ?? []).map((l) => ({
+    lessons: ch.lessons.map((l) => ({
       ...l,
       completed: done.has(l.id),
     })),
@@ -79,11 +69,11 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
 
   // Published assessments for this student (RLS limits them to their batch), plus any already taken.
-  const [{ data: assessments }, { data: attempts }] = await Promise.all([
-    supabase.from("assessments").select("id, title, kind, chapter:chapters(title)").eq("course_id", course.id).order("published_at", { ascending: false }),
-    supabase.from("assessment_attempts").select("assessment_id, grade:attempt_grades(final_score, final_max, published_at)").eq("student_id", user.id),
+  const [assessments, attempts] = await Promise.all([
+    studentAssessments(db, user.id, course.id),
+    studentAttemptsWithPublishedGrades(db, user.id),
   ]);
-  const attemptBy = new Map((attempts ?? []).map((t) => [t.assessment_id as string, t]));
+  const attemptBy = new Map(attempts.map((a) => [a.assessment_id, a]));
 
   return (
     <>

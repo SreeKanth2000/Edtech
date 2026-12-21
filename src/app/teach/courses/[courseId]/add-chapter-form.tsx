@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { addChapter } from "@/app/teach/actions";
 
-export function AddChapterForm({ courseId, nextPosition }: { courseId: string; nextPosition: number }) {
+export function AddChapterForm({ courseId }: { courseId: string }) {
   const [title, setTitle] = useState("");
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -14,13 +14,8 @@ export function AddChapterForm({ courseId, nextPosition }: { courseId: string; n
     if (!title.trim()) return;
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: err } = await supabase.from("chapters").insert({
-        course_id: courseId,
-        title: title.trim(),
-        position: nextPosition,
-      });
-      if (err) { setError(err.message); return; }
+      const res = await addChapter(courseId, title);
+      if (!res.ok) { setError(res.error); return; }
       setTitle("");
       router.refresh();
     });

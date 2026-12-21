@@ -37,7 +37,9 @@ export function safeNext(next: unknown, fallback = "/"): string {
 
 /** The signed-in user with their role, or null. Cached for one request. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const session = await getAuth().api.getSession({ headers: await headers() });
+  // Read the request first: it marks the page dynamic before anything touches the database.
+  const requestHeaders = await headers();
+  const session = await getAuth().api.getSession({ headers: requestHeaders });
   if (!session) return null;
   const { user } = session;
 

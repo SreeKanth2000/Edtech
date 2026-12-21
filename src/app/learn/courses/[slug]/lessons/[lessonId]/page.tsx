@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "@/components/app-link";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { and, asc, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { canReadLesson } from "@/lib/permissions";
 import { MarkCompleteButton } from "./mark-complete-button";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
 import { isAiConfigured } from "@/lib/ai";
@@ -17,50 +19,45 @@ export default async function LessonPage({
 }) {
   const { slug, lessonId } = await params;
   const user = await requireRole("student");
-  const supabase = await createClient();
+  const db = getDb();
+  const L = t.lessons;
 
-  // Fetch lesson (RLS ensures it belongs to a course this student is in)
-  const { data: lesson } = await supabase
-    .from("lessons")
-    .select(
-      "id, title, kind, body, video_playback_id, duration_sec, is_free_preview, course_id, chapter_id, courses(id, slug, title, qualification_id, subject)"
-    )
-    .eq("id", lessonId)
-    .single();
-  if (!lesson) notFound();
+  const row = await db
+    .select({
+      id: L.id,
+      title: L.title,
+      kind: L.kind,
+      body: L.body,
+      video_playback_id: L.videoPlaybackId,
+      duration_sec: L.durationSec,
+      is_free_preview: L.isFreePreview,
+      course_id: L.courseId,
+      chapter_id: L.chapterId,
+      course: { id: t.courses.id, slug: t.courses.slug, title: t.courses.title, status: t.courses.status },
+    })
+    .from(L)
+    .innerJoin(t.courses, eq(t.courses.id, L.courseId))
+    .where(eq(L.id, lessonId))
+    .get();
+  if (!row || row.course.slug !== slug) notFound();
+  // Enrolled (unexpired), or a free preview of a published course; anything else is a 404.
+  if (!(await canReadLesson(db, { id: user.id, role: user.role }, { courseId: row.course_id, isFreePreview: row.is_free_preview }))) notFound();
+  const lesson = row;
+  const course = row.course;
 
-  const course = Array.isArray(lesson.courses) ? lesson.courses[0] : lesson.courses;
-  if (!course || course.slug !== slug) notFound();
-
-  // Confirm enrolment (or free-preview access)
-  if (!lesson.is_free_preview) {
-    const { data: enrolment } = await supabase
-      .from("enrolments")
-      .select("id")
-      .eq("student_id", user.id)
-      .eq("course_id", course.id)
-      .single();
-    if (!enrolment) notFound();
-  }
-
-  // Progress for this lesson
-  const { data: progress } = await supabase
-    .from("lesson_progress")
-    .select("completed")
-    .eq("student_id", user.id)
-    .eq("lesson_id", lessonId)
-    .single();
+  const [progress, siblings] = await Promise.all([
+    db
+      .select({ completed: t.lessonProgress.completed })
+      .from(t.lessonProgress)
+      .where(and(eq(t.lessonProgress.studentId, user.id), eq(t.lessonProgress.lessonId, lessonId)))
+      .get(),
+    db.select({ id: L.id, title: L.title, position: L.position }).from(L).where(eq(L.chapterId, lesson.chapter_id)).orderBy(asc(L.position)),
+  ]);
   const isCompleted = progress?.completed === true;
 
-  // Prev / next lesson in this chapter
-  const { data: siblings } = await supabase
-    .from("lessons")
-    .select("id, title, position")
-    .eq("chapter_id", lesson.chapter_id)
-    .order("position");
-  const idx = (siblings ?? []).findIndex((l) => l.id === lessonId);
-  const prev = idx > 0 ? siblings![idx - 1] : null;
-  const next = idx >= 0 && idx < (siblings ?? []).length - 1 ? siblings![idx + 1] : null;
+  const idx = siblings.findIndex((l) => l.id === lessonId);
+  const prev = idx > 0 ? siblings[idx - 1] : null;
+  const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">

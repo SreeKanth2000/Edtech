@@ -6,7 +6,8 @@ import { extractText, getDocumentProxy } from "unpdf";
 import { requireRole } from "@/lib/auth";
 import { deleteObject, getObjectBytes, headObject, presignUpload, R2NotConfiguredError } from "@/lib/r2";
 import { chunkPage, cleanPageText } from "@/lib/resources/chunk";
-import { createClient } from "@/lib/supabase/server";
+import { count, eq } from "drizzle-orm";
+import { getDb, t, type Db } from "@/db";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -34,8 +35,8 @@ class UserError extends Error {}
 /** Every action starts here: only admins get past it (others are redirected). */
 async function admin() {
   const user = await requireRole("admin");
-  const supabase = await createClient();
-  return { user, supabase };
+  const db = await getDb();
+  return { user, db };
 }
 
 function message(err: unknown, fallback = "Something went wrong. Please try again.") {
@@ -53,22 +54,27 @@ const safeName = (name: string) =>
     .replace(/\s+/g, "-")
     .slice(0, 120) || "file";
 
-type Supabase = Awaited<ReturnType<typeof admin>>["supabase"];
-
-async function loadResource(supabase: Supabase, id: string) {
-  const { data, error } = await supabase
-    .from("resources")
-    .select("id, kind, storage_key, status, pages_total, pages_done")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new UserError("Resource not found.");
-  return data as { id: string; kind: "pdf" | "image"; storage_key: string; status: string; pages_total: number | null; pages_done: number };
+async function loadResource(db: Db, id: string) {
+  const row = await db
+    .select({
+      id: t.resources.id,
+      kind: t.resources.kind,
+      storageKey: t.resources.storageKey,
+      status: t.resources.status,
+      pagesTotal: t.resources.pagesTotal,
+      pagesDone: t.resources.pagesDone,
+    })
+    .from(t.resources)
+    .where(eq(t.resources.id, id))
+    .get();
+  if (!row) throw new UserError("Resource not found.");
+  return row;
 }
 
-async function update(supabase: Supabase, id: string, fields: Record<string, unknown>) {
-  const { error } = await supabase.from("resources").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) throw error;
+type ResourceFields = Partial<Omit<typeof t.resources.$inferInsert, "id">>;
+
+async function update(db: Db, id: string, fields: ResourceFields) {
+  await db.update(t.resources).set({ ...fields, updatedAt: new Date() }).where(eq(t.resources.id, id));
 }
 
 // ---------- Upload ----------
@@ -86,7 +92,7 @@ export async function startUpload(input: {
   size: number;
 }): Promise<Result<{ id: string; uploadUrl: string }>> {
   try {
-    const { user, supabase } = await admin();
+    const { user, db } = await admin();
     const title = input.title.trim();
     const subject = input.subject.trim();
     const grade = input.grade.trim();
@@ -98,23 +104,22 @@ export async function startUpload(input: {
     if (!(input.size > 0) || input.size > MAX_BYTES) return { ok: false, error: "Files must be between 1 byte and 100 MB." };
 
     const id = crypto.randomUUID();
-    const storageKey = `resources/${id}/${safeName(input.fileName)}`;
+    const storageKey = `library/${id}/${safeName(input.fileName)}`;
     const uploadUrl = await presignUpload(storageKey, input.contentType);
 
-    const { error } = await supabase.from("resources").insert({
+    await db.insert(t.resources).values({
       id,
       title,
       subject,
       grade,
       kind,
-      file_name: input.fileName.slice(0, 255),
-      content_type: input.contentType,
-      size_bytes: input.size,
-      storage_key: storageKey,
+      fileName: input.fileName.slice(0, 255),
+      contentType: input.contentType,
+      sizeBytes: input.size,
+      storageKey,
       status: "uploading",
-      uploaded_by: user.id,
+      uploadedBy: user.id,
     });
-    if (error) throw error;
     revalidatePath(PATH);
     return { ok: true, id, uploadUrl };
   } catch (err) {
@@ -125,22 +130,22 @@ export async function startUpload(input: {
 /** Step 2: confirms the file reached the bucket, then queues it for processing. */
 export async function finishUpload(id: string): Promise<Result> {
   try {
-    const { supabase } = await admin();
-    const r = await loadResource(supabase, id);
+    const { db } = await admin();
+    const r = await loadResource(db, id);
     if (r.status !== "uploading") return { ok: true };
-    const head = await headObject(r.storage_key);
+    const head = await headObject(r.storageKey);
     if (!head) {
-      await update(supabase, id, { status: "failed", error: "The file never reached storage. Delete this entry and upload again." });
+      await update(db!, id, { status: "failed", error: "The file never reached storage. Delete this entry and upload again." });
       revalidatePath(PATH);
       return { ok: false, error: "The upload didn't reach storage. Check the R2 bucket's CORS settings allow this site, then try again." };
     }
     if (head.size > MAX_BYTES) {
-      await deleteObject(r.storage_key);
-      await update(supabase, id, { status: "failed", error: "File is larger than 100 MB." });
+      await deleteObject(r.storageKey);
+      await update(db!, id, { status: "failed", error: "File is larger than 100 MB." });
       revalidatePath(PATH);
       return { ok: false, error: "That file is larger than 100 MB." };
     }
-    await update(supabase, id, { status: "pending", size_bytes: head.size, error: null });
+    await update(db!, id, { status: "pending", sizeBytes: head.size, error: null });
     revalidatePath(PATH);
     return { ok: true };
   } catch (err) {
@@ -158,29 +163,29 @@ export async function finishUpload(id: string): Promise<Result> {
  */
 export async function processResource(id: string): Promise<Result<{ done: boolean; pagesDone: number; pagesTotal: number | null }>> {
   const started = Date.now();
-  let supabase: Supabase | null = null;
+  let db: Db | null = null;
   try {
     const ctx = await admin();
-    supabase = ctx.supabase;
-    const r = await loadResource(supabase, id);
+    db = ctx.db;
+    const r = await loadResource(db, id);
 
-    if (r.status === "ready" || r.status === "no_text") return { ok: true, done: true, pagesDone: r.pages_done, pagesTotal: r.pages_total };
+    if (r.status === "ready" || r.status === "no_text") return { ok: true, done: true, pagesDone: r.pagesDone, pagesTotal: r.pagesTotal };
     if (r.status === "uploading") return { ok: false, error: "This file hasn't finished uploading." };
     if (r.status === "failed") return { ok: false, error: "Processing failed. Use Re-process to try again." };
 
     if (r.kind === "image") {
-      await update(supabase, id, {
+      await update(db!, id, {
         status: "no_text",
         error: "Stored. Text isn't extracted from images yet (that needs OCR).",
-        processed_at: new Date().toISOString(),
+        processedAt: new Date(),
       });
       revalidatePath(PATH);
       return { ok: true, done: true, pagesDone: 0, pagesTotal: null };
     }
 
-    if (r.status === "pending") await update(supabase, id, { status: "processing", error: null });
+    if (r.status === "pending") await update(db!, id, { status: "processing", error: null });
 
-    const bytes = await getObjectBytes(r.storage_key);
+    const bytes = await getObjectBytes(r.storageKey);
     let pdf;
     try {
       pdf = await getDocumentProxy(bytes);
@@ -189,27 +194,25 @@ export async function processResource(id: string): Promise<Result<{ done: boolea
       throw new UserError("Couldn't open this PDF. It may be damaged or password-protected.");
     }
     const total = pdf.numPages;
-    if (r.pages_total !== total) await update(supabase, id, { pages_total: total });
+    if (r.pagesTotal !== total) await update(db!, id, { pagesTotal: total });
 
-    let page = r.pages_done;
-    let rows: { resource_id: string; page_number: number; chunk_index: number; content: string; char_count: number }[] = [];
+    let page = r.pagesDone;
+    let rows: (typeof t.resourceChunks.$inferInsert)[] = [];
     const flush = async () => {
-      if (rows.length > 0) {
-        const { error } = await supabase!
-          .from("resource_chunks")
-          .upsert(rows, { onConflict: "resource_id,page_number,chunk_index", ignoreDuplicates: true });
-        if (error) throw error;
-        rows = [];
+      // D1 caps bound parameters per statement, so insert in small slices.
+      for (let i = 0; i < rows.length; i += 15) {
+        await db!.insert(t.resourceChunks).values(rows.slice(i, i + 15)).onConflictDoNothing();
       }
-      await update(supabase!, id, { pages_done: page });
+      rows = [];
+      await update(db!, id, { pagesDone: page });
     };
 
     // Always do at least one page per call, so a slow download can't stall progress.
-    while (page < total && (page === r.pages_done || Date.now() - started < TIME_BUDGET_MS)) {
+    while (page < total && (page === r.pagesDone || Date.now() - started < TIME_BUDGET_MS)) {
       const n = page + 1;
       const { text } = await extractText(pdf, { pages: [n] });
       chunkPage(cleanPageText(text[0] ?? "")).forEach((content, i) =>
-        rows.push({ resource_id: id, page_number: n, chunk_index: i, content, char_count: content.length }),
+        rows.push({ resourceId: id, pageNumber: n, chunkIndex: i, content, charCount: content.length }),
       );
       page = n;
       if (rows.length >= 200) await flush();
@@ -222,23 +225,22 @@ export async function processResource(id: string): Promise<Result<{ done: boolea
       return { ok: true, done: false, pagesDone: page, pagesTotal: total };
     }
 
-    const { count, error: countErr } = await supabase
-      .from("resource_chunks")
-      .select("id", { count: "exact", head: true })
-      .eq("resource_id", id);
-    if (countErr) throw countErr;
-    await update(supabase, id, {
-      status: count ? "ready" : "no_text",
-      chunk_count: count ?? 0,
-      error: count ? null : "No selectable text found. Scanned pages need OCR, which isn't set up.",
-      processed_at: new Date().toISOString(),
+    const [{ n: chunks }] = await db
+      .select({ n: count() })
+      .from(t.resourceChunks)
+      .where(eq(t.resourceChunks.resourceId, id));
+    await update(db, id, {
+      status: chunks ? "ready" : "no_text",
+      chunkCount: chunks,
+      error: chunks ? null : "No selectable text found. Scanned pages need OCR, which isn't set up.",
+      processedAt: new Date(),
     });
     revalidatePath(PATH);
     return { ok: true, done: true, pagesDone: page, pagesTotal: total };
   } catch (err) {
     const text = message(err, "Processing failed. Use Re-process to try again.");
-    if (supabase && !(err instanceof R2NotConfiguredError)) {
-      await update(supabase, id, { status: "failed", error: text }).catch((e) => console.error(e));
+    if (db && !(err instanceof R2NotConfiguredError)) {
+      await update(db!, id, { status: "failed", error: text }).catch((e) => console.error(e));
       revalidatePath(PATH);
     }
     return { ok: false, error: text };
@@ -248,12 +250,11 @@ export async function processResource(id: string): Promise<Result<{ done: boolea
 /** Clears the extracted text and starts processing again from page 1. */
 export async function reprocessResource(id: string): Promise<Result> {
   try {
-    const { supabase } = await admin();
-    const r = await loadResource(supabase, id);
+    const { db } = await admin();
+    const r = await loadResource(db, id);
     if (r.status === "uploading") return { ok: false, error: "This file hasn't finished uploading." };
-    const { error } = await supabase.from("resource_chunks").delete().eq("resource_id", id);
-    if (error) throw error;
-    await update(supabase, id, { status: "pending", pages_done: 0, chunk_count: 0, error: null, processed_at: null });
+    await db.delete(t.resourceChunks).where(eq(t.resourceChunks.resourceId, id));
+    await update(db, id, { status: "pending", pagesDone: 0, chunkCount: 0, error: null, processedAt: null });
     revalidatePath(PATH);
     return { ok: true };
   } catch (err) {
@@ -264,11 +265,10 @@ export async function reprocessResource(id: string): Promise<Result> {
 /** Removes the file from the bucket, then the resource and its chunks. */
 export async function deleteResource(id: string): Promise<Result> {
   try {
-    const { supabase } = await admin();
-    const r = await loadResource(supabase, id);
-    await deleteObject(r.storage_key);
-    const { error } = await supabase.from("resources").delete().eq("id", id);
-    if (error) throw error;
+    const { db } = await admin();
+    const r = await loadResource(db, id);
+    await deleteObject(r.storageKey);
+    await db.delete(t.resources).where(eq(t.resources.id, id));
     revalidatePath(PATH);
     return { ok: true };
   } catch (err) {

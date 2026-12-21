@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { gradeSubmission } from "@/app/teach/actions";
 
 export function GradeForm({ submissionId, maxMarks }: { submissionId: string; maxMarks: number }) {
   const [marks, setMarks] = useState("");
@@ -19,13 +19,8 @@ export function GradeForm({ submissionId, maxMarks }: { submissionId: string; ma
     }
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const { error: err } = await supabase.from("submissions").update({
-        marks: m,
-        feedback: feedback.trim() || null,
-        graded_at: new Date().toISOString(),
-      }).eq("id", submissionId);
-      if (err) { setError(err.message); return; }
+      const res = await gradeSubmission(submissionId, m, feedback);
+      if (!res.ok) { setError(res.error); return; }
       router.refresh();
     });
   };

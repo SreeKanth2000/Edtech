@@ -5,7 +5,10 @@ import { PageHeader } from "@/components/app-shell";
 import { isAiConfigured } from "@/lib/ai";
 import { requireRole } from "@/lib/auth";
 import { catalogueEntry } from "@/lib/content/catalogue";
-import { createClient } from "@/lib/supabase/server";
+import { and, desc, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { chaptersWithLessons } from "@/lib/data/courses";
+import { teaches } from "@/lib/permissions";
 import { GenerationView, type Generation } from "./generation-view";
 import { ToolForms } from "./tool-forms";
 
@@ -23,39 +26,25 @@ export default async function AiToolsPage({
   const { courseId } = await params;
   const { view } = await searchParams;
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
+  if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
 
-  const { data: ct } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  if (!ct) notFound();
-
-  const [{ data: course }, { data: chapters }, { data: generations }] = await Promise.all([
-    supabase.from("courses").select("title, qualification_id").eq("id", courseId).single(),
-    supabase
-      .from("chapters")
-      .select("id, title, lessons(id, title)")
-      .eq("course_id", courseId)
-      .order("position")
-      .order("position", { referencedTable: "lessons" }),
-    supabase
-      .from("teacher_generations")
-      .select("id, kind, input, output, created_at, lesson:lessons(title)")
-      .eq("course_id", courseId)
-      .eq("teacher_id", user.id)
-      .order("created_at", { ascending: false })
+  const G = t.teacherGenerations;
+  const [course, chapters, generations] = await Promise.all([
+    db.select({ title: t.courses.title, qualification_id: t.courses.qualificationId }).from(t.courses).where(eq(t.courses.id, courseId)).get(),
+    chaptersWithLessons(db, courseId),
+    // Only this teacher's own generations for this course.
+    db
+      .select({ id: G.id, kind: G.kind, input: G.input, output: G.output, created_at: G.createdAt, lesson_title: t.lessons.title })
+      .from(G)
+      .leftJoin(t.lessons, eq(t.lessons.id, G.lessonId))
+      .where(and(eq(G.courseId, courseId), eq(G.teacherId, user.id)))
+      .orderBy(desc(G.createdAt))
       .limit(30),
   ]);
 
-  const sections = (chapters ?? []).map((ch) => ({
-    id: ch.id as string,
-    title: ch.title as string,
-    lessons: ((ch.lessons as { id: string; title: string }[] | null) ?? []),
-  }));
-  const list = (generations ?? []) as unknown as (Generation & { lesson: { title: string } | { title: string }[] | null })[];
+  const sections = chapters.map((ch) => ({ id: ch.id, title: ch.title, lessons: ch.lessons.map((l) => ({ id: l.id, title: l.title })) }));
+  const list = generations.map((g) => ({ ...g, created_at: g.created_at.toISOString(), lesson: g.lesson_title ? { title: g.lesson_title } : null })) as unknown as (Generation & { lesson: { title: string } | { title: string }[] | null })[];
   const selected = list.find((g) => g.id === view) ?? null;
   const level = (course?.qualification_id && catalogueEntry(course.qualification_id)?.name) || "Economics";
 

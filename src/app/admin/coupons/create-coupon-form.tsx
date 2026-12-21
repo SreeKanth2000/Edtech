@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { createCoupon } from "@/app/admin/actions";
 
 export function CreateCouponForm() {
   const [code, setCode] = useState("");
@@ -18,18 +18,8 @@ export function CreateCouponForm() {
     if (!code.trim() || !discountValue) { setError("Code and discount are required."); return; }
     setError("");
     startTransition(async () => {
-      const supabase = createClient();
-      const payload: Record<string, unknown> = {
-        code: code.trim().toUpperCase(),
-        active: true,
-      };
-      if (discountType === "percent") payload.percent_off = parseInt(discountValue, 10);
-      else payload.amount_off_paise = parseFloat(discountValue) * 100;
-      if (maxUses) payload.max_uses = parseInt(maxUses, 10);
-      if (validUntil) payload.valid_until = validUntil;
-
-      const { error: err } = await supabase.from("coupons").insert(payload);
-      if (err) { setError(err.message); return; }
+      const res = await createCoupon({ code, type: discountType === "percent" ? "percent" : "amount", value: discountValue, maxUses, validUntil });
+      if (!res.ok) { setError(res.error); return; }
       setCode(""); setDiscountValue(""); setMaxUses(""); setValidUntil("");
       router.refresh();
     });

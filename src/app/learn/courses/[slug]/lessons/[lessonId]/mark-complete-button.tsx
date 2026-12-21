@@ -2,11 +2,10 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { setLessonComplete } from "./progress-actions";
 
 export function MarkCompleteButton({
   lessonId,
-  studentId,
   isCompleted,
 }: {
   lessonId: string;
@@ -19,21 +18,7 @@ export function MarkCompleteButton({
 
   const toggle = () => {
     startTransition(async () => {
-      const supabase = createClient();
-      if (isCompleted) {
-        await supabase
-          .from("lesson_progress")
-          .delete()
-          .eq("student_id", studentId)
-          .eq("lesson_id", lessonId);
-      } else {
-        await supabase.from("lesson_progress").upsert({
-          student_id: studentId,
-          lesson_id: lessonId,
-          completed: true,
-
-        });
-      }
+      await setLessonComplete(lessonId, !isCompleted);
       router.refresh();
     });
   };

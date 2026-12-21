@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { getDb } from "@/db";
+import { teacherCourses } from "@/lib/data/courses";
 
 export const metadata: Metadata = { title: "My courses" };
 
@@ -15,16 +16,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 export default async function TeacherCourses() {
   const user = await requireRole("teacher");
-  const supabase = await createClient();
-
-  const { data: rows } = await supabase
-    .from("course_teachers")
-    .select("course:courses(id, title, status, qualification_id, subject, description)")
-    .eq("teacher_id", user.id);
-
-  const courses = (rows ?? []).map((r) => (Array.isArray(r.course) ? r.course[0] : r.course) as {
-    id: string; title: string; status: string; qualification_id: string | null; subject: string; description: string | null;
-  } | null).filter(Boolean);
+  const courses = await teacherCourses(getDb(), user.id);
 
   return (
     <>

@@ -6,15 +6,7 @@ function required(name: string, value: string | undefined): string {
   return value;
 }
 
-// NEXT_PUBLIC_* values must be referenced literally so Next.js can inline them.
-export const publicEnv = {
-  supabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL),
-  supabaseAnonKey: () =>
-    required("NEXT_PUBLIC_SUPABASE_ANON_KEY", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
-};
-
 export const serverEnv = {
-  serviceRoleKey: () => required("SUPABASE_SERVICE_ROLE_KEY", process.env.SUPABASE_SERVICE_ROLE_KEY),
   /** Parent consent by SMS OTP gates students until verified. Off unless REQUIRE_PARENT_CONSENT=true. */
   requireParentConsent: () => process.env.REQUIRE_PARENT_CONSENT === "true",
   consentOtpSecret: () => required("CONSENT_OTP_SECRET", process.env.CONSENT_OTP_SECRET),

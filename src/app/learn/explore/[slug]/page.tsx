@@ -5,7 +5,10 @@ import { PageHeader } from "@/components/app-shell";
 import { ButtonLink } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
 import { catalogueEntry } from "@/lib/content/catalogue";
-import { createClient } from "@/lib/supabase/server";
+import { and, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { chaptersWithLessons, courseTeacherNames } from "@/lib/data/courses";
+import { isEnrolled } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "Course details" };
 
@@ -13,8 +16,6 @@ type SyllabusLesson = { id: string; title: string; kind: string; duration_sec: n
 type SyllabusSection = { id: string; title: string; lessons: SyllabusLesson[] };
 
 const KIND: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
-
-const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
 
 function minutes(sec: number | null) {
   return sec && sec > 0 ? `${Math.max(1, Math.round(sec / 60))} min` : null;
@@ -24,30 +25,30 @@ function minutes(sec: number | null) {
 export default async function CourseDetails({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const user = await requireRole("student");
-  const supabase = await createClient();
+  const db = getDb();
+  const C = t.courses;
 
-  const { data: course } = await supabase
-    .from("courses")
-    .select("id, slug, title, summary, description, subject, qualification_id")
-    .eq("slug", slug)
-    .eq("status", "published")
-    .maybeSingle();
+  // Published courses only (canReadCourse).
+  const course = await db
+    .select({ id: C.id, slug: C.slug, title: C.title, summary: C.summary, description: C.description, subject: C.subject, qualification_id: C.qualificationId })
+    .from(C)
+    .where(and(eq(C.slug, slug), eq(C.status, "published")))
+    .get();
   if (!course) notFound();
 
-  const [{ data: enrolment }, { data: syllabus }, { data: teacherRows }] = await Promise.all([
-    supabase.from("enrolments").select("id").eq("student_id", user.id).eq("course_id", course.id).maybeSingle(),
+  const [enrolled, syllabus, teacherNames] = await Promise.all([
+    isEnrolled(db, { id: user.id, role: user.role }, course.id),
     // Section and lesson titles only (no lesson content): public for published courses.
-    supabase.rpc("course_syllabus", { p_course: course.id }),
-    supabase.from("course_teachers").select("teacher:teachers(profile:profiles(full_name))").eq("course_id", course.id),
+    chaptersWithLessons(db, course.id),
+    courseTeacherNames(db, course.id),
   ]);
+  const enrolment = enrolled ? { id: course.id } : null;
 
   const q = course.qualification_id ? catalogueEntry(course.qualification_id as string) : undefined;
-  const sections = ((syllabus as SyllabusSection[] | null) ?? []).filter((s) => s.lessons.length > 0 || s.title);
+  const sections: SyllabusSection[] = syllabus.filter((s) => s.lessons.length > 0 || s.title);
   const lessonCount = sections.reduce((n, s) => n + s.lessons.length, 0);
   const previews = sections.reduce((n, s) => n + s.lessons.filter((l) => l.is_free_preview).length, 0);
-  const teachers = (teacherRows ?? [])
-    .map((r) => one(one(r.teacher as { profile: unknown } | { profile: unknown }[] | null)?.profile as { full_name: string } | { full_name: string }[] | null)?.full_name)
-    .filter((n): n is string => Boolean(n?.trim()));
+  const teachers = teacherNames.filter((n) => Boolean(n.trim()));
 
   return (
     <>

@@ -6,7 +6,10 @@ import { PageHeader } from "@/components/app-shell";
 import { DoubtAttachments } from "@/components/doubt-attachments";
 import { attemptFilesFor } from "@/lib/attempt-files";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { and, eq } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { answerKey, assessmentPaper, studentAssessments } from "@/lib/data/assessments";
+import { isEnrolled } from "@/lib/permissions";
 import { TakeForm, type PaperQuestion } from "./take-form";
 
 export const metadata: Metadata = { title: "Assessment" };
@@ -14,26 +17,21 @@ export const metadata: Metadata = { title: "Assessment" };
 export default async function TakeAssessmentPage({ params }: { params: Promise<{ slug: string; assessmentId: string }> }) {
   const { slug, assessmentId } = await params;
   const user = await requireRole("student");
-  const supabase = await createClient();
+  const db = getDb();
+  const actor = { id: user.id, role: user.role };
 
-  const { data: course } = await supabase.from("courses").select("id, title").eq("slug", slug).single();
-  if (!course) notFound();
+  const course = await db.select({ id: t.courses.id, title: t.courses.title }).from(t.courses).where(eq(t.courses.slug, slug)).get();
+  if (!course || !(await isEnrolled(db, actor, course.id))) notFound();
 
-  // Visible only if published for this student (or already attempted): see RLS.
-  const { data: a } = await supabase
-    .from("assessments")
-    .select("id, title, kind")
-    .eq("id", assessmentId)
-    .eq("course_id", course.id)
-    .maybeSingle();
+  // Visible only if published for this student (or already attempted).
+  const a = (await studentAssessments(db, user.id, course.id)).find((x) => x.id === assessmentId);
   if (!a) notFound();
 
-  const { data: attempt } = await supabase
-    .from("assessment_attempts")
-    .select("id, answers, submitted_at")
-    .eq("assessment_id", assessmentId)
-    .eq("student_id", user.id)
-    .maybeSingle();
+  const attempt = await db
+    .select({ id: t.assessmentAttempts.id, answers: t.assessmentAttempts.answers, submitted_at: t.assessmentAttempts.submittedAt })
+    .from(t.assessmentAttempts)
+    .where(and(eq(t.assessmentAttempts.assessmentId, assessmentId), eq(t.assessmentAttempts.studentId, user.id)))
+    .get();
 
   const back = (
     <Link href={`/learn/courses/${slug}`} className="text-sm text-brand-strong hover:underline">
@@ -42,17 +40,24 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
   );
 
   if (attempt) {
-    // RLS returns the grade only once the teacher has published it.
-    const [{ data: grade }, files] = await Promise.all([
-      supabase
-        .from("attempt_grades")
-        .select("question_marks, final_score, final_max, teacher_comment, published_at")
-        .eq("attempt_id", attempt.id)
-        .maybeSingle(),
-      attemptFilesFor(supabase, [attempt.id as string]),
+    // The grade only once the teacher has published it (canReadGrade).
+    const [gradeRow, files] = await Promise.all([
+      db
+        .select({
+          question_marks: t.attemptGrades.questionMarks,
+          final_score: t.attemptGrades.finalScore,
+          final_max: t.attemptGrades.finalMax,
+          teacher_comment: t.attemptGrades.teacherComment,
+          published_at: t.attemptGrades.publishedAt,
+        })
+        .from(t.attemptGrades)
+        .where(eq(t.attemptGrades.attemptId, attempt.id))
+        .get(),
+      attemptFilesFor(db, [attempt.id]),
     ]);
-    const pages = files[attempt.id as string] ?? [];
-    const answers = (attempt.answers as Record<string, string>) ?? {};
+    const grade = gradeRow?.published_at ? gradeRow : null;
+    const pages = files[attempt.id] ?? [];
+    const answers = attempt.answers ?? {};
     const handwritten = pages.length > 0 && (
       <div className="mb-6 rounded-2xl border border-line bg-surface p-6 space-y-2">
         <h2 className="font-semibold">Your handwritten pages</h2>
@@ -62,13 +67,12 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
 
     if (!grade?.published_at) {
       // Results pending: show what they submitted, with no marks or correct answers.
-      const { data: paper } = await supabase.rpc("assessment_paper", { p_assessment: assessmentId });
-      const questions = (paper ?? []) as PaperQuestion[];
+      const questions = (await assessmentPaper(db, actor, assessmentId)) as PaperQuestion[];
       return (
         <>
           <PageHeader
             title={a.title}
-            description={`Submitted ${new Date(attempt.submitted_at as string).toLocaleString()}. Your teacher will release your mark and feedback.`}
+            description={`Submitted ${attempt.submitted_at.toLocaleString()}. Your teacher will release your mark and feedback.`}
           />
           <div className="mb-6">{back}</div>
           {handwritten}
@@ -91,11 +95,8 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
       );
     }
 
-    const { data: questions } = await supabase
-      .from("assessment_questions")
-      .select("id, type, prompt, options, answer, explanation, marks")
-      .eq("assessment_id", assessmentId)
-      .order("position");
+    // Published: canSeeAnswerKey now allows the key.
+    const questions = (await answerKey(db, actor, assessmentId)) ?? [];
     return (
       <>
         <PageHeader title={a.title} description={`Your mark: ${Number(grade.final_score)} / ${Number(grade.final_max)}`} />
@@ -110,7 +111,7 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
         <div className="rounded-2xl border border-line bg-surface p-6">
           <h2 className="mb-4 font-semibold">Answer key</h2>
           <AnswerKey
-            questions={(questions ?? []) as KeyQuestion[]}
+            questions={questions as KeyQuestion[]}
             answers={answers}
             grades={(grade.question_marks as Record<string, QuestionGrade>) ?? {}}
           />
@@ -119,13 +120,13 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
     );
   }
 
-  const { data: paper } = await supabase.rpc("assessment_paper", { p_assessment: assessmentId });
+  const paper = await assessmentPaper(db, actor, assessmentId);
 
   return (
     <>
       <PageHeader title={a.title} description={a.kind === "test" ? "Test: you can submit once." : "Quiz: you can submit once."} />
       <div className="mb-6">{back}</div>
-      <TakeForm slug={slug} assessmentId={assessmentId} questions={(paper ?? []) as PaperQuestion[]} />
+      <TakeForm slug={slug} assessmentId={assessmentId} questions={paper as PaperQuestion[]} />
     </>
   );
 }

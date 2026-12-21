@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { setCoursePublished } from "@/app/teach/actions";
 
 export function PublishToggle({ courseId, status }: { courseId: string; status: string }) {
   const router = useRouter();
@@ -12,11 +12,7 @@ export function PublishToggle({ courseId, status }: { courseId: string; status: 
 
   const toggle = () => {
     startTransition(async () => {
-      const supabase = createClient();
-      await supabase
-        .from("courses")
-        .update({ status: isPublished ? "draft" : "published" })
-        .eq("id", courseId);
+      await setCoursePublished(courseId, !isPublished);
       router.refresh();
     });
   };

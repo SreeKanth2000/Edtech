@@ -3,21 +3,20 @@ import { EmptyState, PageHeader } from "@/components/app-shell";
 import { DoubtAttachments } from "@/components/doubt-attachments";
 import { requireRole } from "@/lib/auth";
 import { attachmentsFor } from "@/lib/doubt-attachments";
-import { createClient } from "@/lib/supabase/server";
+import { eq, inArray } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { doubtsWithReplies } from "@/lib/data/doubts";
 import { ReplyForm } from "./reply-form";
 
 export const metadata: Metadata = { title: "Doubts" };
 
 export default async function TeacherDoubts() {
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
 
-  // Doubts from this teacher's courses
-  const { data: teacherCourses } = await supabase
-    .from("course_teachers")
-    .select("course_id")
-    .eq("teacher_id", user.id);
-  const courseIds = (teacherCourses ?? []).map((r) => r.course_id as string);
+  // Doubts from this teacher's courses only (canReadDoubt).
+  const teacherCourses = await db.select({ course_id: t.courseTeachers.courseId }).from(t.courseTeachers).where(eq(t.courseTeachers.teacherId, user.id));
+  const courseIds = teacherCourses.map((r) => r.course_id);
 
   if (courseIds.length === 0) {
     return (
@@ -28,21 +27,11 @@ export default async function TeacherDoubts() {
     );
   }
 
-  const { data: doubts } = await supabase
-    .from("doubts")
-    .select(`
-      id, question, status, created_at,
-      course:courses(title),
-      lesson:lessons(title),
-      student:students(profile:profiles(full_name)),
-      doubt_replies(id, body, created_at, author:profiles(full_name))
-    `)
-    .in("course_id", courseIds)
-    .order("created_at", { ascending: false });
+  const doubts = await doubtsWithReplies(db, inArray(t.doubts.courseId, courseIds));
 
-  const files = await attachmentsFor(supabase, (doubts ?? []).map((d) => d.id as string));
-  const open = (doubts ?? []).filter((d) => d.status === "open");
-  const answered = (doubts ?? []).filter((d) => d.status !== "open");
+  const files = await attachmentsFor(db, doubts.map((d) => d.id));
+  const open = doubts.filter((d) => d.status === "open");
+  const answered = doubts.filter((d) => d.status !== "open");
 
   const DoubtCard = ({ d }: { d: { id: string; question: string; status: string; created_at: string; course: unknown; lesson: unknown; student: unknown; doubt_replies: unknown[] } }) => {
     const course = (Array.isArray(d.course) ? d.course[0] : d.course) as { title: string } | null;
@@ -82,7 +71,7 @@ export default async function TeacherDoubts() {
         })}
 
         {d.status === "open" && (
-          <ReplyForm doubtId={d.id} teacherId={user.id} />
+          <ReplyForm doubtId={d.id} />
         )}
       </li>
     );

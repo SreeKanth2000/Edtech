@@ -2,21 +2,19 @@ import type { Metadata } from "next";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { mobileForInput, SYLLABUSES } from "@/lib/profile-fields";
-import { createClient } from "@/lib/supabase/server";
+import { desc, eq, inArray } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { teacherCourses as listTeacherCourses } from "@/lib/data/courses";
 
 export const metadata: Metadata = { title: "Students" };
 
 export default async function StudentsPage() {
   const user = await requireRole("teacher");
-  const supabase = await createClient();
+  const db = getDb();
 
-  // Students enrolled in this teacher's courses
-  const { data: teacherCourses } = await supabase
-    .from("course_teachers")
-    .select("course_id, courses(id, title)")
-    .eq("teacher_id", user.id);
-
-  const courseIds = (teacherCourses ?? []).map((r) => r.course_id as string);
+  // Students enrolled in this teacher's courses (canViewStudent: only these).
+  const teacherCourses = await listTeacherCourses(db, user.id);
+  const courseIds = teacherCourses.map((c) => c.id);
 
   if (courseIds.length === 0) {
     return (
@@ -27,49 +25,49 @@ export default async function StudentsPage() {
     );
   }
 
-  const { data: enrolments } = await supabase
-    .from("enrolments")
-    .select(`
-      id, created_at, course_id,
-      student:students(profile:profiles(id, full_name))
-    `)
-    .in("course_id", courseIds)
-    .order("created_at", { ascending: false });
+  const enrolments = await db
+    .select({ course_id: t.enrolments.courseId, id: t.profiles.id, full_name: t.profiles.fullName, email: t.user.email })
+    .from(t.enrolments)
+    .innerJoin(t.profiles, eq(t.profiles.id, t.enrolments.studentId))
+    .innerJoin(t.user, eq(t.user.id, t.enrolments.studentId))
+    .where(inArray(t.enrolments.courseId, courseIds))
+    .orderBy(desc(t.enrolments.createdAt));
 
   // Group by student
   type Details = { mobile: string | null; parent: string | null; about: string };
   const studentMap = new Map<string, { name: string; email: string | null; courses: string[]; details: Details | null }>();
-  for (const e of enrolments ?? []) {
-    const student = (Array.isArray(e.student) ? e.student[0] : e.student) as { profile: { id: string; full_name: string }[] | { id: string; full_name: string } | null } | null;
-    const profile = student?.profile ? (Array.isArray(student.profile) ? student.profile[0] : student.profile) : null;
-    if (!profile) continue;
-    const course = (teacherCourses ?? []).find((c) => c.course_id === e.course_id);
-    const courseTitle = course ? (Array.isArray((course as { courses: unknown }).courses) ? ((course as { courses: { title: string }[] }).courses[0]?.title) : ((course as unknown as { courses: { title: string } | null }).courses?.title)) : null;
-    if (!studentMap.has(profile.id)) {
-      studentMap.set(profile.id, { name: profile.full_name, email: null, courses: [], details: null });
+  for (const e of enrolments) {
+    const courseTitle = teacherCourses.find((c) => c.id === e.course_id)?.title ?? null;
+    if (!studentMap.has(e.id)) {
+      // Phone-only accounts have a placeholder email; don't show it.
+      studentMap.set(e.id, { name: e.full_name, email: e.email.endsWith("@phone.invalid") ? null : e.email, courses: [], details: null });
     }
-    if (courseTitle) studentMap.get(profile.id)!.courses.push(courseTitle);
+    if (courseTitle) studentMap.get(e.id)!.courses.push(courseTitle);
   }
 
-  const { data: emailRows } = await supabase.rpc("user_emails", { ids: [...studentMap.keys()] });
-  for (const r of (emailRows as { id: string; email: string }[] | null) ?? []) {
-    const s = studentMap.get(r.id);
-    if (s) s.email = r.email;
-  }
-  // Personal details: RLS (can_view_student) returns them only for students
-  // enrolled in this teacher's courses.
-  const { data: detailRows } = await supabase
-    .from("profile_details")
-    .select("profile_id, mobile, parent_mobile, school_name, grade, syllabus, city")
-    .in("profile_id", [...studentMap.keys()]);
+  // Personal details, for exactly these students (all enrolled in this teacher's courses).
+  const detailRows = studentMap.size
+    ? await db
+        .select({
+          profile_id: t.profileDetails.profileId,
+          mobile: t.profileDetails.mobile,
+          parent_mobile: t.profileDetails.parentMobile,
+          school_name: t.profileDetails.schoolName,
+          grade: t.profileDetails.grade,
+          syllabus: t.profileDetails.syllabus,
+          city: t.profileDetails.city,
+        })
+        .from(t.profileDetails)
+        .where(inArray(t.profileDetails.profileId, [...studentMap.keys()]))
+    : [];
   const phone = (e164: string | null) => (e164 ? `+91 ${mobileForInput(e164)}` : null);
-  for (const d of detailRows ?? []) {
-    const s = studentMap.get(d.profile_id as string);
+  for (const d of detailRows) {
+    const s = studentMap.get(d.profile_id);
     if (!s) continue;
     const syllabus = SYLLABUSES.find((x) => x.value === d.syllabus)?.label;
     s.details = {
-      mobile: phone(d.mobile as string | null),
-      parent: phone(d.parent_mobile as string | null),
+      mobile: phone(d.mobile),
+      parent: phone(d.parent_mobile),
       about: [d.school_name, d.grade, syllabus, d.city].filter(Boolean).join(" · "),
     };
   }

@@ -2,20 +2,18 @@ import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { getDb, t } from "@/db";
 
 export const metadata: Metadata = { title: "Assignments" };
 
 export default async function AssignmentsPage() {
   const user = await requireRole("student");
-  const supabase = await createClient();
+  const db = getDb();
 
   // Enrolled course ids
-  const { data: enrolments } = await supabase
-    .from("enrolments")
-    .select("course_id")
-    .eq("student_id", user.id);
-  const courseIds = (enrolments ?? []).map((e) => e.course_id as string);
+  const enrolments = await db.select({ course_id: t.enrolments.courseId }).from(t.enrolments).where(eq(t.enrolments.studentId, user.id));
+  const courseIds = enrolments.map((e) => e.course_id);
 
   if (courseIds.length === 0) {
     return (
@@ -27,12 +25,14 @@ export default async function AssignmentsPage() {
   }
 
   // Lessons in enrolled courses
-  const { data: lessonRows } = await supabase
-    .from("lessons")
-    .select("id, title, course_id, courses(slug, title)")
-    .in("course_id", courseIds)
-    .eq("kind", "assignment");
-  const lessonIds = (lessonRows ?? []).map((l) => l.id as string);
+  const lessonRows = (
+    await db
+      .select({ id: t.lessons.id, title: t.lessons.title, course_id: t.lessons.courseId, slug: t.courses.slug, course_title: t.courses.title })
+      .from(t.lessons)
+      .innerJoin(t.courses, eq(t.courses.id, t.lessons.courseId))
+      .where(and(inArray(t.lessons.courseId, courseIds), eq(t.lessons.kind, "assignment")))
+  ).map((l) => ({ ...l, courses: { slug: l.slug, title: l.course_title } }));
+  const lessonIds = lessonRows.map((l) => l.id);
 
   if (lessonIds.length === 0) {
     return (
@@ -43,19 +43,21 @@ export default async function AssignmentsPage() {
     );
   }
 
-  const { data: assignments } = await supabase
-    .from("assignments")
-    .select("id, instructions, max_marks, due_at, lesson_id")
-    .in("lesson_id", lessonIds)
-    .order("due_at", { ascending: true, nullsFirst: false });
+  const [assignmentRows, submissions] = await Promise.all([
+    db
+      .select({ id: t.assignments.id, instructions: t.assignments.instructions, max_marks: t.assignments.maxMarks, due_at: t.assignments.dueAt, lesson_id: t.assignments.lessonId })
+      .from(t.assignments)
+      .where(inArray(t.assignments.lessonId, lessonIds))
+      .orderBy(sql`${t.assignments.dueAt} is null`, asc(t.assignments.dueAt)),
+    db
+      .select({ assignment_id: t.submissions.assignmentId, marks: t.submissions.marks, feedback: t.submissions.feedback, submitted_at: t.submissions.submittedAt })
+      .from(t.submissions)
+      .where(eq(t.submissions.studentId, user.id)),
+  ]);
+  const assignments = assignmentRows.map((a) => ({ ...a, due_at: a.due_at?.toISOString() ?? null }));
+  const subMap = new Map(submissions.map((s) => [s.assignment_id, s]));
 
-  const { data: submissions } = await supabase
-    .from("submissions")
-    .select("assignment_id, marks, feedback, submitted_at")
-    .eq("student_id", user.id);
-  const subMap = new Map((submissions ?? []).map((s) => [s.assignment_id as string, s]));
-
-  const lessonMap = new Map((lessonRows ?? []).map((l) => [l.id as string, l]));
+  const lessonMap = new Map(lessonRows.map((l) => [l.id, l]));
 
   return (
     <>
@@ -66,11 +68,7 @@ export default async function AssignmentsPage() {
         <ul className="space-y-4">
           {assignments.map((a) => {
             const lesson = lessonMap.get(a.lesson_id);
-            const course = lesson
-              ? (Array.isArray((lesson as { courses: unknown }).courses)
-                  ? ((lesson as { courses: unknown[] }).courses[0] as { slug: string; title: string })
-                  : (lesson as unknown as { courses: { slug: string; title: string } | null }).courses)
-              : null;
+            const course = lesson?.courses ?? null;
             const sub = subMap.get(a.id);
             const isOverdue = !sub && a.due_at && new Date(a.due_at) < new Date();
 

@@ -6,13 +6,18 @@
  *   npm run content:import           syllabus + approved questions and diagrams
  *   npm run content:import -- --drafts   also load drafts (test databases only)
  *
- * Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local.
- * The service role bypasses row-level security, so this runs on your computer
- * or in CI, never in the browser.
+ *   npm run content:import -- --staging      write to the staging D1 database
+ *   npm run content:import -- --production   write to the production D1 database
+ *
+ * Writes an upsert SQL file (.data/content-import.sql), then applies it: to
+ * the local SQLite file by default, or to D1 with `wrangler d1 execute --remote`
+ * (needs `npx wrangler login`). Runs on your computer or in CI, never in the app.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { createClient } from "@supabase/supabase-js";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createClient } from "@libsql/client";
+import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
+import * as schema from "../src/db/schema";
 import { ids, loadContent } from "../src/lib/content/load";
 import { reviewStateOf } from "../src/lib/content/schema";
 
@@ -20,13 +25,45 @@ const args = new Set(process.argv.slice(2));
 const checkOnly = args.has("--check");
 const withDrafts = args.has("--drafts");
 
-function loadEnvFile() {
-  const file = join(process.cwd(), ".env.local");
-  if (!existsSync(file)) return;
-  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+const target = args.has("--production") ? "production" : args.has("--staging") ? "staging" : "local";
+const D1_NAMES = { staging: "high-achivers-staging", production: "high-achivers-production" } as const;
+
+/** SQL tables by name, for column checks and conflict targets. */
+const tables = new Map<string, ReturnType<typeof getTableConfig>>();
+for (const value of Object.values(schema)) {
+  try {
+    const config = getTableConfig(value as SQLiteTable);
+    if (config?.name) tables.set(config.name, config);
+  } catch {
+    // not a table
   }
+}
+
+const literal = (v: unknown): string => {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "boolean") return v ? "1" : "0";
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NULL";
+  if (typeof v === "string") return `'${v.replace(/'/g, "''")}'`;
+  return literal(JSON.stringify(v));
+};
+
+/** One INSERT … ON CONFLICT DO UPDATE per row, keyed on the table's primary key. */
+function upsertSql(table: string, rows: object[]): string[] {
+  const config = tables.get(table);
+  if (!config) throw new Error(`Unknown table ${table}`);
+  const known = new Set(config.columns.map((c) => c.name));
+  const pk = config.columns.filter((c) => c.primary).map((c) => c.name);
+  const keys = pk.length ? pk : config.primaryKeys[0]?.columns.map((c) => c.name) ?? [];
+  if (!keys.length) throw new Error(`${table} has no primary key`);
+  return rows.map((row) => {
+    const entries = Object.entries(row).filter(([, v]) => v !== undefined);
+    for (const [k] of entries) if (!known.has(k)) throw new Error(`${table}: unknown column ${k}`);
+    const cols = entries.map(([k]) => `"${k}"`).join(", ");
+    const vals = entries.map(([, v]) => literal(v)).join(", ");
+    const updates = entries.filter(([k]) => !keys.includes(k)).map(([k]) => `"${k}" = excluded."${k}"`);
+    const conflict = updates.length ? `DO UPDATE SET ${updates.join(", ")}` : "DO NOTHING";
+    return `INSERT INTO "${table}" (${cols}) VALUES (${vals}) ON CONFLICT (${keys.map((k) => `"${k}"`).join(", ")}) ${conflict};`;
+  });
 }
 
 async function main() {
@@ -38,16 +75,10 @@ async function main() {
   );
   if (checkOnly) return;
 
-  loadEnvFile();
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local first.");
-  const db = createClient(url, key, { auth: { persistSession: false } });
-
+  const statements: string[] = [];
   const upsert = async (table: string, rows: object[]) => {
     if (!rows.length) return;
-    const { error } = await db.from(table).upsert(rows);
-    if (error) throw new Error(`${table}: ${error.message}`);
+    statements.push(...upsertSql(table, rows));
     console.log(`  ${table}: ${rows.length}`);
   };
 
@@ -131,6 +162,21 @@ async function main() {
     "diagram_qualifications",
     diagrams.flatMap((x) => x.boards.map((b) => ({ diagram_id: x.id, qualification_id: b }))),
   );
+
+  mkdirSync(".data", { recursive: true });
+  const file = ".data/content-import.sql";
+  writeFileSync(file, statements.join("\n") + "\n");
+
+  if (target === "local") {
+    const db = createClient({ url: `file:${process.env.LOCAL_DB_FILE ?? ".data/local.db"}` });
+    await db.executeMultiple(`PRAGMA foreign_keys = ON;\n${statements.join("\n")}`);
+  } else {
+    execFileSync("npx", ["wrangler", "d1", "execute", D1_NAMES[target], "--env", target, "--remote", "--yes", "--file", file], {
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+  }
+  console.log(`Applied ${statements.length} statements to the ${target} database.`);
 
   const skipped = content.questions.length - questions.length + content.diagrams.length - diagrams.length;
   console.log(skipped ? `Done. ${skipped} draft item(s) not loaded (use --drafts on a test database).` : "Done.");
