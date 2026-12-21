@@ -15,7 +15,6 @@
     "staging": {
       "name": "high-achivers-staging",
       "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achivers-staging" }],
-      "vars": { "NEXT_PUBLIC_SITE_URL": "https://high-achivers-staging.workers.dev" },
       "observability": { "enabled": true, "head_sampling_rate": 1 }
     },
     "production": {
