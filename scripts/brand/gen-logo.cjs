@@ -1,6 +1,6 @@
 // Needs (not project deps): npm i --no-save opentype.js @fontsource/fredoka @fontsource/instrument-serif
 // Run: node scripts/brand/gen-logo.cjs . && node scripts/brand/render-icons.cjs "$PWD"
-// Generates the High Achievers logo files. node gen.cjs <repoRoot>
+// Generates the High Achivers logo files. node gen.cjs <repoRoot>
 const fs = require("fs"), path = require("path"), opentype = require("opentype.js");
 const root = process.argv[2];
 const F = (p) => { const b = fs.readFileSync(require.resolve("@fontsource/" + p)); return opentype.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -33,12 +33,12 @@ function markBody(mode, color = INK, { glass = true } = {}) {
   if (glass) polys.splice(6, 0, `<polygon points="${GLASS}" fill="url(#ha-glass)"/>`);
   return defs + polys.join("") + `<path d="${STAR}" fill="#FFC83D"/>`;
 }
-const svg = (w, h, body, title = "High Achievers") =>
+const svg = (w, h, body, title = "High Achivers") =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${title}"><title>${title}</title>${body}</svg>\n`;
 
-// ---- Wordmark outlines: "High " + italic serif "A" + "chievers", Fredoka 600 at 40 units.
+// ---- Wordmark outlines: "High " + italic serif "A" + "chivers", Fredoka 600 at 40 units.
 function wordmark(size = 40) {
-  const parts = [[fredoka, "High "], [serif, "A", 1.16], [fredoka, "chievers"]];
+  const parts = [[fredoka, "High "], [serif, "A", 1.16], [fredoka, "chivers"]];
   let x = 0, d = "";
   for (const [font, text, scale = 1] of parts) {
     const p = font.getPath(text, x, size * 0.8, size * scale);

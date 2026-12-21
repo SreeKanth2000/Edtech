@@ -1,6 +1,6 @@
-# High Achievers: brand and logo
+# High Achivers: brand and logo
 
-**Name:** High Achievers. In headlines, the A is the italic serif accent: High *A*chievers (`brand.accentName`).
+**Name:** High Achivers. In headlines, the A is the italic serif accent: High *A*chivers (`brand.accentName`).
 **Tagline:** Economics, Business & Accounting for top grades.
 **Everything brand-wide** (name, tagline, description, legal notice) lives in `src/config/brand.ts`.
 

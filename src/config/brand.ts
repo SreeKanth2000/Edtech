@@ -4,9 +4,9 @@
  * for using them: docs/BRAND.md.
  */
 export const brand = {
-  name: "High Achievers",
+  name: "High Achivers",
   /** The name in the headline style: *x* marks the italic serif accent letter (see Accent). */
-  accentName: "High *A*chievers",
+  accentName: "High *A*chivers",
   tagline: "Economics, Business & Accounting for top grades",
   description:
     "Online Economics, Business and Accounting courses for IGCSE, O Level, AS & A Level, IB Diploma and AP: video lessons, notes, quizzes and exam practice mapped to your syllabus.",

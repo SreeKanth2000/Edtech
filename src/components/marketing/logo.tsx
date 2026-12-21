@@ -3,7 +3,7 @@ import { brand } from "@/config/brand";
 import { Accent } from "./accent";
 
 /**
- * High Achievers logo: a folded-paper summit (mint foothill, sky-blue peak with
+ * High Achivers logo: a folded-paper summit (mint foothill, sky-blue peak with
  * a paper snow cap and a glass highlight, coral ridge) under a sunshine star.
  * The same pieces, in the same 64×64 box, are exported as files in public/brand
  * (scripts/brand/gen-logo.cjs) and animated by the loader. docs/BRAND.md has the rules.
@@ -62,7 +62,7 @@ export function LogoMark({ className = "size-9", tone = "color" }: { className?:
   );
 }
 
-/** "High Achievers" in the headline style, live text so it stays crisp and selectable. */
+/** "High Achivers" in the headline style, live text so it stays crisp and selectable. */
 export function Wordmark({ className = "" }: { className?: string }) {
   return (
     <span className={`font-display font-semibold tracking-tight whitespace-nowrap [&_.accent-letter]:ml-[0.1em] ${className}`}>

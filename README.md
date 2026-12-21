@@ -1,4 +1,4 @@
-# High Achievers — Economics, Business & Accounting for top grades
+# High Achivers — Economics, Business & Accounting for top grades
 
 Web portal for Economics, Business and Accounting across IGCSE, O Level, AS & A Level,
 IB Diploma and AP: a public website, a student hub, a teacher hub and a school admin area.

@@ -59,7 +59,7 @@ const mark = (body, size, extra = "") => `<svg xmlns="http://www.w3.org/2000/svg
     <div style="position:absolute;right:120px;top:40px;width:200px;height:48px;border-radius:99px;background:#fff;opacity:.75"></div>
     <div style="position:absolute;right:-40px;bottom:120px;width:260px;height:58px;border-radius:99px;background:#fff;opacity:.7"></div>
     <div style="position:absolute;left:96px;top:120px">${mark(P.mark, 180)}</div>
-    <div style="position:absolute;left:96px;top:322px;font-size:104px;font-weight:600;letter-spacing:-2px;line-height:1">High <span style="font-family:Serif;font-style:italic;font-weight:400;font-size:126px;letter-spacing:0;margin-right:-10px">A</span>chievers</div>
+    <div style="position:absolute;left:96px;top:322px;font-size:104px;font-weight:600;letter-spacing:-2px;line-height:1">High <span style="font-family:Serif;font-style:italic;font-weight:400;font-size:126px;letter-spacing:0;margin-right:-10px">A</span>chivers</div>
     <div style="position:absolute;left:100px;top:452px;font-size:34px;font-weight:600;color:#1A5FD6">Economics, Business &amp; Accounting for top grades</div>
     <div style="position:absolute;left:100px;top:522px;display:flex;gap:12px;font-size:22px;font-weight:600">
       ${["IGCSE", "O Level", "AS & A Level", "IB Diploma", "AP"].map((t, i) => `<span style="padding:8px 18px;border-radius:99px;background:#fff;box-shadow:0 2px 0 rgb(27 35 64/.08);border-bottom:3px solid ${["#2F80FF", "#3DD6A3", "#FF6B5E", "#FFC83D", "#8B6CFF"][i]}">${t.replace("&", "&amp;")}</span>`).join("")}
