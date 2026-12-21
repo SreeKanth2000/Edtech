@@ -13,12 +13,13 @@
     "content:import": "tsx scripts/import-content.ts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "cf:deploy:staging": "opennextjs-cloudflare build && opennextjs-cloudflare deploy --env staging",
+    "cf:deploy:staging": "node scripts/cf-build.mjs staging && wrangler deploy --env staging --autoconfig=false",
     "cf:deploy:production": "opennextjs-cloudflare build && opennextjs-cloudflare deploy --env production",
     "cf:upload:staging": "opennextjs-cloudflare build && opennextjs-cloudflare upload --env staging",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "cf:push:staging": "wrangler deploy --env staging --autoconfig=false",
-    "cf:push:production": "wrangler deploy --env production --autoconfig=false"
+    "cf:push:production": "wrangler deploy --env production --autoconfig=false",
+    "cf:build:staging": "node scripts/cf-build.mjs staging"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
