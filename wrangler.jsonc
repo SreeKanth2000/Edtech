@@ -11,10 +11,12 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achivers" }],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "d1_databases": [{ "binding": "DB", "database_name": "high-achivers-staging", "database_id": "608b260f-8b35-48e5-9bdc-4deb32f4e3ab", "migrations_dir": "drizzle/migrations" }],
   "env": {
     "staging": {
       "name": "high-achivers-staging",
       "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achivers-staging" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "high-achivers-staging", "database_id": "608b260f-8b35-48e5-9bdc-4deb32f4e3ab", "migrations_dir": "drizzle/migrations" }],
       "observability": { "enabled": true, "head_sampling_rate": 1 }
     },
     "production": {

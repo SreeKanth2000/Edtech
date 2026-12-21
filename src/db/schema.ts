@@ -1,0 +1,1028 @@
+/**
+ * The whole database, for Cloudflare D1 (SQLite) via Drizzle.
+ *
+ * Ported 1:1 from supabase/migrations (Postgres). The translations:
+ * - uuid           → text ids made in app code (crypto.randomUUID)
+ * - enums          → text columns limited to the same values (TypeScript + CHECK)
+ * - arrays, jsonb  → JSON text (mode: "json")
+ * - numeric        → real
+ * - timestamptz    → integer milliseconds (mode: "timestamp_ms")
+ * - triggers       → app code (updated_at via $onUpdate; new-user rows in the
+ *                    Better Auth hooks; role/consent guards in lib/permissions)
+ * - RLS policies   → server-side checks in src/lib/permissions.ts
+ *                    (map: docs/SECURITY_MIGRATION.md)
+ * - functions (get_quiz, course_syllabus, submit_assessment, grade_attempt…)
+ *                  → src/lib/data/*
+ * - invoice sequence → the counters table
+ * - tsvector search  → an FTS5 table made by a hand-written migration
+ *
+ * Change this file, then `npm run db:generate` to write a migration.
+ */
+import { sql } from "drizzle-orm";
+import { check, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+const id = () =>
+  text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+const nowMs = sql`(cast(unixepoch('subsecond') * 1000 as integer))`;
+const createdAt = () => integer("created_at", { mode: "timestamp_ms" }).default(nowMs).notNull();
+const updatedAt = () =>
+  integer("updated_at", { mode: "timestamp_ms" })
+    .default(nowMs)
+    .$onUpdate(() => new Date())
+    .notNull();
+const ts = (name: string) => integer(name, { mode: "timestamp_ms" });
+const bool = (name: string) => integer(name, { mode: "boolean" });
+const json = <T>(name: string) => text(name, { mode: "json" }).$type<T>();
+
+// Value sets (the old Postgres enums).
+export const ROLES = ["student", "teacher", "admin"] as const;
+export const SCHOOL_BOARDS = ["CBSE", "ICSE", "STATE", "OTHER"] as const;
+export const CONSENT_STATES = ["pending", "verified"] as const;
+export const COURSE_STATUSES = ["draft", "review", "published", "archived"] as const;
+export const LESSON_KINDS = ["video", "notes", "quiz", "assignment"] as const;
+export const ENROL_SOURCES = ["purchase", "admin", "coupon", "free"] as const;
+export const DOUBT_STATUSES = ["open", "answered", "closed"] as const;
+export const ORDER_STATUSES = ["created", "paid", "failed", "refunded"] as const;
+export const REVIEW_STATES = ["draft", "review", "approved", "retired"] as const;
+export const BANK_QUESTION_TYPES = ["mcq", "calculation", "short", "extended", "data_response", "diagram"] as const;
+export const ASSESSMENT_KINDS = ["quiz", "test"] as const;
+export const ASSESSMENT_STATUSES = ["draft", "published"] as const;
+export const ASSESSMENT_QUESTION_TYPES = ["mcq", "true_false", "short_answer"] as const;
+export const QUESTION_LEVELS = ["easy", "medium", "hard"] as const;
+export const GENERATION_KINDS = ["lesson_plan", "slides", "worksheet", "flashcards"] as const;
+export const RESOURCE_STATUSES = ["uploading", "pending", "processing", "ready", "no_text", "failed"] as const;
+export const AI_REVIEW_STATUSES = ["pending", "running", "done", "failed", "skipped"] as const;
+export type Role = (typeof ROLES)[number];
+
+const inList = (col: string, values: readonly string[]) => sql.raw(`${col} in (${values.map((v) => `'${v}'`).join(", ")})`);
+
+// ───────────────────────────── Better Auth ─────────────────────────────
+// Field names follow Better Auth's core schema; phoneNumber* come from its phone-number plugin.
+
+export const user = sqliteTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: bool("email_verified").default(false).notNull(),
+  image: text("image"),
+  phoneNumber: text("phone_number").unique(),
+  phoneNumberVerified: bool("phone_number_verified"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const session = sqliteTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: ts("expires_at").notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("session_user_idx").on(t.userId)],
+);
+
+export const account = sqliteTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: ts("access_token_expires_at"),
+    refreshTokenExpiresAt: ts("refresh_token_expires_at"),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("account_user_idx").on(t.userId)],
+);
+
+export const verification = sqliteTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
+
+// ───────────────────────────── People ─────────────────────────────
+
+export const profiles = sqliteTable(
+  "profiles",
+  {
+    id: text("id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ROLES }).notNull().default("student"),
+    fullName: text("full_name").notNull().default(""),
+    phone: text("phone"),
+    avatarUrl: text("avatar_url"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check("profiles_role", inList("role", ROLES))],
+);
+
+export const students = sqliteTable(
+  "students",
+  {
+    profileId: text("profile_id")
+      .primaryKey()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    classLevel: integer("class_level"),
+    board: text("board", { enum: SCHOOL_BOARDS }),
+    schoolName: text("school_name"),
+    dateOfBirth: text("date_of_birth"), // YYYY-MM-DD
+    consentStatus: text("consent_status", { enum: CONSENT_STATES }).notNull().default("pending"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check("students_class", sql`class_level is null or class_level between 1 and 12`)],
+);
+
+export const parentalConsents = sqliteTable(
+  "parental_consents",
+  {
+    id: id(),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    parentName: text("parent_name").notNull(),
+    parentPhone: text("parent_phone").notNull(),
+    relation: text("relation").notNull(),
+    otpHash: text("otp_hash"),
+    otpExpiresAt: ts("otp_expires_at"),
+    attempts: integer("attempts").notNull().default(0),
+    verifiedAt: ts("verified_at"),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("parental_consents_student_idx").on(t.studentId, t.createdAt)],
+);
+
+export const teachers = sqliteTable("teachers", {
+  profileId: text("profile_id")
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  subjects: json<string[]>("subjects").notNull().default([]),
+  bio: text("bio"),
+  qualification: text("qualification"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const profileDetails = sqliteTable(
+  "profile_details",
+  {
+    profileId: text("profile_id")
+      .primaryKey()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    mobile: text("mobile"),
+    parentMobile: text("parent_mobile"),
+    schoolName: text("school_name"),
+    grade: text("grade"),
+    syllabus: text("syllabus"),
+    city: text("city"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("pd_first", sql`first_name is null or length(first_name) <= 50`),
+    check("pd_last", sql`last_name is null or length(last_name) <= 50`),
+    check("pd_mobile", sql`mobile is null or (length(mobile) = 13 and mobile glob '+91[6-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]')`),
+    check("pd_parent", sql`parent_mobile is null or (length(parent_mobile) = 13 and parent_mobile glob '+91[6-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]')`),
+    check("pd_school", sql`school_name is null or length(school_name) <= 120`),
+    check("pd_grade", sql`grade is null or length(grade) <= 40`),
+    check("pd_syllabus", sql`syllabus is null or syllabus in ('ibdp', 'igcse', 'a-level', 'other')`),
+    check("pd_city", sql`city is null or length(city) <= 80`),
+  ],
+);
+
+// ───────────────────────────── Catalogue ─────────────────────────────
+
+export const boards = sqliteTable("boards", {
+  id: text("id").primaryKey(), // 'ib', 'cie'
+  name: text("name").notNull(),
+  shortName: text("short_name").notNull(),
+  position: integer("position").notNull().default(0),
+  active: bool("active").notNull().default(true),
+});
+
+export const subjects = sqliteTable("subjects", {
+  id: text("id").primaryKey(), // 'economics'
+  name: text("name").notNull(),
+  position: integer("position").notNull().default(0),
+});
+
+export const qualifications = sqliteTable(
+  "qualifications",
+  {
+    id: text("id").primaryKey(), // 'cie-igcse-0455'
+    boardId: text("board_id")
+      .notNull()
+      .references(() => boards.id),
+    subjectId: text("subject_id")
+      .notNull()
+      .references(() => subjects.id),
+    name: text("name").notNull(),
+    shortName: text("short_name").notNull(),
+    code: text("code"),
+    levels: json<string[]>("levels").notNull().default([]),
+    syllabusVersion: text("syllabus_version").notNull(),
+    summary: text("summary").notNull().default(""),
+    status: text("status", { enum: REVIEW_STATES }).notNull().default("draft"),
+    position: integer("position").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("qualifications_board_subject_idx").on(t.boardId, t.subjectId)],
+);
+
+export const units = sqliteTable(
+  "units",
+  {
+    id: text("id").primaryKey(),
+    qualificationId: text("qualification_id")
+      .notNull()
+      .references(() => qualifications.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    levels: json<string[]>("levels").notNull().default([]),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [index("units_qualification_idx").on(t.qualificationId, t.position)],
+);
+
+export const topics = sqliteTable(
+  "topics",
+  {
+    id: text("id").primaryKey(),
+    unitId: text("unit_id")
+      .notNull()
+      .references(() => units.id, { onDelete: "cascade" }),
+    qualificationId: text("qualification_id")
+      .notNull()
+      .references(() => qualifications.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [index("topics_unit_idx").on(t.unitId, t.position)],
+);
+
+export const concepts = sqliteTable("concepts", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  summary: text("summary").notNull().default(""),
+});
+
+export const learningOutcomes = sqliteTable(
+  "learning_outcomes",
+  {
+    id: text("id").primaryKey(),
+    topicId: text("topic_id")
+      .notNull()
+      .references(() => topics.id, { onDelete: "cascade" }),
+    qualificationId: text("qualification_id")
+      .notNull()
+      .references(() => qualifications.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    statement: text("statement").notNull(),
+    levels: json<string[]>("levels").notNull().default([]),
+    conceptId: text("concept_id").references(() => concepts.id),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [index("outcomes_topic_idx").on(t.topicId, t.position), index("outcomes_concept_idx").on(t.conceptId)],
+);
+
+export const sources = sqliteTable("sources", {
+  id: text("id").primaryKey(),
+  citation: text("citation").notNull(),
+  url: text("url"),
+  licence: text("licence").notNull().default(""),
+});
+
+export const bankQuestions = sqliteTable(
+  "bank_questions",
+  {
+    id: text("id").primaryKey(),
+    conceptId: text("concept_id")
+      .notNull()
+      .references(() => concepts.id),
+    type: text("type", { enum: BANK_QUESTION_TYPES }).notNull(),
+    levels: json<string[]>("levels").notNull().default([]),
+    stem: text("stem").notNull(),
+    options: json<{ id: string; label: string }[]>("options"),
+    answer: text("answer").notNull(),
+    markscheme: text("markscheme").notNull().default(""),
+    marks: integer("marks").notNull(),
+    explanation: text("explanation").notNull().default(""),
+    source: text("source").notNull().default("original"),
+    reviewState: text("review_state", { enum: REVIEW_STATES }).notNull().default("draft"),
+    reviewedBy: text("reviewed_by").references(() => profiles.id),
+    reviewedAt: ts("reviewed_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("bank_questions_concept_idx").on(t.conceptId, t.reviewState), check("bq_marks", sql`marks > 0`)],
+);
+
+export const bankQuestionQualifications = sqliteTable(
+  "bank_question_qualifications",
+  {
+    questionId: text("question_id")
+      .notNull()
+      .references(() => bankQuestions.id, { onDelete: "cascade" }),
+    qualificationId: text("qualification_id")
+      .notNull()
+      .references(() => qualifications.id, { onDelete: "cascade" }),
+    syllabusVersion: text("syllabus_version"),
+  },
+  (t) => [primaryKey({ columns: [t.questionId, t.qualificationId] }), index("bqq_qualification_idx").on(t.qualificationId)],
+);
+
+export const diagrams = sqliteTable("diagrams", {
+  id: text("id").primaryKey(),
+  conceptId: text("concept_id")
+    .notNull()
+    .references(() => concepts.id),
+  title: text("title").notNull(),
+  levels: json<string[]>("levels").notNull().default([]),
+  task: json<unknown>("task").notNull(),
+  answer: json<unknown>("answer").notNull(), // staff-only
+  reviewState: text("review_state", { enum: REVIEW_STATES }).notNull().default("draft"),
+  updatedAt: updatedAt(),
+});
+
+export const diagramQualifications = sqliteTable(
+  "diagram_qualifications",
+  {
+    diagramId: text("diagram_id")
+      .notNull()
+      .references(() => diagrams.id, { onDelete: "cascade" }),
+    qualificationId: text("qualification_id")
+      .notNull()
+      .references(() => qualifications.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.diagramId, t.qualificationId] })],
+);
+
+export const programmes = sqliteTable("programmes", {
+  id: text("id").primaryKey(), // 'igcse', 'a-level'
+  name: text("name").notNull(),
+  helper: text("helper").notNull().default(""),
+  ageRange: text("age_range"),
+  accent: text("accent").notNull().default("#2f80ff"),
+  position: integer("position").notNull().default(0),
+  active: bool("active").notNull().default(true),
+});
+
+export type OfferingLevel = {
+  key: string;
+  label: string;
+  code: string | null;
+  pricePaise: number;
+  papers: { name: string; format: string; duration: string; marks: number | null; weight: string }[] | null;
+};
+
+export const offerings = sqliteTable(
+  "offerings",
+  {
+    id: text("id").primaryKey(),
+    programmeId: text("programme_id")
+      .notNull()
+      .references(() => programmes.id),
+    boardId: text("board_id")
+      .notNull()
+      .references(() => boards.id),
+    subjectId: text("subject_id")
+      .notNull()
+      .references(() => subjects.id),
+    code: text("code"),
+    levels: json<OfferingLevel[]>("levels").notNull().default([]),
+    grading: text("grading").notNull(),
+    examSessions: json<string[]>("exam_sessions").notNull().default([]),
+    syllabusYears: text("syllabus_years"),
+    notes: text("notes"),
+    qualificationId: text("qualification_id"),
+    topics: json<string[]>("topics"),
+    includes: json<string[]>("includes").notNull().default([]),
+    addOn: json<{ name: string; pricePaise: number }>("add_on"),
+    position: integer("position").notNull().default(0),
+    active: bool("active").notNull().default(true),
+  },
+  (t) => [index("offerings_programme_subject_idx").on(t.programmeId, t.subjectId, t.position)],
+);
+
+// ───────────────────────────── Courses ─────────────────────────────
+
+export const courses = sqliteTable(
+  "courses",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    description: text("description").notNull().default(""),
+    classLevel: integer("class_level"),
+    subject: text("subject").notNull(),
+    board: text("board", { enum: SCHOOL_BOARDS }),
+    qualificationId: text("qualification_id").references(() => qualifications.id),
+    offeringId: text("offering_id").references(() => offerings.id),
+    level: text("level"),
+    pricePaise: integer("price_paise").notNull().default(0), // GST inclusive
+    accessDays: integer("access_days").notNull().default(365),
+    status: text("status", { enum: COURSE_STATUSES }).notNull().default("draft"),
+    thumbnailUrl: text("thumbnail_url"),
+    createdBy: text("created_by").references(() => profiles.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("courses_status_idx").on(t.status, t.classLevel, t.subject),
+    index("courses_qualification_idx").on(t.qualificationId, t.status),
+    index("courses_offering_idx").on(t.offeringId, t.status),
+    check("courses_slug", sql`slug glob '[a-z0-9]*' and slug not glob '*[^a-z0-9-]*' and slug not like '-%' and slug not like '%-' and slug not like '%--%'`),
+    check("courses_price", sql`price_paise >= 0`),
+    check("courses_access", sql`access_days > 0`),
+    check("courses_status", inList("status", COURSE_STATUSES)),
+  ],
+);
+
+export const courseTeachers = sqliteTable(
+  "course_teachers",
+  {
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    teacherId: text("teacher_id")
+      .notNull()
+      .references(() => teachers.profileId, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.courseId, t.teacherId] }), index("course_teachers_teacher_idx").on(t.teacherId)],
+);
+
+export const chapters = sqliteTable(
+  "chapters",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("chapters_course_idx").on(t.courseId, t.position)],
+);
+
+export const lessons = sqliteTable(
+  "lessons",
+  {
+    id: id(),
+    chapterId: text("chapter_id")
+      .notNull()
+      .references(() => chapters.id, { onDelete: "cascade" }),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    kind: text("kind", { enum: LESSON_KINDS }).notNull(),
+    videoPlaybackId: text("video_playback_id"), // Cloudflare Stream video id
+    notesPath: text("notes_path"), // R2 key under notes/
+    body: text("body"),
+    durationSec: integer("duration_sec"),
+    isFreePreview: bool("is_free_preview").notNull().default(false),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("lessons_chapter_idx").on(t.chapterId, t.position), index("lessons_course_idx").on(t.courseId)],
+);
+
+export const lessonOutcomes = sqliteTable(
+  "lesson_outcomes",
+  {
+    lessonId: text("lesson_id")
+      .notNull()
+      .references(() => lessons.id, { onDelete: "cascade" }),
+    outcomeId: text("outcome_id")
+      .notNull()
+      .references(() => learningOutcomes.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.lessonId, t.outcomeId] })],
+);
+
+export const enrolments = sqliteTable(
+  "enrolments",
+  {
+    id: id(),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    source: text("source", { enum: ENROL_SOURCES }).notNull(),
+    expiresAt: ts("expires_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("enrolments_student_course").on(t.studentId, t.courseId), index("enrolments_course_idx").on(t.courseId)],
+);
+
+export const lessonProgress = sqliteTable(
+  "lesson_progress",
+  {
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    lessonId: text("lesson_id")
+      .notNull()
+      .references(() => lessons.id, { onDelete: "cascade" }),
+    completed: bool("completed").notNull().default(false),
+    lastPositionSec: integer("last_position_sec").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.studentId, t.lessonId] })],
+);
+
+export const lessonSummaries = sqliteTable("lesson_summaries", {
+  lessonId: text("lesson_id")
+    .primaryKey()
+    .references(() => lessons.id, { onDelete: "cascade" }),
+  summary: text("summary").notNull(),
+  sourceHash: text("source_hash").notNull(),
+  generatedAt: createdAt(),
+});
+
+// Legacy lesson quizzes (the first schema). Kept for parity; new work uses assessments.
+export const quizzes = sqliteTable("quizzes", {
+  id: id(),
+  lessonId: text("lesson_id")
+    .notNull()
+    .unique()
+    .references(() => lessons.id, { onDelete: "cascade" }),
+  passPercent: integer("pass_percent").notNull().default(40),
+});
+
+export const questions = sqliteTable("questions", {
+  id: id(),
+  quizId: text("quiz_id")
+    .notNull()
+    .references(() => quizzes.id, { onDelete: "cascade" }),
+  prompt: text("prompt").notNull(),
+  explanation: text("explanation"),
+  marks: integer("marks").notNull().default(1),
+  position: integer("position").notNull().default(0),
+});
+
+export const options = sqliteTable("options", {
+  id: id(),
+  questionId: text("question_id")
+    .notNull()
+    .references(() => questions.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  isCorrect: bool("is_correct").notNull().default(false),
+  position: integer("position").notNull().default(0),
+});
+
+export const quizAttempts = sqliteTable(
+  "quiz_attempts",
+  {
+    id: id(),
+    quizId: text("quiz_id")
+      .notNull()
+      .references(() => quizzes.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    answers: json<Record<string, string>>("answers").notNull(),
+    score: real("score").notNull(),
+    maxScore: real("max_score").notNull(),
+    submittedAt: createdAt(),
+  },
+  (t) => [index("quiz_attempts_student_idx").on(t.studentId, t.quizId)],
+);
+
+export const assignments = sqliteTable("assignments", {
+  id: id(),
+  lessonId: text("lesson_id")
+    .notNull()
+    .unique()
+    .references(() => lessons.id, { onDelete: "cascade" }),
+  instructions: text("instructions").notNull(),
+  maxMarks: integer("max_marks").notNull().default(10),
+  dueAt: ts("due_at"),
+});
+
+export const submissions = sqliteTable(
+  "submissions",
+  {
+    id: id(),
+    assignmentId: text("assignment_id")
+      .notNull()
+      .references(() => assignments.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    filePath: text("file_path").notNull(), // R2 key under submissions/<student>/
+    marks: real("marks"),
+    feedback: text("feedback"),
+    gradedBy: text("graded_by").references(() => profiles.id),
+    gradedAt: ts("graded_at"),
+    submittedAt: createdAt(),
+  },
+  (t) => [uniqueIndex("submissions_assignment_student").on(t.assignmentId, t.studentId)],
+);
+
+// ───────────────────────────── Doubts ─────────────────────────────
+
+export const doubts = sqliteTable(
+  "doubts",
+  {
+    id: id(),
+    lessonId: text("lesson_id").references(() => lessons.id, { onDelete: "cascade" }),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    imagePath: text("image_path"),
+    status: text("status", { enum: DOUBT_STATUSES }).notNull().default("open"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("doubts_course_idx").on(t.courseId, t.status, t.createdAt), index("doubts_student_idx").on(t.studentId)],
+);
+
+export const doubtReplies = sqliteTable(
+  "doubt_replies",
+  {
+    id: id(),
+    doubtId: text("doubt_id")
+      .notNull()
+      .references(() => doubts.id, { onDelete: "cascade" }),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("doubt_replies_doubt_idx").on(t.doubtId)],
+);
+
+export const doubtAttachments = sqliteTable(
+  "doubt_attachments",
+  {
+    id: id(),
+    doubtId: text("doubt_id")
+      .notNull()
+      .references(() => doubts.id, { onDelete: "cascade" }),
+    storagePath: text("storage_path").notNull().unique(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("doubt_attachments_doubt_idx").on(t.doubtId), check("da_size", sql`size_bytes > 0`)],
+);
+
+// ───────────────────────────── Commerce ─────────────────────────────
+
+export const coupons = sqliteTable(
+  "coupons",
+  {
+    id: id(),
+    code: text("code").notNull().unique(),
+    percentOff: integer("percent_off"),
+    amountOffPaise: integer("amount_off_paise"),
+    validUntil: ts("valid_until"),
+    maxUses: integer("max_uses"),
+    usedCount: integer("used_count").notNull().default(0),
+    active: bool("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("coupons_code_upper", sql`code = upper(code)`),
+    check("coupons_one_discount", sql`(percent_off is null) <> (amount_off_paise is null)`),
+    check("coupons_percent", sql`percent_off is null or percent_off between 1 and 100`),
+  ],
+);
+
+export const orders = sqliteTable(
+  "orders",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => profiles.id),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id),
+    amountPaise: integer("amount_paise").notNull(),
+    gstPaise: integer("gst_paise").notNull().default(0),
+    couponId: text("coupon_id").references(() => coupons.id),
+    status: text("status", { enum: ORDER_STATUSES }).notNull().default("created"),
+    razorpayOrderId: text("razorpay_order_id").unique(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("orders_user_idx").on(t.userId, t.createdAt), check("orders_amount", sql`amount_paise >= 0`)],
+);
+
+export const payments = sqliteTable("payments", {
+  id: id(),
+  orderId: text("order_id")
+    .notNull()
+    .references(() => orders.id),
+  razorpayPaymentId: text("razorpay_payment_id").notNull().unique(),
+  razorpaySignature: text("razorpay_signature").notNull(),
+  invoiceNo: text("invoice_no").notNull().unique(), // INV-YYYY-000001, from counters
+  paidAt: createdAt(),
+});
+
+/** Replaces Postgres sequences (invoice numbers). Increment with an UPDATE … RETURNING. */
+export const counters = sqliteTable("counters", {
+  name: text("name").primaryKey(),
+  value: integer("value").notNull().default(0),
+});
+
+/** Webhooks already handled (payment provider event ids), so a retry is a no-op. */
+export const webhookEvents = sqliteTable("webhook_events", {
+  id: text("id").primaryKey(), // provider:event-id
+  receivedAt: createdAt(),
+});
+
+// ───────────────────────────── Content review ─────────────────────────────
+
+export const contentReviews = sqliteTable(
+  "content_reviews",
+  {
+    id: id(),
+    itemType: text("item_type", { enum: ["question", "diagram", "lesson", "syllabus"] }).notNull(),
+    itemId: text("item_id").notNull(),
+    reviewerId: text("reviewer_id")
+      .notNull()
+      .references(() => profiles.id),
+    decision: text("decision", { enum: REVIEW_STATES }).notNull(),
+    notes: text("notes").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [index("content_reviews_item_idx").on(t.itemType, t.itemId, t.createdAt)],
+);
+
+export const errorReports = sqliteTable(
+  "error_reports",
+  {
+    id: id(),
+    itemType: text("item_type", { enum: ["question", "diagram", "lesson", "syllabus", "page"] }).notNull(),
+    itemId: text("item_id").notNull(),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    message: text("message").notNull(),
+    status: text("status", { enum: ["open", "fixed", "dismissed"] }).notNull().default("open"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("error_reports_status_idx").on(t.status, t.createdAt), check("er_message", sql`length(message) between 3 and 2000`)],
+);
+
+// ───────────────────────────── Batches & assessments ─────────────────────────────
+
+export const batches = sqliteTable(
+  "batches",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("batches_course_name").on(t.courseId, t.name)],
+);
+
+export const batchMembers = sqliteTable(
+  "batch_members",
+  {
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => batches.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.batchId, t.studentId] }), index("batch_members_student_idx").on(t.studentId)],
+);
+
+export const assessments = sqliteTable(
+  "assessments",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    chapterId: text("chapter_id")
+      .notNull()
+      .references(() => chapters.id, { onDelete: "cascade" }),
+    batchId: text("batch_id").references(() => batches.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: ASSESSMENT_KINDS }).notNull(),
+    title: text("title").notNull(),
+    status: text("status", { enum: ASSESSMENT_STATUSES }).notNull().default("draft"),
+    lessonIds: json<string[]>("lesson_ids").notNull().default([]),
+    settings: json<Record<string, unknown>>("settings").notNull().default({}),
+    createdBy: text("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    publishedAt: ts("published_at"),
+  },
+  (t) => [index("assessments_course_chapter_idx").on(t.courseId, t.chapterId)],
+);
+
+export const assessmentQuestions = sqliteTable(
+  "assessment_questions",
+  {
+    id: id(),
+    assessmentId: text("assessment_id")
+      .notNull()
+      .references(() => assessments.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    type: text("type", { enum: ASSESSMENT_QUESTION_TYPES }).notNull(),
+    difficulty: text("difficulty", { enum: QUESTION_LEVELS }).notNull().default("medium"),
+    prompt: text("prompt").notNull(),
+    options: json<{ id: string; label: string }[]>("options").notNull().default([]),
+    answer: text("answer").notNull(), // NEVER sent to a student before results are published
+    explanation: text("explanation"),
+    sourceLessonId: text("source_lesson_id").references(() => lessons.id, { onDelete: "set null" }),
+    marks: integer("marks").notNull().default(1),
+  },
+  (t) => [index("assessment_questions_order_idx").on(t.assessmentId, t.position), check("aq_marks", sql`marks > 0`)],
+);
+
+export const assessmentAttempts = sqliteTable(
+  "assessment_attempts",
+  {
+    id: id(),
+    assessmentId: text("assessment_id")
+      .notNull()
+      .references(() => assessments.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    answers: json<Record<string, string>>("answers").notNull(),
+    score: real("score").notNull(), // auto-marked questions only
+    maxScore: real("max_score").notNull(),
+    submittedAt: createdAt(),
+  },
+  (t) => [uniqueIndex("assessment_attempts_one").on(t.assessmentId, t.studentId), index("assessment_attempts_student_idx").on(t.studentId)],
+);
+
+export const assessmentAttemptFiles = sqliteTable(
+  "assessment_attempt_files",
+  {
+    id: id(),
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => assessmentAttempts.id, { onDelete: "cascade" }),
+    storagePath: text("storage_path").notNull().unique(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("attempt_files_attempt_idx").on(t.attemptId), check("aaf_size", sql`size_bytes > 0`)],
+);
+
+export type QuestionMarks = Record<string, { marks: number; comment: string | null }>;
+
+export const attemptAiReviews = sqliteTable("attempt_ai_reviews", {
+  attemptId: text("attempt_id")
+    .primaryKey()
+    .references(() => assessmentAttempts.id, { onDelete: "cascade" }),
+  status: text("status", { enum: AI_REVIEW_STATUSES }).notNull().default("pending"),
+  marks: json<QuestionMarks>("marks").notNull().default({}),
+  summary: text("summary"),
+  error: text("error"),
+  updatedAt: updatedAt(),
+});
+
+export const attemptGrades = sqliteTable("attempt_grades", {
+  attemptId: text("attempt_id")
+    .primaryKey()
+    .references(() => assessmentAttempts.id, { onDelete: "cascade" }),
+  questionMarks: json<QuestionMarks>("question_marks").notNull().default({}),
+  finalScore: real("final_score").notNull(),
+  finalMax: real("final_max").notNull(),
+  teacherComment: text("teacher_comment"),
+  gradedBy: text("graded_by").references(() => profiles.id, { onDelete: "set null" }),
+  gradedAt: createdAt(),
+  publishedAt: ts("published_at"), // null: the student can't see it yet
+});
+
+// ───────────────────────────── AI tools & library ─────────────────────────────
+
+export const teacherGenerations = sqliteTable(
+  "teacher_generations",
+  {
+    id: id(),
+    teacherId: text("teacher_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    lessonId: text("lesson_id").references(() => lessons.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: GENERATION_KINDS }).notNull(),
+    input: json<Record<string, unknown>>("input").notNull().default({}),
+    output: json<unknown>("output").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("teacher_generations_teacher_idx").on(t.teacherId, t.createdAt)],
+);
+
+export const resources = sqliteTable(
+  "resources",
+  {
+    id: id(),
+    title: text("title").notNull(),
+    subject: text("subject").notNull(),
+    grade: text("grade").notNull(),
+    kind: text("kind", { enum: ["pdf", "image"] }).notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    status: text("status", { enum: RESOURCE_STATUSES }).notNull().default("uploading"),
+    pagesTotal: integer("pages_total"),
+    pagesDone: integer("pages_done").notNull().default(0),
+    chunkCount: integer("chunk_count").notNull().default(0),
+    error: text("error"),
+    uploadedBy: text("uploaded_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    processedAt: ts("processed_at"),
+  },
+  (t) => [
+    index("resources_created_idx").on(t.createdAt),
+    index("resources_subject_grade_idx").on(t.subject, t.grade),
+    check("resources_title", sql`length(title) between 1 and 200`),
+    check("resources_size", sql`size_bytes >= 0`),
+  ],
+);
+
+/** Page text of library files. Searched through the resource_chunks_fts FTS5 table (hand-written migration). */
+export const resourceChunks = sqliteTable(
+  "resource_chunks",
+  {
+    id: id(),
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => resources.id, { onDelete: "cascade" }),
+    pageNumber: integer("page_number").notNull(),
+    chunkIndex: integer("chunk_index").notNull(),
+    content: text("content").notNull(),
+    charCount: integer("char_count").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("resource_chunks_unique").on(t.resourceId, t.pageNumber, t.chunkIndex)],
+);
+
+export const libraryQuestions = sqliteTable(
+  "library_questions",
+  {
+    id: id(),
+    teacherId: text("teacher_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    subject: text("subject"),
+    grade: text("grade"),
+    answer: json<unknown>("answer"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("library_questions_teacher_idx").on(t.teacherId, t.createdAt)],
+);
