@@ -43,6 +43,13 @@
       "when": 1797926981947,
       "tag": "0005_batches_with_teachers",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797930646905,
+      "tag": "0006_short_mobile_checks",
+      "breakpoints": true
     }
   ]
 }

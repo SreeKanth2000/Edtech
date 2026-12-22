@@ -29,7 +29,7 @@ export default async function LoginPage({
       <LoginForm next={next} />
       <p className="text-center text-sm text-muted">
         New here?{" "}
-        <Link href="/signup" className="font-semibold text-brand-strong hover:underline">
+        <Link href={next ? `/signup?next=${encodeURIComponent(next)}` : "/signup"} className="font-semibold text-brand-strong hover:underline">
           Create a student account
         </Link>
       </p>

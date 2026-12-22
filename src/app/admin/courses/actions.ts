@@ -8,6 +8,7 @@ import { requireRole } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { QUALIFICATIONS } from "./qualifications";
+import { getCatalogue } from "@/lib/programmes";
 
 export type CourseFormState = { error?: string; message?: string } | null;
 
@@ -16,6 +17,8 @@ const detailsSchema = z.object({
   summary: z.string().trim().max(300, "Keep the summary under 300 characters"),
   description: z.string().trim().max(5000, "Keep the description under 5,000 characters"),
   qualificationId: z.union([z.enum(QUALIFICATIONS.map((q) => q.id) as [string, ...string[]]), z.literal("")]),
+  /** "<offeringId>|<levelKey>": which public subject page's Enrol button leads here; "" for none. */
+  listing: z.string().max(200).optional().default(""),
   price: z
     .string()
     .trim()
@@ -39,6 +42,15 @@ export async function updateCourseDetails(courseId: string, _: CourseFormState, 
     const parsed = detailsSchema.safeParse(Object.fromEntries(form));
     if (!parsed.success) return { error: parsed.error.issues[0].message };
     const d = parsed.data;
+    let offeringId: string | null = null;
+    let level: string | null = null;
+    if (d.listing) {
+      const [o, l] = d.listing.split("|");
+      const offering = (await getCatalogue()).offerings.find((x) => x.id === o);
+      if (!offering || !offering.levels.some((x) => x.key === l)) return { error: "Choose a subject page from the list." };
+      offeringId = o;
+      level = l;
+    }
 
     try {
       await getDb()
@@ -48,6 +60,8 @@ export async function updateCourseDetails(courseId: string, _: CourseFormState, 
           summary: d.summary,
           description: d.description,
           qualificationId: d.qualificationId || null,
+          offeringId,
+          level,
           pricePaise: d.price === "" ? 0 : Number(d.price) * 100,
         })
         .where(eq(t.courses.id, courseId));

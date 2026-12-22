@@ -3,6 +3,7 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { ButtonLink } from "@/components/ui";
+import { EnrolButton } from "../../enrol/enrol-button";
 import { requireRole } from "@/lib/auth";
 import { catalogueEntry } from "@/lib/content/catalogue";
 import { and, eq } from "drizzle-orm";
@@ -139,8 +140,8 @@ export default async function CourseDetails({ params }: { params: Promise<{ slug
               </>
             ) : (
               <>
-                <p className="text-sm text-muted">Plans, pricing and enrolment details are on the courses page.</p>
-                <ButtonLink href="/courses" className="w-full">See plans &amp; pricing</ButtonLink>
+                <p className="text-sm text-muted">Enrolment is free for now. You&apos;ll join a batch with a teacher straight away.</p>
+                <EnrolButton courseId={course.id} />
               </>
             )}
           </div>

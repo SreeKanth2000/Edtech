@@ -6,7 +6,8 @@ import { requireRole } from "@/lib/auth";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { chaptersWithLessons, courseTeacherNames } from "@/lib/data/courses";
-import { CourseDetailsForm, CourseStatusButton } from "./course-forms";
+import { CourseDetailsForm, CourseStatusButton, type ListingOption } from "./course-forms";
+import { getCatalogue } from "@/lib/programmes";
 import { AddBatchForm, BatchRow, BatchSelect, EnrolStudentForm } from "./student-forms";
 
 export const metadata: Metadata = { title: "Edit course" };
@@ -57,6 +58,18 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
       .orderBy(asc(t.batches.name)),
   ]);
   const enrolled = students.length;
+  // Every programme · board · subject · level, for linking the course to its public subject page.
+  const cat = await getCatalogue();
+  const nameOf = <T extends { id: string; name: string }>(list: T[], id: string) => list.find((x) => x.id === id)?.name ?? id;
+  const listings: ListingOption[] = cat.offerings.flatMap((o) =>
+    o.levels.map((l) => ({
+      value: `${o.id}|${l.key}`,
+      group: nameOf(cat.programmes, o.programmeId),
+      label: [nameOf(cat.subjects, o.subjectId), cat.boards.find((b) => b.id === o.boardId)?.shortName, l.code ?? o.code, o.levels.length > 1 ? l.label : null]
+        .filter(Boolean)
+        .join(" · "),
+    })),
+  );
   const courseTeachers = teacherRows.map((r) => ({ id: r.id, name: r.name || "Teacher" }));
   const awaiting = students.filter((s) => !s.teacherId).length;
   const load = new Map<string, number>();
@@ -90,7 +103,9 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
               description: course.description ?? "",
               qualificationId: course.qualificationId ?? "",
               priceRupees: course.pricePaise > 0 ? String(course.pricePaise / 100) : "",
+              listing: course.offeringId && course.level ? `${course.offeringId}|${course.level}` : "",
             }}
+            listings={listings}
           />
         </section>
 

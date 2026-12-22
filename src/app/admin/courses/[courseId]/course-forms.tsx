@@ -6,9 +6,11 @@ import { Button, Field, FormMessage, Input, Select } from "@/components/ui";
 import { setCourseStatus, updateCourseDetails } from "../actions";
 import { QUALIFICATIONS } from "../qualifications";
 
-type Details = { title: string; summary: string; description: string; qualificationId: string; priceRupees: string };
+type Details = { title: string; summary: string; description: string; qualificationId: string; priceRupees: string; listing: string };
+export type ListingOption = { value: string; label: string; group: string };
 
-export function CourseDetailsForm({ courseId, details }: { courseId: string; details: Details }) {
+export function CourseDetailsForm({ courseId, details, listings }: { courseId: string; details: Details; listings: ListingOption[] }) {
+  const groups = [...new Set(listings.map((l) => l.group))];
   const [state, action, pending] = useActionState(updateCourseDetails.bind(null, courseId), null);
   return (
     <form
@@ -44,6 +46,22 @@ export function CourseDetailsForm({ courseId, details }: { courseId: string; det
               <option key={q.id} value={q.id}>
                 {q.label}
               </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Subject page" hint="Its Enrol button opens this course">
+          <Select name="listing" defaultValue={details.listing}>
+            <option value="">Not linked</option>
+            {groups.map((g) => (
+              <optgroup key={g} label={g}>
+                {listings
+                  .filter((l) => l.group === g)
+                  .map((l) => (
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
           </Select>
         </Field>

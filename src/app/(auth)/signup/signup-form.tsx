@@ -8,7 +8,7 @@ import { Field, FormMessage, Input, Select } from "@/components/ui";
 import { GRADES, SYLLABUSES } from "@/lib/profile-fields";
 import { signUp } from "../actions";
 
-export function SignupForm() {
+export function SignupForm({ next }: { next?: string }) {
   const [state, action, pending] = useActionState(signUp, null);
 
   // Account created: a little celebration, then the next step in plain words.
@@ -29,6 +29,7 @@ export function SignupForm() {
 
   return (
     <form key={JSON.stringify(v)} action={action} className={`space-y-4 ${state?.error ? "nudge" : ""}`}>
+      {next && <input type="hidden" name="next" value={next} />}
       <div className="grid grid-cols-2 gap-4">
         <Field label="First name">
           <Input name="firstName" autoComplete="given-name" maxLength={50} defaultValue={v.firstName} required />

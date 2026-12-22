@@ -200,7 +200,7 @@ export function SubjectDetail({
               </p>
             )}
             <div className="mt-6 grid gap-3">
-              <MarketingButton href={signupHref} size="lg" className="w-full" wrapperClassName="w-full">
+              <MarketingButton href={`/learn/enrol?offering=${encodeURIComponent(offering.id)}&level=${encodeURIComponent(level.key)}`} size="lg" className="w-full" wrapperClassName="w-full">
                 Enrol
               </MarketingButton>
               <MarketingButton href={signupHref} variant="secondary" className="w-full">

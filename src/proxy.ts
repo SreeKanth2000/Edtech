@@ -9,10 +9,15 @@ import { getSessionCookie } from "better-auth/cookies";
  */
 export function proxy(request: NextRequest) {
   if (getSessionCookie(request)) return NextResponse.next();
+  // Come back to the exact page afterwards, query included (e.g. which course to enrol in).
+  const back = new URLSearchParams(request.nextUrl.searchParams);
+  back.delete("_rsc");
+  const next = request.nextUrl.pathname + (back.size ? `?${back}` : "");
   const url = request.nextUrl.clone();
   url.search = "";
-  url.searchParams.set("next", url.pathname);
-  url.pathname = "/login";
+  url.searchParams.set("next", next);
+  // Enrolling is usually a new visitor's first step: offer sign-up (it links to log in).
+  url.pathname = request.nextUrl.pathname === "/learn/enrol" ? "/signup" : "/login";
   return NextResponse.redirect(url);
 }
 

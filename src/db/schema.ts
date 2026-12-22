@@ -212,8 +212,9 @@ export const profileDetails = sqliteTable(
   (t) => [
     check("pd_first", sql`first_name is null or length(first_name) <= 50`),
     check("pd_last", sql`last_name is null or length(last_name) <= 50`),
-    check("pd_mobile", sql`mobile is null or (length(mobile) = 13 and mobile glob '+91[6-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]')`),
-    check("pd_parent", sql`parent_mobile is null or (length(parent_mobile) = 13 and parent_mobile glob '+91[6-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]')`),
+    // D1 rejects LIKE/GLOB patterns over 50 characters: keep these short.
+    check("pd_mobile", sql`mobile is null or (length(mobile) = 13 and mobile glob '+91[6-9]*' and substr(mobile, 4) not glob '*[^0-9]*')`),
+    check("pd_parent", sql`parent_mobile is null or (length(parent_mobile) = 13 and parent_mobile glob '+91[6-9]*' and substr(parent_mobile, 4) not glob '*[^0-9]*')`),
     check("pd_school", sql`school_name is null or length(school_name) <= 120`),
     check("pd_grade", sql`grade is null or length(grade) <= 40`),
     check("pd_syllabus", sql`syllabus is null or syllabus in ('ibdp', 'igcse', 'a-level', 'other')`),

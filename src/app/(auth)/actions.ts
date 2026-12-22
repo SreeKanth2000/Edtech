@@ -127,11 +127,13 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
     });
     await saveSignupDetails(getDb(), res.user.id, details);
   } catch (err) {
+    console.error("signUp failed", err);
     const msg = err instanceof Error && /exist/i.test(err.message) ? "An account with that email already exists. Try signing in." : "We couldn't create your account. Please try again.";
     return { error: msg, values };
   }
   // Signed in straight away. /learn sends the student to the consent step first when it is switched on.
-  redirect("/learn");
+  // Back to where they were heading (e.g. enrolling in a course), else the dashboard.
+  redirect(safeNext(form.get("next"), "/learn"));
 }
 
 // ---------- Password reset ----------

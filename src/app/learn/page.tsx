@@ -13,7 +13,7 @@ import { getDb, t } from "@/db";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-type EnrolledCourse = { id: string; slug: string; title: string; subject: string; class_level: number };
+type EnrolledCourse = { id: string; slug: string; title: string; subject: string; class_level: number | null; qualification_id: string | null };
 type OpenCourse = { id: string; slug: string; title: string; summary: string; subject: string; qualification_id: string | null };
 
 /** "See more" goes here until the courses and pricing page is built. */
@@ -27,7 +27,7 @@ export default async function StudentDashboard() {
   // Only this student's own rows; published courses only (canReadCourse).
   const [courses, [completed], [open], published] = await Promise.all([
     db
-      .select({ id: C.id, slug: C.slug, title: C.title, subject: C.subject, class_level: C.classLevel })
+      .select({ id: C.id, slug: C.slug, title: C.title, subject: C.subject, class_level: C.classLevel, qualification_id: C.qualificationId })
       .from(t.enrolments)
       .innerJoin(C, eq(C.id, t.enrolments.courseId))
       .where(eq(t.enrolments.studentId, user.id))
@@ -110,8 +110,8 @@ export default async function StudentDashboard() {
                   className="lift group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-brand-strong">
-                      Class {c.class_level} · {c.subject}
+                    <p className="text-xs font-semibold text-brand-strong capitalize">
+                      {[c.class_level ? `Class ${c.class_level}` : null, c.subject].filter(Boolean).join(" · ")}
                     </p>
                     <ViewTransition name={`course-${c.slug}`} share="morph" default="none">
                       <p className="mt-1 w-fit font-semibold">{c.title}</p>
