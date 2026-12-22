@@ -3,6 +3,7 @@
 import Link from "@/components/app-link";
 import { useActionState } from "react";
 import { Confetti, PasswordInput, SubmitButton } from "@/components/form-controls";
+import { Turnstile } from "@/components/turnstile";
 import { Field, FormMessage, Input, Select } from "@/components/ui";
 import { GRADES, SYLLABUSES } from "@/lib/profile-fields";
 import { signUp } from "../actions";
@@ -95,6 +96,7 @@ export function SignupForm() {
         </span>
       </label>
       <FormMessage state={state} />
+      <Turnstile />
       <SubmitButton pending={pending} pendingLabel="Creating your account">
         Create account
       </SubmitButton>

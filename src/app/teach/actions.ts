@@ -6,6 +6,7 @@ import { getDb, t } from "@/db";
 import { getActor } from "@/lib/auth";
 import { canEditCourse, canGradeSubmission, canReplyToDoubt, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
 import { isStreamVideoId } from "@/lib/stream";
+import { bumpPublicCache } from "@/lib/public-cache";
 import { LESSON_KINDS } from "@/db/schema";
 
 /*
@@ -61,6 +62,7 @@ export async function addLesson(courseId: string, chapterId: string, title: stri
   if (!(LESSON_KINDS as readonly string[]).includes(kind)) return { ok: false, error: "Choose a lesson type." };
   const [last] = await db.select({ p: max(t.lessons.position) }).from(t.lessons).where(eq(t.lessons.chapterId, chapterId));
   await db.insert(t.lessons).values({ chapterId, courseId, title: name, kind: kind as (typeof LESSON_KINDS)[number], position: (last?.p ?? -1) + 1 });
+  await bumpPublicCache(db);
   revalidatePath(`/teach/courses/${courseId}`);
   return { ok: true };
 }
@@ -84,6 +86,7 @@ export async function updateLesson(
     .update(t.lessons)
     .set({ title, body: input.body || null, videoPlaybackId: videoId, durationSec: duration, isFreePreview: input.isFreePreview })
     .where(eq(t.lessons.id, lessonId));
+  await bumpPublicCache(db);
   revalidatePath(`/teach/courses/${lesson.courseId}`);
   return { ok: true };
 }
@@ -94,6 +97,7 @@ export async function setCoursePublished(courseId: string, published: boolean): 
   const db = getDb();
   if (!(await canEditCourse(db, actor, courseId))) return denied;
   await db.update(t.courses).set({ status: published ? "published" : "draft" }).where(eq(t.courses.id, courseId));
+  await bumpPublicCache(db);
   revalidatePath(`/teach/courses/${courseId}`);
   revalidatePath("/admin/courses");
   revalidatePath("/learn");

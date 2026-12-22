@@ -22,6 +22,13 @@
       "when": 1797866421372,
       "tag": "0002_catalogue_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797875959460,
+      "tag": "0003_scale",
+      "breakpoints": true
     }
   ]
 }

@@ -776,6 +776,19 @@ export const counters = sqliteTable("counters", {
 export const webhookEvents = sqliteTable("webhook_events", {
   id: text("id").primaryKey(), // provider:event-id
   receivedAt: createdAt(),
+  /** The verified request body, processed later from the job queue. */
+  payload: text("payload"),
+  processedAt: ts("processed_at"),
+});
+
+/**
+ * Version numbers for edge-cached content. The worker includes the "public"
+ * version in its cache keys; bumping it (on any course or catalogue change)
+ * makes every edge serve fresh pages. See docs/SCALING.md.
+ */
+export const cacheVersions = sqliteTable("cache_versions", {
+  name: text("name").primaryKey(),
+  version: integer("version").notNull().default(1),
 });
 
 // ───────────────────────────── Content review ─────────────────────────────

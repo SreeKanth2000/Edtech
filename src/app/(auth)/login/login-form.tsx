@@ -3,6 +3,7 @@
 import Link from "@/components/app-link";
 import { useActionState, useState } from "react";
 import { PasswordInput, SubmitButton } from "@/components/form-controls";
+import { Turnstile } from "@/components/turnstile";
 import { Button, Field, FormMessage, Input } from "@/components/ui";
 import { phoneOtp, signInWithGoogle, signInWithPassword } from "../actions";
 
@@ -63,6 +64,7 @@ export function LoginForm({ next }: { next?: string }) {
               Forgot password?
             </Link>
           </div>
+          <Turnstile />
           <FormMessage state={emailState} />
           <SubmitButton pending={emailPending} pendingLabel="Logging in">
             Log in
@@ -88,6 +90,7 @@ export function LoginForm({ next }: { next?: string }) {
               <Input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus />
             </Field>
           )}
+          {phoneState?.step !== "code" && <Turnstile />}
           <FormMessage state={phoneState} />
           <SubmitButton pending={phonePending} pendingLabel={phoneState?.step === "code" ? "Checking" : "Sending"}>
             {phoneState?.step === "code" ? "Verify and log in" : "Send code"}

@@ -3,6 +3,7 @@
 import Link from "@/components/app-link";
 import { useActionState } from "react";
 import { SubmitButton } from "@/components/form-controls";
+import { Turnstile } from "@/components/turnstile";
 import { Field, FormMessage, Input } from "@/components/ui";
 import { requestPasswordReset } from "../actions";
 
@@ -19,6 +20,7 @@ export default function ResetPage() {
           <Input name="email" type="email" autoComplete="email" required />
         </Field>
         <FormMessage state={state} />
+        <Turnstile />
         <SubmitButton pending={pending} done={Boolean(state?.message)} pendingLabel="Sending">
           Send reset link
         </SubmitButton>

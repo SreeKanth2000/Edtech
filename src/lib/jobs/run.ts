@@ -1,0 +1,33 @@
+import "server-only";
+import { and, isNotNull, lt } from "drizzle-orm";
+import { getDb, t } from "@/db";
+import { deliverEmail } from "@/lib/email";
+import { processRazorpayEvent } from "@/lib/payments/razorpay";
+import type { Job } from "./types";
+
+/** Runs one job. Throwing makes the queue retry it (with backoff, then the dead-letter queue). */
+export async function runJob(job: Job): Promise<void> {
+  switch (job.type) {
+    case "email":
+      await deliverEmail(job);
+      return;
+    case "payment.webhook":
+      await processRazorpayEvent(getDb(), job.eventId);
+      return;
+    case "maintenance.hourly": {
+      const db = getDb();
+      const now = new Date();
+      const ninetyDaysAgo = new Date(now.getTime() - 90 * 86_400_000);
+      await db.batch([
+        db.delete(t.session).where(lt(t.session.expiresAt, now)),
+        db.delete(t.verification).where(lt(t.verification.expiresAt, now)),
+        db.delete(t.webhookEvents).where(and(isNotNull(t.webhookEvents.processedAt), lt(t.webhookEvents.receivedAt, ninetyDaysAgo))),
+      ]);
+      return;
+    }
+    default: {
+      const unknown: never = job;
+      throw new Error(`Unknown job ${JSON.stringify(unknown)}`);
+    }
+  }
+}

@@ -44,6 +44,8 @@
     ".wrangler",
     ".data",
     ".claude",
-    ".next-*"
+    ".next-*",
+    "cloudflare/worker.ts",
+    "cloudflare/open-next-worker.d.ts"
   ]
 }

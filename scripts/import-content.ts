@@ -163,6 +163,8 @@ async function main() {
     diagrams.flatMap((x) => x.boards.map((b) => ({ diagram_id: x.id, qualification_id: b }))),
   );
 
+  // Public pages show the catalogue: make every edge refetch them (docs/SCALING.md).
+  statements.push(`INSERT INTO "cache_versions" ("name", "version") VALUES ('public', 2) ON CONFLICT ("name") DO UPDATE SET "version" = "version" + 1;`);
   mkdirSync(".data", { recursive: true });
   const file = ".data/content-import.sql";
   writeFileSync(file, statements.join("\n") + "\n");

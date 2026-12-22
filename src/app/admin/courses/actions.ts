@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { bumpPublicCache } from "@/lib/public-cache";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
@@ -21,7 +22,9 @@ const detailsSchema = z.object({
     .refine((v) => v === "" || /^\d{1,6}$/.test(v), "Price must be a whole number of rupees (or blank for free)"),
 });
 
-function revalidateCourse(courseId: string) {
+/** Fresh admin, app and public pages after a change; visitors see it at the edge too. */
+async function revalidateCourse(courseId: string) {
+  await bumpPublicCache(getDb());
   revalidatePath("/admin/courses");
   revalidatePath(`/admin/courses/${courseId}`);
   revalidatePath("/learn", "layout");
@@ -52,7 +55,7 @@ export async function updateCourseDetails(courseId: string, _: CourseFormState, 
       console.error(error);
       return { error: "Couldn't save the course. Please try again." };
     }
-    revalidateCourse(courseId);
+    await revalidateCourse(courseId);
     return { message: "Course details saved." };
   } catch (err) {
     unstable_rethrow(err);
@@ -67,7 +70,7 @@ export async function setCourseStatus(courseId: string, status: "published" | "d
     await requireRole("admin");
     if (status !== "published" && status !== "draft") return { ok: false, error: "Unknown status." };
     await getDb().update(t.courses).set({ status }).where(eq(t.courses.id, courseId));
-    revalidateCourse(courseId);
+    await revalidateCourse(courseId);
     return { ok: true };
   } catch (err) {
     unstable_rethrow(err);

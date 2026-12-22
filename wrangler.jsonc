@@ -5,7 +5,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "high-achivers",
-  "main": ".open-next/worker.js",
+  // cloudflare/worker.ts wraps the OpenNext handler (D1 sessions, edge cache, queues, cron).
+  "main": "cloudflare/worker.ts",
+  "alias": { "@open-next-worker": "./.open-next/worker.js" },
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
@@ -17,12 +19,23 @@
       "name": "high-achivers-staging",
       "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achivers-staging" }],
       "d1_databases": [{ "binding": "DB", "database_name": "high-achivers-staging", "database_id": "608b260f-8b35-48e5-9bdc-4deb32f4e3ab", "migrations_dir": "drizzle/migrations" }],
-      "observability": { "enabled": true, "head_sampling_rate": 1 }
+      "observability": { "enabled": true, "head_sampling_rate": 1 },
+      "queues": {
+        "producers": [{ "binding": "JOBS", "queue": "high-achivers-jobs-staging" }],
+        "consumers": [{ "queue": "high-achivers-jobs-staging", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 5, "dead_letter_queue": "high-achivers-jobs-staging-dlq" }]
+      },
+      "triggers": { "crons": ["17 * * * *"] }
     },
     "production": {
       "name": "high-achivers-production",
       "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "high-achivers-production" }],
-      "observability": { "enabled": true, "head_sampling_rate": 1 }
+      "d1_databases": [{ "binding": "DB", "database_name": "high-achivers-production", "database_id": "cfde1ad3-23ef-4415-a279-b72001968e10", "migrations_dir": "drizzle/migrations" }],
+      "observability": { "enabled": true, "head_sampling_rate": 1 },
+      "queues": {
+        "producers": [{ "binding": "JOBS", "queue": "high-achivers-jobs-production" }],
+        "consumers": [{ "queue": "high-achivers-jobs-production", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 5, "dead_letter_queue": "high-achivers-jobs-production-dlq" }]
+      },
+      "triggers": { "crons": ["17 * * * *"] }
     }
   }
 }

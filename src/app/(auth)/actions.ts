@@ -9,6 +9,7 @@ import { getAuth } from "@/lib/auth-core/server";
 import { saveSignupDetails } from "@/lib/auth-core/people";
 import { HOME_FOR_ROLE, safeNext } from "@/lib/auth";
 import { toE164India } from "@/lib/phone";
+import { passesBotCheck } from "@/lib/turnstile";
 import { studentDetailsSchema } from "@/lib/profile-fields";
 
 export type FormState = {
@@ -19,6 +20,13 @@ export type FormState = {
   /** What was typed into the sign-up form (never the password), to refill it after an error. */
   values?: Record<string, string>;
 } | null;
+
+/**
+ * Shown when the Turnstile bot check fails. These actions call Better Auth
+ * in-process, so they check Turnstile themselves (lib/turnstile); Better
+ * Auth's captcha plugin guards the same flows on the public /api/auth routes.
+ */
+const CAPTCHA_MESSAGE = "Please complete the security check, then try again.";
 
 /** After sign-in, send the user to `next` if given, else to their role's home. */
 async function redirectAfterLogin(userId: string, next: FormDataEntryValue | null): Promise<never> {
@@ -35,6 +43,7 @@ const loginSchema = z.object({
 export async function signInWithPassword(_: FormState, form: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse({ email: form.get("email"), password: form.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (!(await passesBotCheck(form))) return { error: CAPTCHA_MESSAGE };
 
   let userId: string;
   try {
@@ -70,6 +79,7 @@ export async function phoneOtp(_: FormState, form: FormData): Promise<FormState>
   const auth = getAuth();
 
   if (!code) {
+    if (!(await passesBotCheck(form))) return { error: CAPTCHA_MESSAGE };
     // Login only: no accounts are made from the phone tab (sign-up collects class and board).
     const known = await getDb().select({ id: t.user.id }).from(t.user).where(eq(t.user.phoneNumber, phone)).get();
     if (!known) return { error: "We couldn't send a code to that number. Is it registered with us?" };
@@ -104,6 +114,7 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
   const keep = ["firstName", "lastName", "email", "mobile", "parentMobile", "schoolName", "grade", "syllabus", "city"];
   const values = Object.fromEntries(keep.map((k) => [k, String(form.get(k) ?? "")]));
   if (!parsed.success) return { error: parsed.error.issues[0].message, values };
+  if (!(await passesBotCheck(form))) return { error: CAPTCHA_MESSAGE, values };
   const { email, password, ...rest } = parsed.data;
   const { terms, ...details } = rest;
   void terms;
@@ -127,6 +138,7 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
 export async function requestPasswordReset(_: FormState, form: FormData): Promise<FormState> {
   const email = z.email().safeParse(form.get("email"));
   if (!email.success) return { error: "Enter a valid email address" };
+  if (!(await passesBotCheck(form))) return { error: CAPTCHA_MESSAGE };
   try {
     await getAuth().api.requestPasswordReset({ body: { email: email.data, redirectTo: "/reset/update" }, headers: await headers() });
   } catch {

@@ -15,5 +15,8 @@ for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
   if (!m[1].startsWith("NEXT_PUBLIC_")) throw new Error(`${file}: only NEXT_PUBLIC_ values are allowed (${m[1]})`);
   process.env[m[1]] ??= m[2];
 }
+// The OpenNext build rewrites tsconfig.json; put ours back afterwards.
+const tsconfig = fs.readFileSync("tsconfig.json", "utf8");
 const r = spawnSync("npx", ["opennextjs-cloudflare", "build"], { stdio: "inherit", shell: true, env: process.env });
+fs.writeFileSync("tsconfig.json", tsconfig);
 process.exit(r.status ?? 1);
