@@ -56,7 +56,8 @@ export default async function TeacherCourse({
     { href: `${base}/assessments`, label: "Quizzes & tests", note: "Create, generate and review results" },
     { href: `/teach/grading?course=${courseId}`, label: "Grading", note: toGrade ? `${toGrade} waiting from your students` : "Nothing waiting" },
     { href: `/teach/doubts?course=${courseId}`, label: "Doubts", note: waiting ? `${waiting} waiting for your answer` : "All answered" },
-    { href: `${base}/ai-tools`, label: "AI teaching tools", note: "Notes, worksheets and lesson plans" },
+    { href: `${base}/resources`, label: "Resources", note: "Textbooks, notes and slides the AI works from" },
+    { href: `${base}/assistant`, label: "AI assistant", note: "Quizzes, tests, slides, notes and plans from your resources" },
   ];
 
   return (
@@ -71,7 +72,7 @@ export default async function TeacherCourse({
         </span>
       </div>
 
-      <ul className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <ul className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {actions.map((a, i) => (
           <li key={a.href} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
             <Link

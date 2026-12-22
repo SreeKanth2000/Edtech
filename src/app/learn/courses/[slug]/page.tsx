@@ -3,7 +3,7 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { isEnrolled } from "@/lib/permissions";
 import { chaptersWithLessons } from "@/lib/data/courses";
@@ -69,9 +69,15 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
 
   // Published assessments for this student (RLS limits them to their batch), plus any already taken.
-  const [assessments, attempts] = await Promise.all([
+  const [assessments, attempts, study] = await Promise.all([
     studentAssessments(db, user.id, course.id),
     studentAttemptsWithPublishedGrades(db, user.id),
+    // Notes and flashcards the course's teachers published (drafts stay hidden).
+    db
+      .select({ id: t.aiDrafts.id, title: t.aiDrafts.title, tool: t.aiDrafts.tool })
+      .from(t.aiDrafts)
+      .where(and(eq(t.aiDrafts.courseId, course.id), eq(t.aiDrafts.status, "published"), inArray(t.aiDrafts.tool, ["notes", "flashcards"])))
+      .orderBy(desc(t.aiDrafts.publishedAt)),
   ]);
   const attemptBy = new Map(attempts.map((a) => [a.assessment_id, a]));
 
@@ -146,6 +152,22 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                 </li>
               );
             })}
+          </ul>
+        </div>
+      )}
+
+      {study.length > 0 && (
+        <div className="mt-6 rounded-2xl border border-line bg-surface">
+          <h2 className="border-b border-line px-5 py-4 font-semibold">Study notes &amp; flashcards</h2>
+          <ul className="divide-y divide-line">
+            {study.map((d) => (
+              <li key={d.id}>
+                <Link href={`/learn/courses/${slug}/study/${d.id}`} className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-line/30">
+                  <span className="flex-1 text-sm font-medium">{d.title}</span>
+                  <span className="text-xs text-muted">{d.tool === "notes" ? "Notes" : "Flashcards"}</span>
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
       )}

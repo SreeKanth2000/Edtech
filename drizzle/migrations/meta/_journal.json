@@ -50,6 +50,13 @@
       "when": 1797930646905,
       "tag": "0006_short_mobile_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797932849698,
+      "tag": "0007_course_resources_ai",
+      "breakpoints": true
     }
   ]
 }

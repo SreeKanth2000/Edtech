@@ -1,0 +1,43 @@
+import "server-only";
+import { and, count, eq, gte, gt, or } from "drizzle-orm";
+import { t, type Db } from "@/db";
+
+/*
+ * AI usage: every assistant request is logged (teacher, course, tool, tokens),
+ * which drives the per-teacher limit and the admin's monthly usage view.
+ */
+
+/** Requests a teacher may make in any 24 hours (AI_DAILY_LIMIT_PER_TEACHER, default 40). */
+export function aiDailyLimit(): number {
+  const n = Number(process.env.AI_DAILY_LIMIT_PER_TEACHER);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 40;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How many requests this teacher made in the last 24 hours, and how many are
+ * left. Failed requests that used no tokens (AI down, out of credits) don't count.
+ */
+export async function aiAllowance(db: Db, teacherId: string, now = new Date()) {
+  const [row] = await db
+    .select({ n: count() })
+    .from(t.aiUsage)
+    .where(
+      and(
+        eq(t.aiUsage.teacherId, teacherId),
+        gte(t.aiUsage.createdAt, new Date(now.getTime() - DAY_MS)),
+        or(eq(t.aiUsage.ok, true), gt(t.aiUsage.inputTokens, 0)),
+      ),
+    );
+  const used = row?.n ?? 0;
+  const limit = aiDailyLimit();
+  return { used, limit, left: Math.max(0, limit - used) };
+}
+
+export async function logAiUsage(
+  db: Db,
+  row: { teacherId: string; courseId: string; tool: string; model: string | null; inputTokens: number; outputTokens: number; ok: boolean },
+) {
+  await db.insert(t.aiUsage).values(row);
+}

@@ -1,0 +1,292 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
+import { and, eq, sql } from "drizzle-orm";
+import { extractText, getDocumentProxy } from "unpdf";
+import { getDb, t, type Db } from "@/db";
+import { getCurrentUser } from "@/lib/auth";
+import { canManageCourseResources, type Actor } from "@/lib/permissions";
+import { deleteObject, deletePrefix, getObjectBytes, headObject, isR2Configured, presignUpload, putObject, R2NotConfiguredError } from "@/lib/r2";
+import { cleanPageText } from "./chunk";
+import { docxPages, ExtractError, KIND_BY_TYPE, pptxPages, txtPages } from "./extract";
+import { aiSearchBinding, indexKey, resourceIndexFolder } from "./search";
+
+/*
+ * Course resources: upload (browser → R2 with a signed URL), then processing
+ * in short calls (text page by page into D1, and into ai-index/ for Cloudflare
+ * AI Search), then delete. Every action checks the actor teaches the course
+ * or is an admin.
+ */
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+const MAX_BYTES = 50 * 1024 * 1024;
+/** Each processing call stops after about this long; the page calls again until done. */
+const TIME_BUDGET_MS = 6000;
+
+class UserError extends Error {}
+
+function fail(err: unknown, fallback = "Something went wrong. Please try again."): { ok: false; error: string } {
+  unstable_rethrow(err);
+  if (err instanceof UserError || err instanceof R2NotConfiguredError || err instanceof ExtractError) return { ok: false, error: err.message };
+  console.error(err);
+  return { ok: false, error: fallback };
+}
+
+async function actorFor(courseId: string): Promise<{ db: Db; actor: NonNullable<Actor> }> {
+  const user = await getCurrentUser();
+  if (!user) throw new UserError("Please sign in again.");
+  const db = getDb();
+  const actor = { id: user.id, role: user.role };
+  if (!(await canManageCourseResources(db, actor, courseId))) throw new UserError("You can only manage resources for courses you teach.");
+  return { db, actor };
+}
+
+async function load(db: Db, id: string) {
+  const r = await db.select().from(t.courseResources).where(eq(t.courseResources.id, id)).get();
+  if (!r) throw new UserError("Resource not found.");
+  return r;
+}
+
+function revalidate(courseId: string) {
+  revalidatePath(`/teach/courses/${courseId}/resources`);
+  revalidatePath("/admin/resources/courses");
+}
+
+const safeName = (name: string) =>
+  name
+    .normalize("NFKD")
+    .replace(/[^\w.\- ]+/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .slice(0, 120) || "file";
+
+/** Asks AI Search to re-sync now (new, changed or deleted files). Its daily sync catches up if this fails. */
+async function requestIndexSync() {
+  const instance = aiSearchBinding();
+  if (!instance?.jobs) return;
+  try {
+    await instance.jobs.create({ description: "Course resources changed" });
+  } catch (err) {
+    // 429 while a sync is cooling down (one per 30 s) is expected; the next change or the daily sync picks it up.
+    console.warn("AI Search sync not started", err instanceof Error ? err.message : err);
+  }
+}
+
+// ---------- Upload ----------
+
+export async function startCourseUpload(input: {
+  courseId: string;
+  chapterId: string | null;
+  title: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+}): Promise<Result<{ id: string; uploadUrl: string }>> {
+  try {
+    const { db, actor } = await actorFor(input.courseId);
+    const title = input.title.trim();
+    const kind = KIND_BY_TYPE[input.contentType] ?? (/\.txt$/i.test(input.fileName) ? "txt" : undefined);
+    if (!title || title.length > 200) return { ok: false, error: "Enter a title (up to 200 characters)." };
+    if (!kind) return { ok: false, error: "Upload a PDF, Word (.docx), PowerPoint (.pptx) or text (.txt) file." };
+    if (!(input.size > 0) || input.size > MAX_BYTES) return { ok: false, error: "Files must be between 1 byte and 50 MB." };
+    if (input.chapterId) {
+      const ch = await db
+        .select({ id: t.chapters.id })
+        .from(t.chapters)
+        .where(and(eq(t.chapters.id, input.chapterId), eq(t.chapters.courseId, input.courseId)))
+        .get();
+      if (!ch) return { ok: false, error: "That chapter isn't part of this course." };
+    }
+    const id = crypto.randomUUID();
+    const contentType = kind === "txt" ? "text/plain" : input.contentType;
+    const storageKey = `resources/${input.courseId}/${id}/${safeName(input.fileName)}`;
+    const uploadUrl = await presignUpload(storageKey, contentType);
+    await db.insert(t.courseResources).values({
+      id,
+      courseId: input.courseId,
+      chapterId: input.chapterId || null,
+      title,
+      kind,
+      fileName: input.fileName.slice(0, 255),
+      contentType,
+      sizeBytes: input.size,
+      storageKey,
+      status: "uploading",
+      uploadedBy: actor.id,
+    });
+    revalidate(input.courseId);
+    return { ok: true, id, uploadUrl };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Confirms the file reached the bucket and queues it for processing. */
+export async function finishCourseUpload(courseId: string, id: string): Promise<Result> {
+  try {
+    const { db } = await actorFor(courseId);
+    const r = await load(db, id);
+    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    if (r.status !== "uploading") return { ok: true };
+    const head = await headObject(r.storageKey);
+    if (!head) {
+      await db.update(t.courseResources).set({ status: "failed", error: "The file never reached storage." }).where(eq(t.courseResources.id, id));
+      revalidate(courseId);
+      return { ok: false, error: "The upload didn't reach storage. Check the R2 bucket's CORS settings allow this site, then try again." };
+    }
+    if (head.size > MAX_BYTES) {
+      await deleteObject(r.storageKey);
+      await db.update(t.courseResources).set({ status: "failed", error: "File is larger than 50 MB." }).where(eq(t.courseResources.id, id));
+      revalidate(courseId);
+      return { ok: false, error: "That file is larger than 50 MB." };
+    }
+    await db.update(t.courseResources).set({ status: "pending", sizeBytes: head.size, error: null }).where(eq(t.courseResources.id, id));
+    revalidate(courseId);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---------- Processing ----------
+
+/** Saves pages (skipping empty ones) to D1 and, when R2 is set up, to the AI Search folder. */
+async function savePages(db: Db, r: { id: string; courseId: string; title: string }, pages: { page: number; text: string }[]) {
+  const rows = pages.filter((p) => p.text.trim());
+  // D1 caps bound parameters per statement, so insert in small slices.
+  for (let i = 0; i < rows.length; i += 20) {
+    await db
+      .insert(t.courseResourcePages)
+      .values(rows.slice(i, i + 20).map((p) => ({ resourceId: r.id, courseId: r.courseId, page: p.page, text: p.text })))
+      .onConflictDoUpdate({ target: [t.courseResourcePages.resourceId, t.courseResourcePages.page], set: { text: sql`excluded.text` } });
+  }
+  if (!isR2Configured()) return;
+  for (const p of rows) {
+    await putObject(indexKey(r.courseId, r.id, p.page), `${r.title}\n\n${p.text}`, "text/plain; charset=utf-8", {
+      course_id: r.courseId,
+      resource_id: r.id,
+      page: String(p.page),
+    });
+  }
+}
+
+/**
+ * Called repeatedly by the upload form: reads the next pages of the file into
+ * text and reports progress. Resumes from pages_done after an interruption.
+ */
+export async function processCourseResource(courseId: string, id: string): Promise<Result<{ done: boolean; pagesDone: number; pagesTotal: number | null }>> {
+  const started = Date.now();
+  let db: Db | null = null;
+  try {
+    ({ db } = await actorFor(courseId));
+    const r = await load(db, id);
+    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    if (r.status === "ready" || r.status === "no_text") return { ok: true, done: true, pagesDone: r.pagesDone, pagesTotal: r.pagesTotal };
+    if (r.status === "uploading") return { ok: false, error: "This file hasn't finished uploading." };
+    if (r.status === "failed") return { ok: false, error: r.error ?? "Processing failed. Use Re-process to try again." };
+    if (r.status === "pending") await db.update(t.courseResources).set({ status: "processing", error: null }).where(eq(t.courseResources.id, id));
+
+    const bytes = await getObjectBytes(r.storageKey);
+    let pagesDone = r.pagesDone;
+    let total: number;
+
+    if (r.kind === "pdf") {
+      let pdf;
+      try {
+        pdf = await getDocumentProxy(bytes);
+      } catch {
+        throw new ExtractError("Couldn't open this PDF. It may be damaged or password-protected.");
+      }
+      total = pdf.numPages;
+      // Always at least one page per call, so a slow download can't stall progress.
+      while (pagesDone < total && (pagesDone === r.pagesDone || Date.now() - started < TIME_BUDGET_MS)) {
+        const batch: { page: number; text: string }[] = [];
+        for (let n = pagesDone + 1; n <= Math.min(pagesDone + 5, total); n++) {
+          const { text } = await extractText(pdf, { pages: [n] });
+          batch.push({ page: n, text: cleanPageText(text[0] ?? "") });
+        }
+        await savePages(db, r, batch);
+        pagesDone += batch.length;
+        await db.update(t.courseResources).set({ pagesTotal: total, pagesDone }).where(eq(t.courseResources.id, id));
+      }
+      await pdf.cleanup().catch(() => {});
+    } else {
+      const texts = r.kind === "docx" ? docxPages(bytes) : r.kind === "pptx" ? pptxPages(bytes) : txtPages(bytes);
+      total = texts.length;
+      await savePages(db, r, texts.map((text, i) => ({ page: i + 1, text })));
+      pagesDone = total;
+    }
+
+    if (pagesDone < total) {
+      revalidate(courseId);
+      return { ok: true, done: false, pagesDone, pagesTotal: total };
+    }
+    const withText = await db
+      .select({ page: t.courseResourcePages.page })
+      .from(t.courseResourcePages)
+      .where(eq(t.courseResourcePages.resourceId, id))
+      .limit(1)
+      .get();
+    await db
+      .update(t.courseResources)
+      .set({
+        status: withText ? "ready" : "no_text",
+        pagesTotal: total,
+        pagesDone: total,
+        error: withText ? null : "No text found. Scanned pages need OCR, which isn't set up.",
+        indexedAt: withText && isR2Configured() ? new Date() : null,
+      })
+      .where(eq(t.courseResources.id, id));
+    if (withText) await requestIndexSync();
+    revalidate(courseId);
+    return { ok: true, done: true, pagesDone: total, pagesTotal: total };
+  } catch (err) {
+    const res = fail(err, "Processing failed. Use Re-process to try again.");
+    if (db && !(err instanceof R2NotConfiguredError) && !(err instanceof UserError)) {
+      await db.update(t.courseResources).set({ status: "failed", error: res.error }).where(eq(t.courseResources.id, id)).catch(() => {});
+      revalidate(courseId);
+    }
+    return res;
+  }
+}
+
+/** Clears the extracted text and starts again from the first page. */
+export async function reprocessCourseResource(courseId: string, id: string): Promise<Result> {
+  try {
+    const { db } = await actorFor(courseId);
+    const r = await load(db, id);
+    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    if (r.status === "uploading") return { ok: false, error: "This file hasn't finished uploading." };
+    await db.delete(t.courseResourcePages).where(eq(t.courseResourcePages.resourceId, id));
+    if (isR2Configured()) await deletePrefix(resourceIndexFolder(courseId, id));
+    await db
+      .update(t.courseResources)
+      .set({ status: "pending", pagesDone: 0, pagesTotal: null, error: null, indexedAt: null })
+      .where(eq(t.courseResources.id, id));
+    revalidate(courseId);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Removes the file, its page text and its AI Search pages, then asks the index to re-sync. */
+export async function deleteCourseResource(courseId: string, id: string): Promise<Result> {
+  try {
+    const { db } = await actorFor(courseId);
+    const r = await load(db, id);
+    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    if (isR2Configured()) {
+      await deleteObject(r.storageKey);
+      await deletePrefix(resourceIndexFolder(courseId, id));
+    }
+    await db.delete(t.courseResources).where(eq(t.courseResources.id, id));
+    await requestIndexSync();
+    revalidate(courseId);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}

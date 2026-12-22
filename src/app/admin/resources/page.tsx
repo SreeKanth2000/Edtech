@@ -1,3 +1,4 @@
+import Link from "@/components/app-link";
 import type { Metadata } from "next";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
@@ -42,6 +43,11 @@ export default async function AdminResources() {
         title="Resources"
         description="Textbooks, PDFs and images, stored privately. Text is extracted page by page and split into chunks for later use."
       />
+      <p className="-mt-4 mb-6 text-sm">
+        <Link href="/admin/resources/courses" className="font-semibold text-brand-strong hover:underline">
+          Course resources for the AI assistant →
+        </Link>
+      </p>
 
       <div className="mb-8 rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-4 font-semibold">Upload</h2>

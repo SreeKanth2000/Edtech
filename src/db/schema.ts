@@ -1052,3 +1052,108 @@ export const libraryQuestions = sqliteTable(
   },
   (t) => [index("library_questions_teacher_idx").on(t.teacherId, t.createdAt)],
 );
+
+// ───────────── Course resources and the AI assistant ─────────────
+
+export const COURSE_RESOURCE_KINDS = ["pdf", "docx", "pptx", "txt"] as const;
+export const AI_TOOLS = ["ask", "quiz", "test", "slides", "flashcards", "notes", "lesson_plan"] as const;
+export const AI_DRAFT_STATUSES = ["draft", "published"] as const;
+
+/**
+ * Files teachers and admins upload for one course (optionally one chapter).
+ * The original is in R2 under resources/<courseId>/<id>/; its text, page by
+ * page, is in course_resource_pages and (for Cloudflare AI Search) in R2
+ * under ai-index/<courseId>/<id>/. The AI assistant answers only from these.
+ */
+export const courseResources = sqliteTable(
+  "course_resources",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    chapterId: text("chapter_id").references(() => chapters.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    kind: text("kind", { enum: COURSE_RESOURCE_KINDS }).notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    status: text("status", { enum: RESOURCE_STATUSES }).notNull().default("uploading"),
+    pagesTotal: integer("pages_total"),
+    pagesDone: integer("pages_done").notNull().default(0),
+    error: text("error"),
+    uploadedBy: text("uploaded_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** When the page text was last written to the AI Search folder. */
+    indexedAt: ts("indexed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("course_resources_course_idx").on(t.courseId, t.createdAt), check("cr_title", sql`length(title) between 1 and 200`)],
+);
+
+/** The text of each page (PDF), slide (PPTX) or section (DOCX, TXT) of a course resource. */
+export const courseResourcePages = sqliteTable(
+  "course_resource_pages",
+  {
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => courseResources.id, { onDelete: "cascade" }),
+    /** Copied from the resource so every search can filter on it directly. */
+    courseId: text("course_id").notNull(),
+    page: integer("page").notNull(),
+    text: text("text").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.resourceId, t.page] }), index("course_resource_pages_course_idx").on(t.courseId)],
+);
+
+/** A source an AI item was built from: the resource and page, with the passage quoted. */
+export type AiSource = { resourceId: string; title: string; page: number; pageLabel: string; quote: string };
+
+/**
+ * Everything the AI assistant makes. Always a draft the teacher edits; notes
+ * and flashcards reach students only once published, quizzes and tests only
+ * once saved to the quiz builder and published there.
+ */
+export const aiDrafts = sqliteTable(
+  "ai_drafts",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    chapterId: text("chapter_id").references(() => chapters.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    tool: text("tool", { enum: AI_TOOLS }).notNull(),
+    title: text("title").notNull(),
+    /** What the teacher asked for (topic, difficulty, count, level). */
+    options: json<Record<string, unknown>>("options").notNull().default({}),
+    /** The editable result; its shape depends on the tool. */
+    content: json<unknown>("content").notNull(),
+    sources: json<AiSource[]>("sources").notNull().default([]),
+    status: text("status", { enum: AI_DRAFT_STATUSES }).notNull().default("draft"),
+    publishedAt: ts("published_at"),
+    /** The quiz-builder assessment a quiz or test was saved as. */
+    assessmentId: text("assessment_id").references(() => assessments.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("ai_drafts_course_idx").on(t.courseId, t.tool, t.createdAt)],
+);
+
+/** One AI request: who, which course and tool, and the tokens it used (for limits and the admin usage view). */
+export const aiUsage = sqliteTable(
+  "ai_usage",
+  {
+    id: id(),
+    teacherId: text("teacher_id").references(() => profiles.id, { onDelete: "set null" }),
+    courseId: text("course_id").references(() => courses.id, { onDelete: "set null" }),
+    tool: text("tool").notNull(),
+    model: text("model"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    ok: bool("ok").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ai_usage_teacher_idx").on(t.teacherId, t.createdAt), index("ai_usage_created_idx").on(t.createdAt)],
+);

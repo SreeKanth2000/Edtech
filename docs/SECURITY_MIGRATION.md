@@ -90,7 +90,17 @@ except through these functions.
 | error_reports | report / read own or staff / staff updates | `canReportError` / `canReadErrorReport` / `isStaff` | ✓ |
 | resources, resource_chunks | admin manage | `canManageLibrary` | ✓ |
 | library_questions | own read / admin read | `canReadLibraryQuestion` | ✓ |
-| teacher_generations | own | `canUseTeacherTools` + teacher id from session | ✓ |
+| teacher_generations | own | `canUseTeacherTools` + teacher id from session | ✓ (old lesson tools; the page now redirects to the course AI assistant) |
+| course_resources, course_resource_pages (new) | — | `canManageCourseResources`: the course's teachers and admins. Every server action re-checks the course; page text is only ever read with `course_id = <this course>` | ✓ |
+| ai_drafts (new) | — | `canUseAiAssistant` to generate (the course's teachers), `canEditAiDraft` to edit, publish, delete or save to the quiz builder (course staff), `canReadPublishedAiDraft` for students: published notes and flashcards of a course they're enrolled in | ✓ |
+| ai_usage (new) | — | written by the server for every request; per-teacher limit (`AI_DAILY_LIMIT_PER_TEACHER`, default 40 in 24 h); read only on `/admin/ai-usage` (`canViewAiUsage`) | ✓ |
+
+**AI course isolation.** `searchCourse` asks Cloudflare AI Search with a
+folder filter for `ai-index/<courseId>/`, drops any hit whose key names another
+course, and re-reads every passage from D1 with `course_id = <courseId>` (and
+`status = 'ready'`). Only those passages reach Claude. Tests in
+`tests/course-ai.test.ts` cover a misbehaving index returning another course's
+page, a course id that is a prefix of another, and the prompt sent to Claude.
 
 ## Storage (Supabase buckets → R2 keys)
 
@@ -103,6 +113,8 @@ except through these functions.
 | (attempt files, already R2) | `attempts/<studentId>/…` | ✓ |
 | avatars: public read / own write | `avatars/<profileId>/…` | ✓ |
 | library (admin, already R2) | `library/…` | ✓ |
+| course resources (new): the course's staff | `resources/<courseId>/…` | ✓ |
+| AI Search page text (new): never served to anyone | `ai-index/<courseId>/<resourceId>/pNNNN.txt` | ✓ |
 
 Files are private in R2; the server checks `canReadFile` and then returns a
 short-lived signed URL.

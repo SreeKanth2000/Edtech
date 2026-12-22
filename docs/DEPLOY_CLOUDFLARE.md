@@ -60,7 +60,8 @@ Set each with `npx wrangler secret put NAME --env production` (it asks for the v
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | File storage | missing |
 | `STREAM_CUSTOMER_CODE`, `STREAM_SIGNING_KEY_ID`, `STREAM_SIGNING_KEY_JWK` | Lesson video. Set by `npm run stream:setup -- --production` | missing |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Payments | webhook only (test value) |
-| `AI_API_KEY` (+ optional `AI_MODEL`, `AI_MONTHLY_SPEND_LIMIT_INR`) | AI marking and library answers | ✓ |
+| `AI_API_KEY` (+ optional `AI_MODEL`, `AI_MONTHLY_SPEND_LIMIT_INR`, `AI_DAILY_LIMIT_PER_TEACHER`) | AI marking, library answers and the course AI assistant | ✓ |
+| `AI_GATEWAY_URL` (or `CF_ACCOUNT_ID` + `AI_GATEWAY_ID`), optional `AI_GATEWAY_TOKEN` | Route Claude calls through Cloudflare AI Gateway | missing |
 | `SENTRY_DSN` | Optional error reporting | — |
 
 Public build values (in `cloudflare/production.public.env`): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`.
@@ -76,7 +77,9 @@ Public build values (in `cloudflare/production.public.env`): `NEXT_PUBLIC_SITE_U
 7. **Custom domain**: Workers & Pages → `high-achivers-production` → Settings → Domains & Routes → Add → `highachivers.com` (and `www`). Edge caching of public pages only works on a custom domain.
 8. **Razorpay**: Dashboard → Webhooks → URL `https://highachivers.com/api/webhooks/razorpay`, events `payment.captured`, `payment.failed`, `order.paid`; copy its secret into `RAZORPAY_WEBHOOK_SECRET`.
 9. **Google**: add `https://highachivers.com/api/auth/callback/google` to the OAuth client's redirect URIs, then *Publish app*.
-10. **Builds from GitHub** (optional): Workers & Pages → the Worker → Settings → Build → Connect. Build command `npm run cf:build:staging` (or `:production`), deploy command `npx wrangler deploy --env staging --autoconfig=false`.
+10. **AI Search** (course resources): AI Search → Create → instance `high-achivers-staging` (and `high-achivers-production`), data source R2 bucket of the same name, path prefix `ai-index/`. Then add to the matching env in `wrangler.jsonc`: `"ai_search": [{ "binding": "AI_SEARCH", "instance_name": "<name>" }]` and redeploy. The instance must exist before the deploy. Until then the assistant uses keyword search over the same pages.
+11. **AI Gateway** (optional): AI → AI Gateway → Create gateway `high-achivers`. Set `CF_ACCOUNT_ID` and `AI_GATEWAY_ID` (or `AI_GATEWAY_URL`) as secrets; if you turn on *Authenticated gateway*, also `AI_GATEWAY_TOKEN`.
+12. **Builds from GitHub** (optional): Workers & Pages → the Worker → Settings → Build → Connect. Build command `npm run cf:build:staging` (or `:production`), deploy command `npx wrangler deploy --env staging --autoconfig=false`.
 
 ## Deploying
 

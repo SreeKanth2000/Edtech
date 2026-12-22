@@ -20,6 +20,10 @@ import {
  *                 AiNotConfiguredError and the UI shows "AI generation isn't set up yet".
  *   AI_MODEL    – optional; defaults to claude-opus-5-5. A faster model such as
  *                 claude-haiku-5-5 helps if requests time out on the host.
+ *   AI_GATEWAY_URL – optional; routes every call through Cloudflare AI Gateway
+ *                 (https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic).
+ *                 Or set CF_ACCOUNT_ID + AI_GATEWAY_ID and the URL is built for you.
+ *   AI_GATEWAY_TOKEN – optional; only for an authenticated gateway.
  *
  * Grounding: questions, notes and teaching materials come ONLY from the lesson
  * text passed in. Each question must quote its lesson word for word; questions
@@ -62,46 +66,82 @@ export function isAiConfigured(): boolean {
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 
+export function aiModel(): string {
+  return process.env.AI_MODEL?.trim() || DEFAULT_MODEL;
+}
+
+/** Cloudflare AI Gateway base URL for Anthropic, when one is configured. */
+export function aiGatewayUrl(): string | null {
+  const explicit = process.env.AI_GATEWAY_URL?.trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  const account = process.env.CF_ACCOUNT_ID?.trim();
+  const gateway = process.env.AI_GATEWAY_ID?.trim();
+  return account && gateway ? `https://gateway.ai.cloudflare.com/v1/${account}/${gateway}/anthropic` : null;
+}
+
+/** The Claude client: direct to the API, or through AI Gateway (logs, caching, rate limits) when set up. */
+export function aiClient(): Anthropic {
+  const key = apiKey();
+  if (!key) throw new AiNotConfiguredError();
+  const gateway = aiGatewayUrl();
+  const token = process.env.AI_GATEWAY_TOKEN?.trim();
+  return new Anthropic({
+    apiKey: key,
+    maxRetries: 1,
+    timeout: 120_000,
+    ...(gateway ? { baseURL: gateway } : {}),
+    ...(gateway && token ? { defaultHeaders: { "cf-aig-authorization": `Bearer ${token}` } } : {}),
+  });
+}
+
+/** Turns an SDK error into a message the user can act on. */
+export function aiErrorFrom(err: unknown): unknown {
+  if (err instanceof Anthropic.AuthenticationError) return new AiError("The AI key was rejected. Check AI_API_KEY.");
+  if (err instanceof Anthropic.PermissionDeniedError) return new AiError("This AI key isn't allowed to use that model.");
+  if (err instanceof Anthropic.RateLimitError) return new AiError("The AI service is busy or the usage limit was reached. Please try again in a minute.");
+  if (err instanceof Anthropic.APIConnectionTimeoutError) return new AiError("The AI took too long to answer. Try asking for less at once.");
+  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) {
+    return new AiError("The AI account has run out of credits. Add credits in the Claude Console under Plans & Billing.");
+  }
+  if (err instanceof Anthropic.BadRequestError && /image|pdf|document/i.test(err.message)) {
+    return new AiError("The AI couldn't read one of the uploaded files. Mark this attempt by hand.");
+  }
+  if (err instanceof Anthropic.APIError) {
+    console.error("Claude API error", err.status, err.message);
+    return new AiError(`The AI service returned an error (${err.status ?? "network"}). Please try again.`);
+  }
+  return err;
+}
+
+/** Tokens used by one call, for the usage log. */
+export type AiUsage = { inputTokens: number; outputTokens: number; model: string };
+
 /** One structured call: Claude's reply is parsed against `schema`. */
-async function generate<S extends z.ZodType>(opts: {
+export async function generate<S extends z.ZodType>(opts: {
   system: string;
   /** Text, or content blocks when images or PDFs go with it. */
   prompt: string | Anthropic.ContentBlockParam[];
   schema: S;
   effort?: "low" | "medium" | "high";
   maxTokens?: number;
+  onUsage?: (u: AiUsage) => void;
 }): Promise<z.infer<S>> {
-  const key = apiKey();
-  if (!key) throw new AiNotConfiguredError();
-
-  const client = new Anthropic({ apiKey: key, maxRetries: 1, timeout: 120_000 });
+  const client = aiClient();
+  const model = aiModel();
   let response;
   try {
     response = await client.messages.parse({
-      model: process.env.AI_MODEL?.trim() || DEFAULT_MODEL,
+      model,
       max_tokens: opts.maxTokens ?? 16000,
       system: opts.system,
       output_config: { effort: opts.effort ?? "low", format: zodOutputFormat(opts.schema) },
       messages: [{ role: "user", content: opts.prompt }],
     });
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) throw new AiError("The AI key was rejected. Check AI_API_KEY.");
-    if (err instanceof Anthropic.PermissionDeniedError) throw new AiError("This AI key isn't allowed to use that model.");
-    if (err instanceof Anthropic.RateLimitError) throw new AiError("The AI service is busy or the usage limit was reached. Please try again in a minute.");
-    if (err instanceof Anthropic.APIConnectionTimeoutError) throw new AiError("The AI took too long to answer. Try asking for less at once.");
-    if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) {
-      throw new AiError("The AI account has run out of credits. Add credits in the Claude Console under Plans & Billing.");
-    }
-    if (err instanceof Anthropic.BadRequestError && /image|pdf|document/i.test(err.message)) {
-      throw new AiError("The AI couldn't read one of the uploaded files. Mark this attempt by hand.");
-    }
-    if (err instanceof Anthropic.APIError) {
-      console.error("Claude API error", err.status, err.message);
-      throw new AiError(`The AI service returned an error (${err.status ?? "network"}). Please try again.`);
-    }
-    throw err;
+    throw aiErrorFrom(err);
   }
 
+  opts.onUsage?.({ inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens, model });
   if (response.stop_reason === "refusal") throw new AiError("The AI declined this request.");
   if (response.stop_reason === "max_tokens" || !response.parsed_output) {
     throw new AiError("The AI's answer was cut short. Try asking for less at once.");

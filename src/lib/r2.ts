@@ -1,6 +1,8 @@
 import "server-only";
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -82,6 +84,25 @@ export async function getObjectBytes(key: string): Promise<Uint8Array> {
 export async function deleteObject(key: string) {
   const { s3, bucket } = client();
   await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+}
+
+/** Writes an object from the server. `metadata` becomes x-amz-meta-* headers (read by Cloudflare AI Search). */
+export async function putObject(key: string, body: string | Uint8Array, contentType: string, metadata?: Record<string, string>) {
+  const { s3, bucket } = client();
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, Metadata: metadata }));
+}
+
+/** Deletes every object whose key starts with `prefix` (e.g. a resource's folder). */
+export async function deletePrefix(prefix: string) {
+  if (!prefix.endsWith("/")) throw new Error("deletePrefix needs a folder (ending in /)");
+  const { s3, bucket } = client();
+  let token: string | undefined;
+  do {
+    const page = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+    const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
+    if (keys.length) await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys, Quiet: true } }));
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
 }
 
 /** A URL that lets the browser view this one object inline, valid for `expiresIn` seconds. */

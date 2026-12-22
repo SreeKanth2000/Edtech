@@ -1,0 +1,69 @@
+import type { Metadata } from "next";
+import Link from "@/components/app-link";
+import { asc, eq } from "drizzle-orm";
+import { EmptyState, PageHeader } from "@/components/app-shell";
+import { Card } from "@/components/ui";
+import { CourseUploadForm } from "@/components/resources/upload-form";
+import { ResourceTable } from "@/components/resources/resource-table";
+import { getDb, t } from "@/db";
+import { requireRole } from "@/lib/auth";
+import { listCourseResources } from "@/lib/data/course-resources";
+import { isR2Configured } from "@/lib/r2";
+
+export const metadata: Metadata = { title: "Course resources" };
+
+export default async function AdminCourseResources({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
+  const { course: courseParam } = await searchParams;
+  await requireRole("admin");
+  const db = getDb();
+  const courses = await db.select({ id: t.courses.id, title: t.courses.title }).from(t.courses).orderBy(asc(t.courses.title));
+  const course = courses.find((c) => c.id === courseParam) ?? null;
+  const [rows, chapters] = await Promise.all([
+    listCourseResources(db, course?.id ?? null),
+    course
+      ? db.select({ id: t.chapters.id, title: t.chapters.title }).from(t.chapters).where(eq(t.chapters.courseId, course.id)).orderBy(asc(t.chapters.position))
+      : Promise.resolve([]),
+  ]);
+
+  return (
+    <>
+      <nav className="mb-4 text-sm text-muted">
+        <Link href="/admin/resources" className="hover:text-ink">← Resources</Link>
+      </nav>
+      <PageHeader title="Course resources" description="What each course's AI assistant answers from. Teachers see only their own courses' files." />
+
+      <div className="mb-6 flex flex-wrap gap-2">
+        <Link
+          href="/admin/resources/courses"
+          className={`rounded-full px-3 py-1 text-sm font-semibold transition-colors ${!course ? "bg-brand-strong text-brand-ink" : "bg-line/60 text-muted hover:text-ink"}`}
+        >
+          All courses
+        </Link>
+        {courses.map((c) => (
+          <Link
+            key={c.id}
+            href={`/admin/resources/courses?course=${c.id}`}
+            className={`rounded-full px-3 py-1 text-sm font-semibold transition-colors ${course?.id === c.id ? "bg-brand-strong text-brand-ink" : "bg-line/60 text-muted hover:text-ink"}`}
+          >
+            {c.title}
+          </Link>
+        ))}
+      </div>
+
+      {course ? (
+        <Card className="mb-8">
+          <h2 className="mb-4 font-semibold">Upload to {course.title}</h2>
+          <CourseUploadForm courseId={course.id} chapters={chapters} storageReady={isR2Configured()} />
+        </Card>
+      ) : (
+        <p className="mb-6 text-sm text-muted">Pick a course to upload to it.</p>
+      )}
+
+      {rows.length ? (
+        <ResourceTable rows={rows} showCourse={!course} />
+      ) : (
+        <EmptyState title="No course resources yet" body="Teachers upload them from their course page, or pick a course above." />
+      )}
+    </>
+  );
+}

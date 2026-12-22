@@ -330,6 +330,28 @@ export async function canUseTeacherTools(db: Db, a: Actor, courseId: string) {
   return teaches(db, a, courseId);
 }
 
+// ───────────── Course resources and the AI assistant ─────────────
+
+/**
+ * course_resources: the course's teachers and admins see, upload, replace and
+ * delete them, and search them. Students never do (they see only what a
+ * teacher publishes from them).
+ */
+export const canManageCourseResources = canManageCourse;
+/** The AI assistant for a course: its teachers (admins manage resources but don't generate). */
+export const canUseAiAssistant = (db: Db, a: Actor, courseId: string) => teaches(db, a, courseId);
+/** ai_drafts: edited, published or deleted by the course's teachers and admins. */
+export async function canEditAiDraft(db: Db, a: Actor, d: { courseId: string }) {
+  return canManageCourse(db, a, d.courseId);
+}
+/** ai_drafts a student may see: published notes and flashcards of a course they're enrolled in. */
+export async function canReadPublishedAiDraft(db: Db, a: Actor, d: { courseId: string; tool: string; status: string }) {
+  if (await canManageCourse(db, a, d.courseId)) return true;
+  return d.status === "published" && (d.tool === "notes" || d.tool === "flashcards") && (await isEnrolled(db, a, d.courseId));
+}
+/** ai_usage: the admin's monthly view only. */
+export const canViewAiUsage = (a: Actor) => isAdmin(a);
+
 // ───────────── Files (R2) ─────────────
 
 /**
@@ -342,6 +364,8 @@ export async function canUseTeacherTools(db: Db, a: Actor, courseId: string) {
  *                             students only through links made after canReadDoubt
  *   avatars/<profileId>/…     owner writes; anyone reads
  *   library/…                 admin only (teachers get page text via search)
+ *   resources/<courseId>/…    the course's teachers and admins (originals)
+ *   ai-index/…                never served: page text for Cloudflare AI Search
  */
 export async function canReadFile(db: Db, a: Actor, key: string) {
   const [area, owner] = key.split("/");
@@ -359,6 +383,8 @@ export async function canReadFile(db: Db, a: Actor, key: string) {
       return true;
     case "library":
       return isAdmin(a);
+    case "resources":
+      return canManageCourseResources(db, a, owner);
     default:
       return false;
   }
@@ -379,6 +405,8 @@ export async function canWriteFile(db: Db, a: Actor, key: string) {
       return a.id === owner;
     case "library":
       return isAdmin(a);
+    case "resources":
+      return canManageCourseResources(db, a, owner);
     default:
       return false;
   }
