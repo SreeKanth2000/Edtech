@@ -8,6 +8,10 @@ import { getDb, t } from "@/db";
 import { teaches } from "@/lib/permissions";
 import { teacherRoster } from "@/lib/data/roster";
 import { mobileForInput, SYLLABUSES } from "@/lib/profile-fields";
+import { AssistantForm } from "./assistant/assistant-form";
+import { loadAiSection } from "./assistant/ai-section";
+import { DraftEditor } from "./assistant/draft-editor";
+import { AskPanel } from "./ask-panel";
 
 export const metadata: Metadata = { title: "Course" };
 
@@ -25,9 +29,9 @@ export default async function TeacherCourse({
   searchParams,
 }: {
   params: Promise<{ courseId: string }>;
-  searchParams: Promise<{ batch?: string }>;
+  searchParams: Promise<{ batch?: string; ask?: string }>;
 }) {
-  const [{ courseId }, { batch }] = await Promise.all([params, searchParams]);
+  const [{ courseId }, { batch, ask }] = await Promise.all([params, searchParams]);
   const user = await requireRole("teacher");
   const db = getDb();
 
@@ -40,7 +44,10 @@ export default async function TeacherCourse({
     .get();
   if (!course) notFound();
 
-  const { batches, students, lessons } = await teacherRoster(db, user.id, courseId);
+  const [{ batches, students, lessons }, asks] = await Promise.all([
+    teacherRoster(db, user.id, courseId),
+    loadAiSection(db, user.id, courseId, ["ask"], ask, { limit: 8 }),
+  ]);
   // Only the teacher's own batches can be picked; anything else shows all of them.
   const active = batches.find((b) => b.id === batch) ?? null;
   const shown = active ? students.filter((s) => s.batchId === active.id) : students;
@@ -51,14 +58,19 @@ export default async function TeacherCourse({
   const avgProgress = shown.length && lessons ? Math.round((100 * shown.reduce((n, s) => n + s.completed, 0)) / (shown.length * lessons)) : null;
   const base = `/teach/courses/${courseId}`;
 
+  // Every feature lives in exactly one of these; the AI ones each have "Generate with AI".
   const actions = [
-    { href: `${base}/content`, label: "Edit content", note: "Chapters, lessons and publishing" },
-    { href: `${base}/assessments`, label: "Quizzes & tests", note: "Create, generate and review results" },
+    { href: `${base}/content`, label: "Content", note: "Chapters, lessons and publishing" },
+    { href: `${base}/quizzes`, label: "Quizzes", note: "Quizzes, tests and assessments · Generate with AI" },
+    { href: `${base}/slides`, label: "Slides", note: "Lesson decks, PowerPoint export · Generate with AI" },
+    { href: `${base}/flashcards`, label: "Flashcards", note: "Revision sets for students · Generate with AI" },
+    { href: `${base}/notes`, label: "Notes", note: "Study notes for the course · Generate with AI" },
+    { href: `${base}/lesson-plans`, label: "Lesson planner", note: "Objectives, activities, homework · Generate with AI" },
+    { href: `${base}/resources`, label: "Resources", note: "Library books and your own files the AI works from" },
     { href: `/teach/grading?course=${courseId}`, label: "Grading", note: toGrade ? `${toGrade} waiting from your students` : "Nothing waiting" },
     { href: `/teach/doubts?course=${courseId}`, label: "Doubts", note: waiting ? `${waiting} waiting for your answer` : "All answered" },
-    { href: `${base}/resources`, label: "Resources", note: "Textbooks, notes and slides the AI works from" },
-    { href: `${base}/assistant`, label: "AI assistant", note: "Quizzes, tests, slides, notes and plans from your resources" },
   ];
+  const when = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
   return (
     <>
@@ -67,9 +79,50 @@ export default async function TeacherCourse({
       </nav>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader title={course.title} description={[course.qualification, course.subject].filter(Boolean).join(" · ")} />
-        <span className={`mt-2 shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[course.status] ?? ""}`}>
-          {course.status}
-        </span>
+        <div className="flex shrink-0 items-center gap-3">
+          <span className={`mt-2 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[course.status] ?? ""}`}>
+            {course.status}
+          </span>
+          <AskPanel defaultOpen={Boolean(asks.view)}>
+            <AssistantForm
+              courseId={courseId}
+              chapters={asks.ctx.chapters}
+              levels={asks.ctx.levels}
+              papers={[]}
+              aiReady={asks.aiReady}
+              hasResources={asks.hasResources}
+              left={asks.allowance.left}
+              tools={["ask"]}
+              returnTo={base}
+              compact
+            />
+            {asks.view && (
+              <div className="mt-6 border-t border-line pt-6">
+                <DraftEditor key={asks.view.id} courseId={courseId} draft={asks.view} chapters={asks.ctx.chapters} author={asks.author} returnTo={base} />
+              </div>
+            )}
+            {asks.drafts.length > 0 && (
+              <div className="mt-6 border-t border-line pt-5">
+                <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Recent questions</h3>
+                <ul className="space-y-1">
+                  {asks.drafts.map((d) => (
+                    <li key={d.id}>
+                      <Link
+                        href={`${base}?ask=${d.id}`}
+                        scroll={false}
+                        aria-current={d.id === asks.view?.id ? "page" : undefined}
+                        className={`block rounded-xl px-3 py-2 text-sm transition-colors duration-[var(--dur-ui)] ${d.id === asks.view?.id ? "bg-brand/10" : "hover:bg-surface"}`}
+                      >
+                        <span className="line-clamp-2">{d.title}</span>
+                        <span className="text-xs text-muted">{when(d.createdAt)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </AskPanel>
+        </div>
       </div>
 
       <ul className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

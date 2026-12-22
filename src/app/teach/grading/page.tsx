@@ -141,7 +141,7 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
             return (
               <li key={t.id}>
                 <Link
-                  href={`/teach/courses/${a.course_id}/assessments/${a.id}/attempts/${t.id}`}
+                  href={`/teach/courses/${a.course_id}/quizzes/${a.id}/attempts/${t.id}`}
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-line/30"
                 >
                   <div className="min-w-0">

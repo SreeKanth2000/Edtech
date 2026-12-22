@@ -58,8 +58,8 @@ export default async function CourseResources({
         {rows.length > 0 && (
           <p className="text-sm text-muted">
             {ready} of {rows.length} ready for the assistant ·{" "}
-            <Link href={`/teach/courses/${courseId}/assistant`} className="font-semibold text-brand-strong hover:underline">
-              Open the AI assistant →
+            <Link href={`/teach/courses/${courseId}`} className="font-semibold text-brand-strong hover:underline">
+              Back to the course to Ask or generate →
             </Link>
           </p>
         )}

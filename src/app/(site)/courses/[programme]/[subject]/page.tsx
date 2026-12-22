@@ -5,6 +5,7 @@ import { Suspense, ViewTransition } from "react";
 import { Accent } from "@/components/marketing/accent";
 import { SubjectArt } from "@/components/marketing/subject-art";
 import { allSubjectPaths, getSubjectPage } from "@/lib/programmes";
+import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { SubjectDetail } from "./subject-detail";
 
 type Params = { programme: string; subject: string };
@@ -76,7 +77,7 @@ export default async function SubjectPage({ params }: { params: Promise<Params> 
       {/* Board, level and the details that follow them */}
       <section className="container-site pb-20">
         <Suspense>
-          <SubjectDetail offerings={offerings} boards={boards} accent={programme.accent} signupHref={signupHref} />
+          <SubjectDetail offerings={offerings} boards={boards} accent={programme.accent} signupHref={signupHref} free={isFreeEnrolment()} />
         </Suspense>
       </section>
 

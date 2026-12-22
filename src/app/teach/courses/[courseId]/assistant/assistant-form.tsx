@@ -16,6 +16,9 @@ export function AssistantForm({
   aiReady,
   hasResources,
   left,
+  tools = TOOL_ORDER,
+  returnTo,
+  compact = false,
 }: {
   courseId: string;
   chapters: { id: string; title: string }[];
@@ -24,9 +27,15 @@ export function AssistantForm({
   aiReady: boolean;
   hasResources: boolean;
   left: number;
+  /** The tools this section offers (one hides the tabs). */
+  tools?: AiTool[];
+  /** Where the new draft opens: ?draft=<id> (or ?ask=<id> for Ask) is added. */
+  returnTo: string;
+  /** Single column, for the Ask side panel. */
+  compact?: boolean;
 }) {
   const router = useRouter();
-  const [tool, setTool] = useState<AiTool>("ask");
+  const [tool, setTool] = useState<AiTool>(tools[0] ?? "ask");
   const [question, setQuestion] = useState("");
   const [chapterId, setChapterId] = useState("");
   const [topic, setTopic] = useState("");
@@ -75,14 +84,15 @@ export function AssistantForm({
         return setError(res.error);
       }
       if (tool === "ask") setQuestion("");
-      router.push(`/teach/courses/${courseId}/assistant?draft=${res.draftId}#draft`, { scroll: false });
+      const sep = returnTo.includes("?") ? "&" : "?";
+      router.push(`${returnTo}${sep}${tool === "ask" ? "ask" : "draft"}=${res.draftId}${tool === "ask" ? "" : "#draft"}`, { scroll: false });
       router.refresh();
     });
   };
 
   return (
     <form onSubmit={submit} className="space-y-5">
-      <div ref={tabs} role="tablist" aria-label="Assistant tools" className="relative -mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+      <div ref={tabs} role="tablist" aria-label="Assistant tools" hidden={tools.length < 2} className="relative -mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
         {pill && (
           <span
             aria-hidden
@@ -90,7 +100,7 @@ export function AssistantForm({
             style={{ translate: `${pill.x}px 0`, width: pill.w }}
           />
         )}
-        {TOOL_ORDER.map((k) => (
+        {tools.map((k) => (
           <button
             key={k}
             type="button"
@@ -112,9 +122,9 @@ export function AssistantForm({
 
       <p key={tool} className="pop-in text-sm text-muted">{info.blurb}</p>
 
-      <div key={`f-${tool}`} className="rise-in grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div key={`f-${tool}`} className={`rise-in grid gap-4 ${compact ? "" : "sm:grid-cols-2 lg:grid-cols-4"}`}>
         {tool === "ask" ? (
-          <div className="sm:col-span-2 lg:col-span-3">
+          <div className={compact ? "" : "sm:col-span-2 lg:col-span-3"}>
             <Field label="Your question">
               <textarea
                 className={`${inputClass} min-h-24 py-2.5`}

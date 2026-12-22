@@ -304,11 +304,14 @@ export function DraftEditor({
   draft,
   chapters,
   author,
+  returnTo,
 }: {
   courseId: string;
   draft: DraftView;
   chapters: { id: string; title: string }[];
   author: string | null;
+  /** The section page to go back to after deleting. */
+  returnTo: string;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(draft.title);
@@ -397,7 +400,7 @@ export function DraftEditor({
             variant="ghost"
             disabled={pending}
             onClick={() => {
-              if (confirm("Delete this draft?")) act(() => deleteDraft(courseId, draft.id), "Deleted.", () => router.push(`/teach/courses/${courseId}/assistant`));
+              if (confirm("Delete this draft?")) act(() => deleteDraft(courseId, draft.id), "Deleted.", () => router.push(returnTo));
             }}
           >
             Delete
@@ -410,7 +413,7 @@ export function DraftEditor({
           {draft.assessmentId ? (
             <span>
               Saved to the quiz builder.{" "}
-              <Link href={`/teach/courses/${courseId}/assessments/${draft.assessmentId}`} className="font-semibold text-brand-strong hover:underline">
+              <Link href={`/teach/courses/${courseId}/quizzes/${draft.assessmentId}`} className="font-semibold text-brand-strong hover:underline">
                 Open it →
               </Link>
             </span>
@@ -434,7 +437,7 @@ export function DraftEditor({
                   start(async () => {
                     const res = await saveDraftToQuizBuilder(courseId, draft.id, chapterId);
                     if (!res.ok) return setMessage({ ok: false, text: res.error });
-                    router.push(`/teach/courses/${courseId}/assessments/${res.assessmentId}`);
+                    router.push(`/teach/courses/${courseId}/quizzes/${res.assessmentId}`);
                   })
                 }
               >

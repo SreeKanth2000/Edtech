@@ -12,3 +12,16 @@ export const TOOL_INFO: Record<AiTool, { label: string; blurb: string; count?: {
 };
 
 export const TOOL_ORDER = Object.keys(TOOL_INFO) as AiTool[];
+
+/** The one page where each tool's drafts live (Ask is the course page's side panel). */
+export const TOOL_SECTION: Record<AiTool, string> = {
+  ask: "",
+  quiz: "quizzes",
+  test: "quizzes",
+  slides: "slides",
+  flashcards: "flashcards",
+  notes: "notes",
+  lesson_plan: "lesson-plans",
+};
+
+export const sectionPath = (courseId: string, tool: AiTool) => `/teach/courses/${courseId}${TOOL_SECTION[tool] ? `/${TOOL_SECTION[tool]}` : ""}`;

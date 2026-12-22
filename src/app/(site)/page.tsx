@@ -12,6 +12,7 @@ import { HowItWorks } from "@/components/marketing/how-it-works";
 import { Journey } from "@/components/marketing/journey";
 import { PricingPreview } from "@/components/marketing/pricing-preview";
 import { StoryWorld } from "@/components/marketing/story-world";
+import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { Subjects } from "@/components/marketing/subjects";
 
 export const metadata: Metadata = {
@@ -27,6 +28,7 @@ export const metadata: Metadata = {
  * chapters switch the page palette with data-tone so text stays readable.
  */
 export default function Home() {
+  const free = isFreeEnrolment();
   return (
     <StoryWorld>
       <div data-seg="0" data-tone="day">
@@ -50,8 +52,8 @@ export default function Home() {
       <div data-seg="6" data-tone="day">
         <AtAGlance />
         <BoardsTicker />
-        <PricingPreview />
-        <Faq />
+        {!free && <PricingPreview />}
+        <Faq free={free} />
       </div>
 
       <ChapterBreak seg={7} numeral="V" title="The last *p*age" line="…is where your own story begins." tone="night" />

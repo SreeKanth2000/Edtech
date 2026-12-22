@@ -141,20 +141,29 @@ function Column({
  * FAQ (spec §10): same accessible disclosure pattern as Subjects, one open at
  * a time, but calm: a smooth height change (CSS grid rows), no paper fold.
  */
-export function Faq() {
+/** While enrolment is free, the payment and refund answers give way to one about it being free. */
+const FREE_QUESTION = {
+  q: "Do I have to pay?",
+  a: "Not for now. Every course is free to join while we launch: enrol and you join a batch with a teacher straight away.",
+};
+
+export function Faq({ free = false }: { free?: boolean }) {
   const uid = useId();
   const [open, setOpen] = useState<number | null>(null);
-  const half = Math.ceil(QUESTIONS.length / 2);
+  const items = free
+    ? QUESTIONS.flatMap((x) => (x.q === "How do payments work?" ? [FREE_QUESTION] : x.q === "What is your refund policy?" ? [] : [x]))
+    : QUESTIONS;
+  const half = Math.ceil(items.length / 2);
 
   return (
     <section id="faq" className="relative z-10 scroll-mt-20 bg-bg">
       <div className="container-site section-pad-compact">
         <SplitHeading text="Questions, *a*nswered." className="font-display text-h2 font-semibold tracking-tight text-ink" />
         <div className="mt-8 grid gap-x-12 md:mt-10 md:grid-cols-2 md:items-start">
-          <Column items={QUESTIONS.slice(0, half)} start={0} open={open} setOpen={setOpen} uid={uid} />
+          <Column items={items.slice(0, half)} start={0} open={open} setOpen={setOpen} uid={uid} />
           {/* On phones the second column continues the first list, so drop its top rule. */}
           <div className="-mt-0.5 md:mt-0">
-            <Column items={QUESTIONS.slice(half)} start={half} open={open} setOpen={setOpen} uid={uid} />
+            <Column items={items.slice(half)} start={half} open={open} setOpen={setOpen} uid={uid} />
           </div>
         </div>
       </div>

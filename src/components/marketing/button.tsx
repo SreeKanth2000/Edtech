@@ -68,3 +68,32 @@ export function MarketingButton({
   );
   return (magnetic ?? isLoud) ? <Magnetic className={wrapperClassName}>{link}</Magnetic> : link;
 }
+
+type ActionProps = ComponentProps<"button"> & { variant?: Variant; size?: Size; magnetic?: boolean; wrapperClassName?: string };
+
+/** The same chunky button as a real <button>, for actions (e.g. Enrol) rather than links. */
+export function MarketingActionButton({
+  variant = "primary",
+  size = "md",
+  magnetic,
+  className = "",
+  wrapperClassName = "",
+  type = "button",
+  children,
+  ...props
+}: ActionProps) {
+  const isLoud = variant !== "secondary";
+  const button = (
+    <button
+      type={type}
+      className={`${base} ${sizes[size]} ${variants[variant]} disabled:cursor-wait ${className}`}
+      data-burst={isLoud ? "" : undefined}
+      {...props}
+    >
+      <span data-magnetic-label className="inline-flex items-center gap-2">
+        {children}
+      </span>
+    </button>
+  );
+  return (magnetic ?? isLoud) ? <Magnetic className={wrapperClassName}>{button}</Magnetic> : button;
+}

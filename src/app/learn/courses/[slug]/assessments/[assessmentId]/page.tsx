@@ -10,6 +10,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { answerKey, assessmentPaper, studentAssessments } from "@/lib/data/assessments";
 import { isEnrolled } from "@/lib/permissions";
+import { kindLabel } from "@/lib/assessment-kinds";
 import { TakeForm, type PaperQuestion } from "./take-form";
 
 export const metadata: Metadata = { title: "Assessment" };
@@ -124,7 +125,7 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
 
   return (
     <>
-      <PageHeader title={a.title} description={a.kind === "test" ? "Test: you can submit once." : "Quiz: you can submit once."} />
+      <PageHeader title={a.title} description={`${kindLabel(a.kind)}: you can submit once.`} />
       <div className="mb-6">{back}</div>
       <TakeForm slug={slug} assessmentId={assessmentId} questions={paper as PaperQuestion[]} />
     </>

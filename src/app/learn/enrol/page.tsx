@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { and, eq, or, isNull } from "drizzle-orm";
 import { EmptyState } from "@/components/app-shell";
 import { ButtonLink } from "@/components/ui";
-import { getDb, t } from "@/db";
+import { getDb } from "@/db";
+import { courseForOffering } from "@/lib/data/enrol";
 import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Enrol" };
@@ -23,13 +23,7 @@ export default async function EnrolLanding({ searchParams }: { searchParams: Pro
   if (user.consentPending) redirect("/onboarding/consent");
 
   if (offering) {
-    const C = t.courses;
-    const live = and(eq(C.offeringId, offering), eq(C.status, "published"));
-    const db = getDb();
-    // The course for exactly this level, else one for the offering as a whole.
-    const course =
-      (level ? await db.select({ slug: C.slug }).from(C).where(and(live, eq(C.level, level))).get() : undefined) ??
-      (await db.select({ slug: C.slug }).from(C).where(and(live, or(isNull(C.level), eq(C.level, level ?? "")))).get());
+    const course = await courseForOffering(getDb(), offering, level ?? null);
     if (course) redirect(`/learn/explore/${course.slug}`);
   }
 
@@ -37,7 +31,7 @@ export default async function EnrolLanding({ searchParams }: { searchParams: Pro
     <EmptyState
       title="This course isn't open yet"
       body="We're still preparing it. Pick another course from your dashboard, or check back soon."
-      action={<ButtonLink href="/learn">Back to my dashboard</ButtonLink>}
+      action={<ButtonLink href="/learn/explore">Browse open courses</ButtonLink>}
     />
   );
 }

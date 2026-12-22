@@ -1,0 +1,172 @@
+import "server-only";
+import Link from "@/components/app-link";
+import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { EmptyState } from "@/components/app-shell";
+import { t, type Db } from "@/db";
+import type { AiTool, DraftContent } from "@/lib/ai-course";
+import { isAiConfigured } from "@/lib/ai";
+import { aiAllowance } from "@/lib/ai-usage";
+import { visibleInCourse } from "@/lib/resources/visibility";
+import { AssistantForm } from "./assistant-form";
+import { courseAiContext } from "./context";
+import { DraftEditor, type DraftView } from "./draft-editor";
+import { GeneratePanel } from "./generate-panel";
+import { TOOL_INFO } from "./tools";
+
+const when = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+
+/**
+ * Everything a course section needs for its AI tools (Quizzes, Slides,
+ * Flashcards, Notes, Lesson planner, the Ask panel): the course context, how
+ * much material the assistant can use, the teacher's allowance, and this
+ * section's drafts (with the open one).
+ */
+export async function loadAiSection(
+  db: Db,
+  teacherId: string,
+  courseId: string,
+  tools: AiTool[],
+  draftId: string | undefined,
+  opts: { unsavedOnly?: boolean; limit?: number } = {},
+) {
+  const D = t.aiDrafts;
+  const where = and(eq(D.courseId, courseId), inArray(D.tool, tools), opts.unsavedOnly ? isNull(D.assessmentId) : undefined);
+  const [ctx, [ready], allowance, drafts] = await Promise.all([
+    courseAiContext(db, courseId),
+    db
+      .select({ n: count() })
+      .from(t.courseResources)
+      // Exactly what the assistant can search: the course's (and tagged) library books plus this teacher's own files.
+      .where(and(eq(t.courseResources.status, "ready"), visibleInCourse("course_resources", courseId, { id: teacherId, admin: false }))),
+    aiAllowance(db, teacherId),
+    db
+      .select({ id: D.id, tool: D.tool, title: D.title, status: D.status, createdAt: D.createdAt, author: t.profiles.fullName })
+      .from(D)
+      .leftJoin(t.profiles, eq(t.profiles.id, D.createdBy))
+      .where(where)
+      .orderBy(desc(D.createdAt))
+      .limit(opts.limit ?? 60),
+  ]);
+  const open = draftId ? await db.select().from(D).where(and(eq(D.id, draftId), eq(D.courseId, courseId), inArray(D.tool, tools))).get() : undefined;
+  const view: DraftView | null = open
+    ? {
+        id: open.id,
+        tool: open.tool,
+        title: open.title,
+        status: open.status,
+        content: open.content as DraftContent,
+        sources: open.sources,
+        assessmentId: open.assessmentId,
+        chapterId: open.chapterId,
+        createdBy: open.createdBy,
+        createdAt: open.createdAt.toISOString(),
+      }
+    : null;
+  const author = open ? (drafts.find((d) => d.id === open.id)?.author ?? null) : null;
+  return { ctx, hasResources: (ready?.n ?? 0) > 0, allowance, drafts, view, author, aiReady: isAiConfigured() };
+}
+
+export type AiSectionData = Awaited<ReturnType<typeof loadAiSection>>;
+
+/** The "Generate with AI" button and form for a section's tools. */
+export function AiGenerate({
+  courseId,
+  data,
+  tools,
+  returnTo,
+  defaultOpen,
+}: {
+  courseId: string;
+  data: AiSectionData;
+  tools: AiTool[];
+  returnTo: string;
+  defaultOpen?: boolean;
+}) {
+  const { ctx, allowance, aiReady, hasResources } = data;
+  return (
+    <GeneratePanel defaultOpen={defaultOpen}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted">Written only from this course&apos;s resources, with sources. Saved as a draft for you to check.</p>
+        <p className="rounded-full bg-line/60 px-3 py-1 text-xs font-semibold text-muted" title="Requests in the last 24 hours">
+          {allowance.left} of {allowance.limit} AI requests left today
+        </p>
+      </div>
+      {!aiReady && (
+        <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">AI generation isn&apos;t set up yet (no Claude API key on the server).</p>
+      )}
+      {!hasResources && (
+        <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+          The assistant needs material to work from.{" "}
+          <Link href={`/teach/courses/${courseId}/resources`} className="font-semibold underline">
+            Upload a textbook, notes or slides
+          </Link>{" "}
+          first.
+        </p>
+      )}
+      <AssistantForm
+        courseId={courseId}
+        chapters={ctx.chapters}
+        levels={ctx.levels}
+        papers={ctx.papers.map((p) => ({ name: p.name, format: p.format }))}
+        aiReady={aiReady}
+        hasResources={hasResources}
+        left={allowance.left}
+        tools={tools}
+        returnTo={returnTo}
+      />
+    </GeneratePanel>
+  );
+}
+
+/** A section's drafts: the list beside the open draft's editor. */
+export function AiDrafts({
+  courseId,
+  data,
+  path,
+  heading,
+  empty,
+}: {
+  courseId: string;
+  data: AiSectionData;
+  /** This section's page; drafts open at ?draft=<id>. */
+  path: string;
+  heading: string;
+  empty: { title: string; body: string };
+}) {
+  const { drafts, view, author, ctx } = data;
+  if (!drafts.length && !view) return <EmptyState title={empty.title} body={empty.body} />;
+  return (
+    <div id="draft" className="grid scroll-mt-24 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="min-w-0 lg:order-1">
+        {view ? (
+          <DraftEditor key={view.id} courseId={courseId} draft={view} chapters={ctx.chapters} author={author} returnTo={path} />
+        ) : (
+          <EmptyState title="Pick a draft" body="Open one from the list to check it, edit it, and publish or export it." />
+        )}
+      </div>
+      <aside className="lg:order-2">
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">{heading}</h2>
+        <ul className="space-y-1.5">
+          {drafts.map((d, i) => (
+            <li key={d.id} className="rise-in" style={{ "--i": Math.min(i, 12) } as React.CSSProperties}>
+              <Link
+                href={`${path}?draft=${d.id}#draft`}
+                scroll={false}
+                aria-current={d.id === view?.id ? "page" : undefined}
+                className={`block rounded-xl border px-3 py-2 transition-[background-color,border-color,translate] duration-[var(--dur-ui)] ease-out hover:-translate-y-px ${
+                  d.id === view?.id ? "border-brand-strong/40 bg-brand/10" : "border-transparent hover:border-line hover:bg-surface"
+                }`}
+              >
+                <span className="line-clamp-2 text-sm font-medium">{d.title}</span>
+                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                  {TOOL_INFO[d.tool].label} · {when(d.createdAt)}
+                  {d.status === "published" && <span className="rounded-full bg-success/10 px-1.5 text-success">Published</span>}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </aside>
+    </div>
+  );
+}

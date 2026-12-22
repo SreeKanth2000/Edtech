@@ -8,6 +8,7 @@ import { BOOT_SCRIPT } from "@/components/marketing/site-status";
 import { SmoothScroll } from "@/components/marketing/smooth-scroll";
 import { getCurrentUser, HOME_FOR_ROLE } from "@/lib/auth";
 import { getMenu } from "@/lib/programmes";
+import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { PageTransition } from "@/components/page-transition";
 
 /**
@@ -18,6 +19,7 @@ import { PageTransition } from "@/components/page-transition";
  */
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const [user, programmes] = await Promise.all([getCurrentUser(), getMenu()]);
+  const free = isFreeEnrolment();
   return (
     <div data-theme="light" className="min-h-dvh bg-bg text-ink">
       {/* Before first paint: decides the loader and motion flags (see BOOT_SCRIPT). */}
@@ -30,11 +32,11 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       </a>
       <SmoothScroll>
         <Loader />
-        <SiteHeader dashboardHref={user ? HOME_FOR_ROLE[user.role] : undefined} programmes={programmes} />
+        <SiteHeader dashboardHref={user ? HOME_FOR_ROLE[user.role] : undefined} programmes={programmes} showPricing={!free} />
         <main id="main">
           <PageTransition>{children}</PageTransition>
         </main>
-        <SiteFooter />
+        <SiteFooter showPricing={!free} />
         <Cursor />
         <PaperBurst />
       </SmoothScroll>

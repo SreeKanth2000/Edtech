@@ -24,7 +24,17 @@ const LINKS = [
  * fast, comes back on scroll up. Phones get a full-screen menu sheet.
  * `dashboardHref` is set when someone is signed in.
  */
-export function SiteHeader({ dashboardHref, programmes }: { dashboardHref?: string; programmes: MenuProgramme[] }) {
+export function SiteHeader({
+  dashboardHref,
+  programmes,
+  showPricing = true,
+}: {
+  dashboardHref?: string;
+  programmes: MenuProgramme[];
+  /** Off while enrolment is free (FREE_ENROLMENT): there are no prices to show. */
+  showPricing?: boolean;
+}) {
+  const links = showPricing ? LINKS : LINKS.filter((l) => l.href !== "/pricing");
   const bar = useRef<HTMLElement>(null);
   const [solid, setSolid] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -66,7 +76,7 @@ export function SiteHeader({ dashboardHref, programmes }: { dashboardHref?: stri
 
           <nav aria-label="Main" className="hidden lg:block">
             <ul className="flex items-center gap-1">
-              {LINKS.map((l) => (
+              {links.map((l) => (
                 <li key={l.href}>
                   {l.href === "/courses" ? (
                     <CoursesMenuTrigger className="link-draw mx-3 inline-flex items-center gap-1.5 py-1 font-display text-[17px] font-medium text-ink">
@@ -111,14 +121,24 @@ export function SiteHeader({ dashboardHref, programmes }: { dashboardHref?: stri
           </div>
         </div>
       </header>
-      <MenuSheet open={menuOpen} onClose={() => setMenuOpen(false)} dashboardHref={dashboardHref} />
+      <MenuSheet open={menuOpen} onClose={() => setMenuOpen(false)} dashboardHref={dashboardHref} links={links} />
       <CoursesMenu programmes={programmes} />
     </>
   );
 }
 
 /** Full-screen phone menu: big links stagger in; Escape or the close button closes it. */
-function MenuSheet({ open, onClose, dashboardHref }: { open: boolean; onClose: () => void; dashboardHref?: string }) {
+function MenuSheet({
+  open,
+  onClose,
+  dashboardHref,
+  links,
+}: {
+  open: boolean;
+  onClose: () => void;
+  dashboardHref?: string;
+  links: typeof LINKS;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const lenis = useLenis();
   const path = usePathname();
@@ -177,7 +197,7 @@ function MenuSheet({ open, onClose, dashboardHref }: { open: boolean; onClose: (
       </div>
       <nav aria-label="Menu" className="container-site flex flex-1 flex-col justify-center">
         <ul className="space-y-2">
-          {LINKS.map((l) => (
+          {links.map((l) => (
             <li key={l.href} className="overflow-hidden">
               <Link
                 href={l.href}

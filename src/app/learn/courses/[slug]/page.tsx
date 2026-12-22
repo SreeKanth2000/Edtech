@@ -10,6 +10,7 @@ import { chaptersWithLessons } from "@/lib/data/courses";
 import { studentCourseResources } from "@/lib/data/course-resources";
 import { CATEGORY, isCategory } from "@/lib/resources/categories";
 import { levelLabel } from "@/lib/resources/tag-options";
+import { kindLabel } from "@/lib/assessment-kinds";
 import { studentAssessments, studentAttemptsWithPublishedGrades } from "@/lib/data/assessments";
 
 export const metadata: Metadata = { title: "Course" };
@@ -69,7 +70,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const completedLessons = chapterList.reduce((n, ch) => n + ch.lessons.filter((l) => l.completed).length, 0);
   const pct = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
 
-  const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
+  const lessonKindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
 
   // Published assessments for this student (RLS limits them to their batch), plus any already taken.
   const [assessments, attempts, study, resources] = await Promise.all([
@@ -123,7 +124,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                       aria-label={l.completed ? "Completed" : "Not completed"}
                     />
                     <span className="flex-1 text-sm font-medium">{l.title}</span>
-                    <span className="text-xs text-muted">{kindLabel[l.kind] ?? l.kind}</span>
+                    <span className="text-xs text-muted">{lessonKindLabel[l.kind] ?? l.kind}</span>
                     {l.duration_sec && (
                       <span className="text-xs text-muted tabular-nums">
                         {Math.round(l.duration_sec / 60)} min
@@ -149,7 +150,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                   <Link href={`/learn/courses/${slug}/assessments/${a.id}`} className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-line/30">
                     <span className="flex-1 text-sm font-medium">{a.title}</span>
                     <span className="text-xs text-muted hidden sm:inline">{chapter?.title}</span>
-                    <span className="text-xs text-muted">{a.kind === "test" ? "Test" : "Quiz"}</span>
+                    <span className="text-xs text-muted">{kindLabel(a.kind)}</span>
                     <span className={`text-xs font-semibold ${t ? "text-brand-strong" : "text-muted"}`}>
                       {t ? resultLabel(t.grade) : "Not taken"}
                     </span>

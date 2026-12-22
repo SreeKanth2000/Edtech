@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import {
   explainAnswer,
-  generateQuestions,
   regenerateQuestion as regenerateOne,
   type Difficulty,
   type QuestionType,
@@ -13,6 +12,7 @@ import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
 import { t, type Db } from "@/db";
 import { canGradeStudent } from "@/lib/permissions";
 import { myStudentIds } from "@/lib/data/batches";
+import { defaultAssessmentTitle, isAssessmentKind, type AssessmentKind } from "@/lib/assessment-kinds";
 import { errorMessage, loadLessons, teacherForCourse, UserError } from "@/lib/teaching/access";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -40,63 +40,8 @@ async function lessonsInSection(db: Db, courseId: string, chapterId: string, les
   return data.map((l) => l.id);
 }
 
-const defaultTitle = (kind: "quiz" | "test") => (kind === "test" ? "Section test" : "Practice quiz");
+const defaultTitle = defaultAssessmentTitle;
 
-export async function generateAssessment(input: {
-  courseId: string;
-  chapterId: string;
-  lessonIds: string[];
-  batchId: string | null;
-  kind: "quiz" | "test";
-  title: string;
-  count: number;
-  types: QuestionType[];
-  mix: { easy: number; medium: number; hard: number };
-}): Promise<Result<{ id: string; saved: number }>> {
-  try {
-    const { user, db } = await teacherForCourse(input.courseId);
-    const types = input.types.filter((t) => TYPES.includes(t));
-    const count = Math.min(Math.max(Math.round(input.count), 1), 30);
-    if (types.length === 0) return { ok: false, error: "Choose at least one question type." };
-    if (input.lessonIds.length === 0) return { ok: false, error: "Choose at least one lesson." };
-
-    const lessonIds = await lessonsInSection(db, input.courseId, input.chapterId, input.lessonIds);
-    const batchId = await checkBatch(db, input.courseId, input.batchId);
-    const lessons = await loadLessons(db, input.courseId, lessonIds);
-
-    // Generate first, so nothing is saved if generation fails (or AI isn't set up).
-    const questions = await generateQuestions({
-      userId: user.id,
-      lessons,
-      kind: input.kind,
-      count,
-      types,
-      mix: input.mix,
-    });
-
-    const created = { id: crypto.randomUUID() };
-    await db.batch([
-      db.insert(A).values({
-        id: created.id,
-        courseId: input.courseId,
-        chapterId: input.chapterId,
-        batchId,
-        kind: input.kind,
-        title: input.title.trim() || defaultTitle(input.kind),
-        status: "draft",
-        lessonIds,
-        settings: { count, types, mix: input.mix },
-        createdBy: user.id,
-      }),
-      ...questions.map(({ source_lesson_id, ...q }, i) => db.insert(Q).values({ ...q, sourceLessonId: source_lesson_id, assessmentId: created.id, position: i })),
-    ]);
-
-    revalidatePath(`/teach/courses/${input.courseId}/assessments`);
-    return { ok: true, id: created.id, saved: questions.length };
-  } catch (err) {
-    return { ok: false, error: errorMessage(err) };
-  }
-}
 
 /** An empty draft the teacher fills in by hand. No AI involved. */
 export async function createAssessment(input: {
@@ -104,12 +49,12 @@ export async function createAssessment(input: {
   chapterId: string;
   lessonIds: string[];
   batchId: string | null;
-  kind: "quiz" | "test";
+  kind: AssessmentKind;
   title: string;
 }): Promise<Result<{ id: string }>> {
   try {
     const { user, db } = await teacherForCourse(input.courseId);
-    if (input.kind !== "quiz" && input.kind !== "test") return { ok: false, error: "Choose quiz or test." };
+    if (!isAssessmentKind(input.kind)) return { ok: false, error: "Choose quiz, test or assessment." };
     const lessonIds = await lessonsInSection(db, input.courseId, input.chapterId, input.lessonIds);
     const batchId = await checkBatch(db, input.courseId, input.batchId);
     const [created] = await db
@@ -126,7 +71,7 @@ export async function createAssessment(input: {
         createdBy: user.id,
       })
       .returning({ id: A.id });
-    revalidatePath(`/teach/courses/${input.courseId}/assessments`);
+    revalidatePath(`/teach/courses/${input.courseId}/quizzes`);
     return { ok: true, id: created.id };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -140,7 +85,7 @@ async function loadAssessment(courseId: string, assessmentId: string) {
   return { ...ctx, assessment: a };
 }
 
-const path = (courseId: string, assessmentId: string) => `/teach/courses/${courseId}/assessments/${assessmentId}`;
+const path = (courseId: string, assessmentId: string) => `/teach/courses/${courseId}/quizzes/${assessmentId}`;
 
 export async function regenerateQuestion(courseId: string, assessmentId: string, questionId: string): Promise<Result> {
   try {
@@ -281,16 +226,16 @@ export async function setAssessmentStatus(courseId: string, assessmentId: string
 export async function updateAssessment(
   courseId: string,
   assessmentId: string,
-  input: { title: string; kind: "quiz" | "test"; batchId: string | null },
+  input: { title: string; kind: AssessmentKind; batchId: string | null },
 ): Promise<Result> {
   try {
     const { db } = await loadAssessment(courseId, assessmentId);
     if (!input.title.trim()) return { ok: false, error: "Give the assessment a title." };
-    if (input.kind !== "quiz" && input.kind !== "test") return { ok: false, error: "Choose quiz or test." };
+    if (!isAssessmentKind(input.kind)) return { ok: false, error: "Choose quiz, test or assessment." };
     const batchId = await checkBatch(db, courseId, input.batchId);
     await db.update(A).set({ title: input.title.trim().slice(0, 200), kind: input.kind, batchId }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
     revalidatePath(path(courseId, assessmentId));
-    revalidatePath(`/teach/courses/${courseId}/assessments`);
+    revalidatePath(`/teach/courses/${courseId}/quizzes`);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -302,7 +247,7 @@ export async function deleteAssessment(courseId: string, assessmentId: string): 
   try {
     const { db } = await loadAssessment(courseId, assessmentId);
     await db.delete(A).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
-    revalidatePath(`/teach/courses/${courseId}/assessments`);
+    revalidatePath(`/teach/courses/${courseId}/quizzes`);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };

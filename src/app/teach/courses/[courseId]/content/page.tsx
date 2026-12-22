@@ -49,7 +49,7 @@ export default async function CourseBuilder({ params }: { params: Promise<{ cour
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
               <h2 className="font-semibold">{ch.title}</h2>
               <Link
-                href={`/teach/courses/${courseId}/assessments/new?chapter=${ch.id}`}
+                href={`/teach/courses/${courseId}/quizzes/new?chapter=${ch.id}`}
                 className="text-xs font-semibold text-brand-strong hover:underline"
               >
                 Generate assessment

@@ -33,7 +33,8 @@ export type RunInput = {
   paperIndex: number | null;
 };
 
-const base = (courseId: string) => `/teach/courses/${courseId}/assistant`;
+/** Drafts show on several pages of the course (Quizzes, Slides, Notes, the Ask panel…): refresh them all. */
+const revalidateCourse = (courseId: string) => revalidatePath(`/teach/courses/${courseId}`, "layout");
 
 /**
  * Runs one assistant tool on this course's resources and saves the result as
@@ -141,7 +142,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
         sources: result.sources,
       })
       .returning({ id: t.aiDrafts.id });
-    revalidatePath(base(courseId));
+    revalidateCourse(courseId);
     return { ok: true, draftId: draft.id };
   } catch (err) {
     if (err instanceof NotCoveredError && lastNotCovered) return lastNotCovered(err.missing);
@@ -164,7 +165,7 @@ export async function saveDraft(courseId: string, draftId: string, input: { titl
     const content = cleanContent(draft.tool, input.content, draft.sources.length);
     if (!content) return { ok: false, error: "This draft couldn't be saved. Reload the page and try again." };
     await db.update(t.aiDrafts).set({ title, content }).where(eq(t.aiDrafts.id, draftId));
-    revalidatePath(base(courseId));
+    revalidateCourse(courseId);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -175,7 +176,7 @@ export async function deleteDraft(courseId: string, draftId: string): Promise<Re
   try {
     const { db } = await draftFor(courseId, draftId);
     await db.delete(t.aiDrafts).where(eq(t.aiDrafts.id, draftId));
-    revalidatePath(base(courseId));
+    revalidateCourse(courseId);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -191,7 +192,7 @@ export async function setDraftPublished(courseId: string, draftId: string, publi
       .update(t.aiDrafts)
       .set({ status: published ? "published" : "draft", publishedAt: published ? new Date() : null })
       .where(eq(t.aiDrafts.id, draftId));
-    revalidatePath(base(courseId));
+    revalidateCourse(courseId);
     revalidatePath("/learn", "layout");
     return { ok: true };
   } catch (err) {
@@ -262,8 +263,8 @@ export async function saveDraftToQuizBuilder(courseId: string, draftId: string, 
       ...questions.map((q, position) => db.insert(t.assessmentQuestions).values({ ...q, assessmentId, position })),
       db.update(t.aiDrafts).set({ assessmentId }).where(eq(t.aiDrafts.id, draft.id)),
     ]);
-    revalidatePath(`/teach/courses/${courseId}/assessments`);
-    revalidatePath(base(courseId));
+    revalidatePath(`/teach/courses/${courseId}/quizzes`);
+    revalidateCourse(courseId);
     return { ok: true, assessmentId };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };

@@ -3,6 +3,7 @@ import { catalogueEntry, qualificationHref } from "@/lib/content/catalogue";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { CourseRail, type CourseCardData } from "./course-cards";
+import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { SplitHeading } from "./reveal";
 
 /** Placeholders shown until the first course is published. Clearly labelled, no prices. */
@@ -64,7 +65,7 @@ async function loadCourses(): Promise<CourseCardData[]> {
         qualificationLabel: q?.shortName ?? c.subject,
         board: q?.boardShort ?? "",
         subject: c.qualificationId ?? c.subject,
-        pricePaise: c.pricePaise,
+        pricePaise: isFreeEnrolment() ? 0 : c.pricePaise,
         thumbnail: c.thumbnailUrl,
         freePreview: withPreview.has(c.id),
       };

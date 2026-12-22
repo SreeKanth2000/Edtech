@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { MarketingButton } from "@/components/marketing/button";
+import { EnrolOffering } from "./enrol-offering";
 import { DUR, EASE, gsap, prefersReducedMotion, STAGGER } from "@/lib/motion";
 import type { ExamBoard, Offering } from "@/lib/programmes";
 
@@ -19,11 +20,14 @@ export function SubjectDetail({
   boards,
   accent,
   signupHref,
+  free,
 }: {
   offerings: Offering[];
   boards: ExamBoard[];
   accent: string;
   signupHref: string;
+  /** FREE_ENROLMENT: show "Free" and enrol in one click instead of prices. */
+  free: boolean;
 }) {
   const params = useSearchParams();
   const boardKey = (b: ExamBoard) => (b.id === "cie" ? "cambridge" : b.id);
@@ -189,25 +193,43 @@ export function SubjectDetail({
               <h2 id="price-h" className="font-display text-sm font-semibold tracking-wide text-muted uppercase">
                 {level.label}
               </h2>
-              <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-[#1b2340]">Sample price</span>
+              <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-[#1b2340]">{free ? "Free for now" : "Sample price"}</span>
             </div>
-            <p className="mt-3 font-display text-5xl font-semibold tabular-nums">{inr(level.pricePaise)}</p>
-            <p className="mt-1 text-sm text-muted">incl. GST · {code ? `${board.shortName} ${code}` : board.name}</p>
-            {offering.addOn && (
-              <p className="mt-4 rounded-xl bg-bg px-3 py-2 text-sm">
-                <span className="font-semibold">{offering.addOn.name}</span>{" "}
-                <span className="text-muted">+{inr(offering.addOn.pricePaise)}</span>
-              </p>
+            {free ? (
+              <>
+                <p className="mt-3 font-display text-5xl font-semibold">Free</p>
+                <p className="mt-1 text-sm text-muted">{code ? `${board.shortName} ${code}` : board.name} · join a batch with a teacher straight away</p>
+                {offering.addOn && (
+                  <p className="mt-4 rounded-xl bg-bg px-3 py-2 text-sm">
+                    <span className="font-semibold">{offering.addOn.name}</span> <span className="text-muted">included</span>
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="mt-3 font-display text-5xl font-semibold tabular-nums">{inr(level.pricePaise)}</p>
+                <p className="mt-1 text-sm text-muted">incl. GST · {code ? `${board.shortName} ${code}` : board.name}</p>
+                {offering.addOn && (
+                  <p className="mt-4 rounded-xl bg-bg px-3 py-2 text-sm">
+                    <span className="font-semibold">{offering.addOn.name}</span>{" "}
+                    <span className="text-muted">+{inr(offering.addOn.pricePaise)}</span>
+                  </p>
+                )}
+              </>
             )}
             <div className="mt-6 grid gap-3">
-              <MarketingButton href={`/learn/enrol?offering=${encodeURIComponent(offering.id)}&level=${encodeURIComponent(level.key)}`} size="lg" className="w-full" wrapperClassName="w-full">
-                Enrol
-              </MarketingButton>
+              {free ? (
+                <EnrolOffering offeringId={offering.id} level={level.key} />
+              ) : (
+                <MarketingButton href={`/learn/enrol?offering=${encodeURIComponent(offering.id)}&level=${encodeURIComponent(level.key)}`} size="lg" className="w-full" wrapperClassName="w-full">
+                  Enrol
+                </MarketingButton>
+              )}
               <MarketingButton href={signupHref} variant="secondary" className="w-full">
                 Watch a free preview
               </MarketingButton>
             </div>
-            <p className="mt-4 text-xs text-muted">Prices are samples while the course catalogue is being finalised.</p>
+            {!free && <p className="mt-4 text-xs text-muted">Prices are samples while the course catalogue is being finalised.</p>}
           </div>
         </aside>
       </div>

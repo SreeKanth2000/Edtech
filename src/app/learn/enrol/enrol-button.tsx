@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Confetti, SubmitButton } from "@/components/form-controls";
 import { enrolSelf } from "./actions";
 
-/** Enrols the signed-in student, celebrates briefly, then opens the course. */
+/** Enrols the signed-in student, celebrates briefly, then shows the course in My courses. */
 export function EnrolButton({ courseId }: { courseId: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -24,7 +24,7 @@ export function EnrolButton({ courseId }: { courseId: string }) {
           setDone(true);
           // Let the tick and confetti land before moving on.
           await new Promise((r) => setTimeout(r, 900));
-          router.push(`/learn/courses/${res.slug}`);
+          router.push(`/learn/courses?enrolled=${encodeURIComponent(res.slug)}`);
         });
       }}
     >

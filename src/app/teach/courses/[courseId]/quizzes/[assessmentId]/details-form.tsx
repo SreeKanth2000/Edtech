@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ASSESSMENT_KINDS, ASSESSMENT_KIND_LABEL, type AssessmentKind } from "@/lib/assessment-kinds";
 import { deleteAssessment, updateAssessment } from "../actions";
 
 const input = "rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
@@ -16,7 +17,7 @@ export function DetailsForm({
 }: {
   courseId: string;
   assessmentId: string;
-  initial: { title: string; kind: "quiz" | "test"; batchId: string | null };
+  initial: { title: string; kind: AssessmentKind; batchId: string | null };
   batches: { id: string; name: string }[];
   attempts: number;
 }) {
@@ -52,7 +53,7 @@ export function DetailsForm({
         setBusy("");
         return setError(res.error);
       }
-      router.push(`/teach/courses/${courseId}/assessments`);
+      router.push(`/teach/courses/${courseId}/quizzes`);
     });
   };
 
@@ -78,10 +79,10 @@ export function DetailsForm({
         <input value={title} onChange={(e) => setTitle(e.target.value)} className={`w-full ${input}`} />
       </div>
       <div className="flex gap-4">
-        {(["quiz", "test"] as const).map((k) => (
+        {ASSESSMENT_KINDS.map((k) => (
           <label key={k} className="flex items-center gap-2 text-sm">
             <input type="radio" name="details-kind" checked={kind === k} onChange={() => setKind(k)} />
-            {k === "quiz" ? "Quiz" : "Test"}
+            {ASSESSMENT_KIND_LABEL[k]}
           </label>
         ))}
       </div>

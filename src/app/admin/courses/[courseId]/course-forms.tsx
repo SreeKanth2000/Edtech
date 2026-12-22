@@ -9,7 +9,18 @@ import { QUALIFICATIONS } from "../qualifications";
 type Details = { title: string; summary: string; description: string; qualificationId: string; priceRupees: string; listing: string };
 export type ListingOption = { value: string; label: string; group: string };
 
-export function CourseDetailsForm({ courseId, details, listings }: { courseId: string; details: Details; listings: ListingOption[] }) {
+export function CourseDetailsForm({
+  courseId,
+  details,
+  listings,
+  free = false,
+}: {
+  courseId: string;
+  details: Details;
+  listings: ListingOption[];
+  /** FREE_ENROLMENT is on: the price is kept but not charged or shown. */
+  free?: boolean;
+}) {
   const groups = [...new Set(listings.map((l) => l.group))];
   const [state, action, pending] = useActionState(updateCourseDetails.bind(null, courseId), null);
   return (
@@ -65,7 +76,7 @@ export function CourseDetailsForm({ courseId, details, listings }: { courseId: s
             ))}
           </Select>
         </Field>
-        <Field label="Price (₹)" hint="Leave blank for free">
+        <Field label="Price (₹)" hint={free ? "Not shown or charged while enrolment is free (FREE_ENROLMENT)" : "Leave blank for free"}>
           <Input name="price" type="number" min={0} step={1} inputMode="numeric" defaultValue={details.priceRupees} />
         </Field>
       </div>

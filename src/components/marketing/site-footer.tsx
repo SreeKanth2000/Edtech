@@ -35,7 +35,7 @@ const COLUMNS = [
 ] as const;
 
 /** Footer (spec §12). A small paper plane flies across the top border once when it enters view. */
-export function SiteFooter() {
+export function SiteFooter({ showPricing = true }: { showPricing?: boolean }) {
   const root = useRef<HTMLElement>(null);
 
   useGSAP(
@@ -101,7 +101,7 @@ export function SiteFooter() {
           </Link>
           <p className="mt-4 max-w-xs text-muted">{brand.description}</p>
         </div>
-        {COLUMNS.map((col) => (
+        {COLUMNS.map((c) => ({ ...c, links: c.links.filter(([, href]) => showPricing || href !== "/pricing") })).map((col) => (
           <nav key={col.title} aria-label={col.title}>
             <p className="font-display text-sm font-semibold tracking-[0.12em] text-ink uppercase">
               {col.title}

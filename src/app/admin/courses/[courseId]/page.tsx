@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { chaptersWithLessons, courseTeacherNames } from "@/lib/data/courses";
+import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { CourseDetailsForm, CourseStatusButton, type ListingOption } from "./course-forms";
 import { getCatalogue } from "@/lib/programmes";
 import { AddBatchForm, BatchRow, BatchSelect, EnrolStudentForm } from "./student-forms";
@@ -96,6 +97,7 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
         <section className="rounded-2xl border border-line bg-surface p-6">
           <h2 className="mb-4 font-semibold">Course details</h2>
           <CourseDetailsForm
+            free={isFreeEnrolment()}
             courseId={courseId}
             details={{
               title: course.title,

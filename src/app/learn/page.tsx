@@ -10,14 +10,15 @@ import { catalogueEntry } from "@/lib/content/catalogue";
 import { getMyDetails } from "@/lib/profile-details";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
+import { ExploreCard } from "./explore/course-card";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 type EnrolledCourse = { id: string; slug: string; title: string; subject: string; class_level: number | null; qualification_id: string | null };
 type OpenCourse = { id: string; slug: string; title: string; summary: string; subject: string; qualification_id: string | null };
 
-/** "See more" goes here until the courses and pricing page is built. */
-const COURSES_PAGE = "/courses";
+/** "See more" and "Browse courses": every published course, inside the dashboard. */
+const COURSES_PAGE = "/learn/explore";
 
 export default async function StudentDashboard() {
   const user = await requireRole("student");
@@ -96,7 +97,7 @@ export default async function StudentDashboard() {
         <EmptyState
           title="No courses yet"
           body="Browse courses for your class and board, watch a free preview, and enrol when you're ready."
-          action={<ButtonLink href="/courses">Browse courses</ButtonLink>}
+          action={<ButtonLink href={COURSES_PAGE}>Browse courses</ButtonLink>}
         />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -141,31 +142,8 @@ export default async function StudentDashboard() {
           </div>
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {explore.map((c, i) => {
-              const q = c.qualification_id ? catalogueEntry(c.qualification_id) : undefined;
-              const enrolled = mine.has(c.id);
-              return (
-                <li key={c.id} className="rise-in" style={{ "--i": i + 4 } as React.CSSProperties}>
-                  <Link
-                    href={`/learn/explore/${c.slug}`}
-                    className="lift group flex h-full flex-col rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"
-                  >
-                    <p className="flex items-center justify-between gap-2 text-xs font-semibold text-brand-strong">
-                      {q?.shortName ?? c.subject}
-                      {enrolled && <span className="rounded-full bg-brand/10 px-2 py-0.5 text-brand-strong">Enrolled</span>}
-                    </p>
-                    <ViewTransition name={`explore-${c.slug}`} share="morph" default="none">
-                      <p className="mt-1 w-fit font-semibold">{c.title}</p>
-                    </ViewTransition>
-                    {c.summary && <p className="mt-2 line-clamp-3 text-sm text-muted">{c.summary}</p>}
-                    <span className="mt-auto pt-4 text-sm font-semibold text-brand-strong">
-                      View details{" "}
-                      <span aria-hidden className="inline-block transition-transform duration-[var(--dur-ui)] group-hover:translate-x-1">
-                        →
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
+              const label = (c.qualification_id ? catalogueEntry(c.qualification_id)?.shortName : undefined) ?? c.subject;
+              return <ExploreCard key={c.id} course={{ ...c, summary: c.summary ?? "", label }} enrolled={mine.has(c.id)} index={i + 4} />;
             })}
           </ul>
         </section>
