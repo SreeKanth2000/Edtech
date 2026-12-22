@@ -22,7 +22,7 @@ for (let i = 0; i < Number(count); i++) {
   });
   if (r.ok) made++;
   else if (r.status === 429) i--; // rate limited: wait and retry this one
-  await new Promise((ok) => setTimeout(ok, r.status === 429 ? 10_000 : 3_500)); // Better Auth allows ~3 sign-ups per 10 s per IP
+  await new Promise((ok) => setTimeout(ok, r.status === 429 ? 10_000 : 3_500)); // Better Auth allows ~3 sign-ups per 10 s per IP (unless AUTH_RATE_LIMIT=off)
 }
 console.log(`${made} new test students (existing ones are kept).`);
 

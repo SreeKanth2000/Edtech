@@ -24,6 +24,14 @@ export type CurrentUser = {
 };
 
 /** Where each role lands after signing in. */
+/**
+ * Whether a user must still get parental consent before using the portal:
+ * only students, only while REQUIRE_PARENT_CONSENT is on, until a parent verifies.
+ */
+export function needsParentConsent(role: Role, consentStatus: string | null | undefined): boolean {
+  return role === "student" && serverEnv.requireParentConsent() && consentStatus !== "verified";
+}
+
 export const HOME_FOR_ROLE: Record<Role, string> = {
   student: "/learn",
   teacher: "/teach",
@@ -56,7 +64,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     email: user.email.endsWith("@phone.invalid") ? null : user.email,
     role: profile.role,
     fullName: profile.fullName || user.name || "there",
-    consentPending: profile.role === "student" && serverEnv.requireParentConsent() && profile.consent !== "verified",
+    consentPending: needsParentConsent(profile.role as Role, profile.consent),
   };
 });
 
