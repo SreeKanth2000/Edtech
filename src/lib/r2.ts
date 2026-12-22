@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   ListObjectsV2Command,
@@ -90,6 +91,21 @@ export async function deleteObject(key: string) {
 export async function putObject(key: string, body: string | Uint8Array, contentType: string, metadata?: Record<string, string>) {
   const { s3, bucket } = client();
   await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, Metadata: metadata }));
+}
+
+/** Replaces an object's custom metadata in place (R2 copies the object onto itself). */
+export async function setObjectMetadata(key: string, contentType: string, metadata: Record<string, string>) {
+  const { s3, bucket } = client();
+  await s3.send(
+    new CopyObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      CopySource: `${bucket}/${key.split("/").map(encodeURIComponent).join("/")}`,
+      MetadataDirective: "REPLACE",
+      ContentType: contentType,
+      Metadata: metadata,
+    }),
+  );
 }
 
 /** Deletes every object whose key starts with `prefix` (e.g. a resource's folder). */

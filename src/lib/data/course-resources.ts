@@ -1,24 +1,34 @@
 import "server-only";
-import { and, desc, eq, gt, inArray, isNull, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { visibleInCourse } from "@/lib/resources/visibility";
 import { t, type Db } from "@/db";
 import type { ResourceRow } from "@/components/resources/resource-table";
 import { getCatalogue } from "@/lib/programmes";
 
-/** Level labels (e.g. SL, HL) a resource can be tagged with, when the course's programme has more than one. */
-export async function courseLevelLabels(db: Db, courseId: string): Promise<string[]> {
+/** The levels (key + label, e.g. sl / SL) a resource can be tagged with, when the course's programme has more than one. */
+export async function courseLevels(db: Db, courseId: string): Promise<{ key: string; label: string }[]> {
   const course = await db.select({ offeringId: t.courses.offeringId }).from(t.courses).where(eq(t.courses.id, courseId)).get();
   if (!course?.offeringId) return [];
   const offering = (await getCatalogue()).offerings.find((o) => o.id === course.offeringId);
-  return offering && offering.levels.length > 1 ? offering.levels.map((l) => l.label) : [];
+  return offering && offering.levels.length > 1 ? offering.levels.map((l) => ({ key: l.key, label: l.label })) : [];
 }
 
+/** Admin filters for the library view. Empty values mean "any". */
+export type ResourceFilters = { subject?: string; programme?: string; level?: string; scope?: string };
+
 /**
- * Resources for one course, or (admin) every course when courseId is null,
- * as `viewer` may see them: admins every file, a teacher the course library
- * plus their own private files. Each row says whether the viewer may change
- * it and where it's shared with students. Callers check course access first.
+ * Resources usable in one course (visibleInCourse: its own files and the
+ * library books whose tags match it), or (admin) every file when courseId is
+ * null. Each row says whether the viewer may change it, its tags, and where it's
+ * shared with students (in this course's batches, when a course is given).
+ * Callers check course access first.
  */
-export async function listCourseResources(db: Db, courseId: string | null, viewer: { id: string; role: string }): Promise<ResourceRow[]> {
+export async function listCourseResources(
+  db: Db,
+  courseId: string | null,
+  viewer: { id: string; role: string },
+  filters: ResourceFilters = {},
+): Promise<ResourceRow[]> {
   const admin = viewer.role === "admin";
   const R = t.courseResources;
   const q = db
@@ -33,6 +43,10 @@ export async function listCourseResources(db: Db, courseId: string | null, viewe
       category: R.category,
       level: R.level,
       scope: R.scope,
+      programmeId: R.programmeId,
+      boardId: R.boardId,
+      subjectId: R.subjectId,
+      unit: R.unit,
       uploadedBy: R.uploadedBy,
       sizeBytes: R.sizeBytes,
       status: R.status,
@@ -48,21 +62,31 @@ export async function listCourseResources(db: Db, courseId: string | null, viewe
     .leftJoin(t.profiles, eq(t.profiles.id, R.uploadedBy))
     .orderBy(desc(R.createdAt))
     .$dynamic();
-  const mine = admin ? undefined : or(eq(R.scope, "library"), eq(R.uploadedBy, viewer.id));
-  const rows = await (courseId ? q.where(and(eq(R.courseId, courseId), mine)) : q.where(mine).limit(500));
+  const rows = await q
+    .where(
+      and(
+        courseId ? visibleInCourse("course_resources", courseId, { id: viewer.id, admin }) : admin ? undefined : sql`0`,
+        filters.subject ? eq(R.subjectId, filters.subject) : undefined,
+        filters.programme ? eq(R.programmeId, filters.programme) : undefined,
+        filters.level ? eq(R.level, filters.level) : undefined,
+        filters.scope === "library" || filters.scope === "private" ? eq(R.scope, filters.scope) : undefined,
+      ),
+    )
+    .limit(courseId ? 1000 : 500);
 
   // Sharing, a few ids at a time (D1 caps bound parameters per statement).
   const S = t.courseResourceShares;
+  const B = t.batches;
   const shares: { resourceId: string; batchId: string; name: string; enabled: boolean }[] = [];
   for (let i = 0; i < rows.length; i += 80) {
     const ids = rows.slice(i, i + 80).map((r) => r.id);
     shares.push(
       ...(await db
-        .select({ resourceId: S.resourceId, batchId: S.batchId, name: t.batches.name, enabled: S.enabled })
+        .select({ resourceId: S.resourceId, batchId: S.batchId, name: B.name, enabled: S.enabled })
         .from(S)
-        .innerJoin(t.batches, eq(t.batches.id, S.batchId))
-        .where(inArray(S.resourceId, ids))
-        .orderBy(t.batches.name)),
+        .innerJoin(B, eq(B.id, S.batchId))
+        .where(and(inArray(S.resourceId, ids), courseId ? eq(B.courseId, courseId) : undefined))
+        .orderBy(B.name)),
     );
   }
   return rows.map(({ uploadedBy, ...r }) => ({
@@ -96,6 +120,7 @@ export async function studentCourseResources(db: Db, studentId: string, courseId
     .from(R)
     .innerJoin(S, and(eq(S.resourceId, R.id), eq(S.enabled, true)))
     .innerJoin(E, and(eq(E.batchId, S.batchId), eq(E.studentId, studentId), eq(E.courseId, courseId), or(isNull(E.expiresAt), gt(E.expiresAt, new Date()))))
-    .where(and(eq(R.courseId, courseId), notInArray(R.status, ["uploading", "failed"])))
+    // The batch is in this course; the file may come from another course's library (tag match).
+    .where(notInArray(R.status, ["uploading", "failed"]))
     .orderBy(R.title);
 }

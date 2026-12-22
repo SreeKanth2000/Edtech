@@ -194,8 +194,16 @@ export async function askCourse(
 
 type GenInput = { passages: Passage[]; ctx: CourseContext; opts: ToolOptions };
 
+/** The resources searched don't cover the request; `missing` is the AI's note on what was missing, if any. */
+export class NotCoveredError extends AiError {
+  constructor(readonly missing: string) {
+    super(missing ? `${NOT_COVERED} (${missing})` : NOT_COVERED);
+    this.name = "NotCoveredError";
+  }
+}
+
 function notCovered(reason: string): never {
-  throw new AiError(reason.trim() ? `${NOT_COVERED} (${reason.trim()})` : NOT_COVERED);
+  throw new NotCoveredError(reason.trim().slice(0, 400));
 }
 
 const Envelope = { covered: z.boolean(), missing: z.string() };

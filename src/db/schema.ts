@@ -1079,8 +1079,18 @@ export const courseResources = sqliteTable(
     title: text("title").notNull(),
     kind: text("kind", { enum: COURSE_RESOURCE_KINDS }).notNull(),
     category: text("category", { enum: COURSE_RESOURCE_CATEGORIES }).notNull().default("other"),
-    /** The course level it's for (e.g. "SL", "HL"); null when it covers all of them. */
+    /** The course level key it's for (e.g. "sl", "hl"); null when it covers all of them. */
     level: text("level"),
+    /*
+     * Library tags. A library file serves its own course and, when tagged with
+     * a subject, every course of that subject (narrowed by programme, board and
+     * level when those are set), so each course's teachers get it automatically.
+     */
+    programmeId: text("programme_id").references(() => programmes.id, { onDelete: "set null" }),
+    boardId: text("board_id").references(() => boards.id, { onDelete: "set null" }),
+    subjectId: text("subject_id").references(() => subjects.id, { onDelete: "set null" }),
+    /** The syllabus unit or chapter it covers, e.g. "Microeconomics"; null for the whole subject. */
+    unit: text("unit"),
     /**
      * library: an admin's upload, shared with every teacher of the course.
      * private: a teacher's own upload, seen (and used by the AI assistant) only by that teacher and admins.
@@ -1106,6 +1116,7 @@ export const courseResources = sqliteTable(
     check("cr_category", inList("category", COURSE_RESOURCE_CATEGORIES)),
     check("cr_scope", inList("scope", RESOURCE_SCOPES)),
     index("course_resources_owner_idx").on(t.courseId, t.scope, t.uploadedBy),
+    index("course_resources_subject_idx").on(t.subjectId, t.scope),
   ],
 );
 

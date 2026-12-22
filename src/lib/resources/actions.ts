@@ -13,13 +13,25 @@ import {
   shareableBatchIds,
   type Actor,
 } from "@/lib/permissions";
-import { deleteObject, deletePrefix, getObjectBytes, headObject, isR2Configured, presignUpload, putObject, R2NotConfiguredError } from "@/lib/r2";
+import {
+  deleteObject,
+  deletePrefix,
+  getObjectBytes,
+  headObject,
+  isR2Configured,
+  presignUpload,
+  putObject,
+  R2NotConfiguredError,
+  setObjectMetadata,
+} from "@/lib/r2";
 import { cleanPageText } from "./chunk";
 import { docxPages, ExtractError, KIND_BY_TYPE, pptxPages, txtPages } from "./extract";
 import { aiSearchBinding, indexKey, resourceIndexFolder } from "./search";
 import { searchResourcePages, type ResourceHit } from "./find";
 import { isCategory } from "./categories";
+import { resourceMetadata, type TaggedResource } from "./metadata";
 import { isAdmin } from "@/lib/permissions";
+import { enqueue } from "@/lib/jobs/queue";
 
 /*
  * Course resources: upload (browser → R2 with a signed URL), then processing
@@ -91,6 +103,17 @@ async function requestIndexSync() {
   }
 }
 
+/** The programme, board and subject of a course's offering (empty for courses outside the catalogue). */
+async function offeringTags(db: Db, courseId: string) {
+  const row = await db
+    .select({ programmeId: t.offerings.programmeId, boardId: t.offerings.boardId, subjectId: t.offerings.subjectId })
+    .from(t.courses)
+    .innerJoin(t.offerings, eq(t.offerings.id, t.courses.offeringId))
+    .where(eq(t.courses.id, courseId))
+    .get();
+  return row ?? {};
+}
+
 // ---------- Upload ----------
 
 export async function startCourseUpload(input: {
@@ -129,7 +152,10 @@ export async function startCourseUpload(input: {
       title,
       kind,
       category: isCategory(input.category) ? input.category : "other",
-      level: input.level?.trim().slice(0, 20) || null,
+      level: input.level?.trim().toLowerCase().slice(0, 20) || null,
+      // A library file is tagged with its course's programme, board and subject, so it also
+      // reaches that subject's other courses; the admin can change the tags later.
+      ...(actor.role === "admin" ? await offeringTags(db, input.courseId) : {}),
       fileName: input.fileName.slice(0, 255),
       contentType,
       sizeBytes: input.size,
@@ -165,6 +191,8 @@ export async function finishCourseUpload(courseId: string, id: string): Promise<
       return { ok: false, error: "That file is larger than 50 MB." };
     }
     await db.update(t.courseResources).set({ status: "pending", sizeBytes: head.size, error: null }).where(eq(t.courseResources.id, id));
+    // The browser's signed upload can't carry metadata; add the ids and tags now.
+    await setObjectMetadata(r.storageKey, r.contentType, resourceMetadata(r)).catch((err) => console.warn("Couldn't tag the upload", err));
     revalidate(courseId);
     return { ok: true };
   } catch (err) {
@@ -175,7 +203,7 @@ export async function finishCourseUpload(courseId: string, id: string): Promise<
 // ---------- Processing ----------
 
 /** Saves pages (skipping empty ones) to D1 and, when R2 is set up, to the AI Search folder. */
-async function savePages(db: Db, r: { id: string; courseId: string; title: string }, pages: { page: number; text: string }[]) {
+async function savePages(db: Db, r: TaggedResource & { title: string }, pages: { page: number; text: string }[]) {
   const rows = pages.filter((p) => p.text.trim());
   // D1 caps bound parameters per statement, so insert in small slices.
   for (let i = 0; i < rows.length; i += 20) {
@@ -186,11 +214,7 @@ async function savePages(db: Db, r: { id: string; courseId: string; title: strin
   }
   if (!isR2Configured()) return;
   for (const p of rows) {
-    await putObject(indexKey(r.courseId, r.id, p.page), `${r.title}\n\n${p.text}`, "text/plain; charset=utf-8", {
-      course_id: r.courseId,
-      resource_id: r.id,
-      page: String(p.page),
-    });
+    await putObject(indexKey(r.courseId, r.id, p.page), `${r.title}\n\n${p.text}`, "text/plain; charset=utf-8", resourceMetadata(r, p.page));
   }
 }
 
@@ -320,11 +344,11 @@ export async function searchCourseResources(courseId: string | null, query: stri
     if (q.length < 2) return { ok: true, hits: [] };
     if (courseId) {
       const { db, actor } = await actorFor(courseId);
-      return { ok: true, hits: await searchResourcePages(db, courseId, q, actor.role === "admin" ? null : actor.id) };
+      return { ok: true, hits: await searchResourcePages(db, courseId, q, { id: actor.id, admin: actor.role === "admin" }) };
     }
     const user = await getCurrentUser();
     if (!user || !isAdmin({ id: user.id, role: user.role })) throw new UserError("Only admins can search every course.");
-    return { ok: true, hits: await searchResourcePages(getDb(), null, q, null) };
+    return { ok: true, hits: await searchResourcePages(getDb(), null, q, { id: user.id, admin: true }) };
   } catch (err) {
     return fail(err, "Search failed. Please try again.");
   }
@@ -335,8 +359,8 @@ export async function searchCourseResources(courseId: string | null, query: stri
 /** Loads a resource this actor may share, and the batches they may share it with. */
 async function shareContext(courseId: string, id: string) {
   const { db, actor } = await actorFor(courseId);
-  const r = await load(db, id);
-  if (r.courseId !== courseId || !(await canShareCourseResource(db, actor, r))) throw new UserError("Resource not found.");
+  // The file may come from another course's library, when its tags match this course.
+  if (!(await canShareCourseResource(db, actor, id, courseId))) throw new UserError("Resource not found.");
   const allowed = await shareableBatchIds(db, actor, courseId);
   return { db, actor, allowed };
 }
@@ -383,6 +407,50 @@ export async function setResourceSharingEnabled(courseId: string, id: string, en
       .set({ enabled })
       .where(and(eq(S.resourceId, id), inArray(S.batchId, allowed)));
     revalidateShare(courseId);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---------- Library tags (admins) ----------
+
+export type LibraryTags = { programmeId: string | null; boardId: string | null; subjectId: string | null; level: string | null; unit: string | null };
+
+/**
+ * Sets a library file's tags. With a subject, the file reaches every course
+ * of that subject (narrowed by programme, board and level), so those courses'
+ * teachers and AI assistants get it; without one, only its own course does.
+ * Admins only. The R2 metadata follows in a background job.
+ */
+export async function updateLibraryTags(id: string, tags: LibraryTags): Promise<Result> {
+  try {
+    const user = await getCurrentUser();
+    if (!user || !isAdmin({ id: user.id, role: user.role })) throw new UserError("Only admins can tag library files.");
+    const db = getDb();
+    const r = await load(db, id);
+    if (r.scope !== "library") return { ok: false, error: "Only library files have tags. This is a teacher's own file." };
+    const clean = (v: string | null, max: number) => (v ?? "").trim().slice(0, max) || null;
+    const next = {
+      programmeId: clean(tags.programmeId, 40),
+      boardId: clean(tags.boardId, 40),
+      subjectId: clean(tags.subjectId, 40),
+      level: clean(tags.level, 20)?.toLowerCase() ?? null,
+      unit: clean(tags.unit, 120),
+    };
+    const [p, b, s] = await Promise.all([
+      next.programmeId ? db.select({ id: t.programmes.id }).from(t.programmes).where(eq(t.programmes.id, next.programmeId)).get() : true,
+      next.boardId ? db.select({ id: t.boards.id }).from(t.boards).where(eq(t.boards.id, next.boardId)).get() : true,
+      next.subjectId ? db.select({ id: t.subjects.id }).from(t.subjects).where(eq(t.subjects.id, next.subjectId)).get() : true,
+    ]);
+    if (!p || !b || !s) return { ok: false, error: "Pick the programme, board and subject from the lists." };
+    if (!next.subjectId && (next.programmeId || next.boardId || next.level)) {
+      return { ok: false, error: "Choose a subject first: programme, board and level only narrow a subject." };
+    }
+    await db.update(t.courseResources).set(next).where(eq(t.courseResources.id, id));
+    if (isR2Configured()) await enqueue({ type: "resource.retag", resourceId: id, fromPage: 0 });
+    revalidatePath("/admin/resources/courses");
+    revalidatePath("/teach/courses", "layout");
     return { ok: true };
   } catch (err) {
     return fail(err);

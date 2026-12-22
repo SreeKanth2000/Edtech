@@ -9,6 +9,7 @@ import { isEnrolled } from "@/lib/permissions";
 import { chaptersWithLessons } from "@/lib/data/courses";
 import { studentCourseResources } from "@/lib/data/course-resources";
 import { CATEGORY, isCategory } from "@/lib/resources/categories";
+import { levelLabel } from "@/lib/resources/tag-options";
 import { studentAssessments, studentAttemptsWithPublishedGrades } from "@/lib/data/assessments";
 
 export const metadata: Metadata = { title: "Course" };
@@ -188,7 +189,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                     {isCategory(r.category) && r.category !== "other" && (
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${CATEGORY[r.category].cls}`}>{CATEGORY[r.category].label}</span>
                     )}
-                    {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{r.level}</span>}
+                    {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{levelLabel(r.level)}</span>}
                     <span>
                       {FILE_KIND[r.kind] ?? r.kind} · {fileSize(r.sizeBytes)}
                     </span>

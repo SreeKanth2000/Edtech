@@ -1,6 +1,8 @@
 import { CATEGORY, isCategory } from "@/lib/resources/categories";
 import { ResourceRowActions } from "./row-actions";
 import { ShareControl, type BatchOption, type Share } from "./share-control";
+import { TagEditor } from "./tag-editor";
+import { levelLabel, tagSummary, type TagOptions } from "@/lib/resources/tag-options";
 
 export type ResourceRow = {
   id: string;
@@ -14,6 +16,11 @@ export type ResourceRow = {
   level: string | null;
   /** library: shared with every teacher of the course; private: one teacher's own. */
   scope: string;
+  /** Library tags (catalogue ids); a tagged library file reaches every course of its subject. */
+  programmeId: string | null;
+  boardId: string | null;
+  subjectId: string | null;
+  unit: string | null;
   sizeBytes: number;
   status: string;
   pagesDone: number;
@@ -46,6 +53,9 @@ export function ResourceTable({
   showCourse = false,
   batchesByCourse,
   showOwner = false,
+  tags,
+  editTags = false,
+  shareCourseId,
 }: {
   rows: ResourceRow[];
   showCourse?: boolean;
@@ -53,6 +63,11 @@ export function ResourceTable({
   batchesByCourse: Record<string, BatchOption[]>;
   /** Label private files with their teacher (admin views). */
   showOwner?: boolean;
+  /** Catalogue names for the library tags; with `editTags`, admins can change them. */
+  tags?: TagOptions;
+  editTags?: boolean;
+  /** The course being viewed: sharing goes to its batches (a library book may come from another course). */
+  shareCourseId?: string;
 }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
@@ -83,7 +98,13 @@ export function ResourceTable({
                     {isCategory(r.category) && r.category !== "other" && (
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${CATEGORY[r.category].cls}`}>{CATEGORY[r.category].label}</span>
                     )}
-                    {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{r.level}</span>}
+                    {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{levelLabel(r.level)}</span>}
+                    {tags && r.scope === "library" && r.subjectId && (
+                      <span className="rounded-full bg-accent/30 px-2 py-0.5 text-[11px] font-semibold text-ink" title="Every matching course's teachers get this file">
+                        {tagSummary(tags, r)}
+                      </span>
+                    )}
+                    {r.unit && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-muted">{r.unit}</span>}
                   </p>
                   <p className="text-xs text-muted">
                     {KIND[r.kind] ?? r.kind} · {size(r.sizeBytes)}
@@ -104,9 +125,25 @@ export function ResourceTable({
                   {r.error && <p className="mt-1 max-w-xs text-xs text-danger">{r.error}</p>}
                 </td>
                 <td className="px-4 py-3 align-top">
-                  <ShareControl courseId={r.courseId} id={r.id} title={r.title} shares={r.shares} batches={batchesByCourse[r.courseId] ?? []} />
+                  <ShareControl
+                    courseId={shareCourseId ?? r.courseId}
+                    id={r.id}
+                    title={r.title}
+                    shares={r.shares}
+                    batches={batchesByCourse[shareCourseId ?? r.courseId] ?? []}
+                  />
                 </td>
                 <td className="px-4 py-3">
+                  {editTags && tags && r.scope === "library" && (
+                    <div className="mb-1 flex justify-end">
+                      <TagEditor
+                        id={r.id}
+                        title={r.title}
+                        tags={{ programmeId: r.programmeId, boardId: r.boardId, subjectId: r.subjectId, level: r.level, unit: r.unit }}
+                        options={tags}
+                      />
+                    </div>
+                  )}
                   {r.canEdit && <ResourceRowActions courseId={r.courseId} id={r.id} title={r.title} chapterId={r.chapterId} status={r.status} />}
                 </td>
               </tr>

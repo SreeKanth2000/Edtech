@@ -2,13 +2,14 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { pageLabel } from "./extract";
+import { visibleInCourse, type Viewer } from "./visibility";
 
 /*
  * Plain keyword search over course resources (no AI, no credits): the pages
  * that mention the words, best first, each with a highlighted snippet.
  * Callers check permission; `courseId` null means every course (admin only).
- * `owner`: a teacher's id limits results to library files plus their own
- * private ones; null (admins) searches every file.
+ * With a course, only files usable there by `viewer` (visibleInCourse); with
+ * no course (admins), every file.
  */
 
 export type ResourceHit = {
@@ -28,7 +29,7 @@ export type ResourceHit = {
 
 const words = (q: string) => [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter((w) => w.length > 1).slice(0, 12);
 
-async function run(db: Db, courseId: string | null, owner: string | null, match: string, limit: number) {
+async function run(db: Db, courseId: string | null, viewer: Viewer, match: string, limit: number) {
   return db.all<Omit<ResourceHit, "pageLabel">>(sql`
     select p.resource_id as resourceId, p.course_id as courseId, c.title as courseTitle, r.title as title, r.kind as kind, r.category as category, r.level as level, r.scope as scope, p.page as page,
       snippet(course_resource_pages_fts, 0, char(1), char(2), '…', 18) as snippet
@@ -39,19 +40,18 @@ async function run(db: Db, courseId: string | null, owner: string | null, match:
     where course_resource_pages_fts match ${match}
       and r.status = 'ready'
       and r.course_id = p.course_id
-      ${courseId ? sql`and p.course_id = ${courseId}` : sql``}
-      ${owner ? sql`and (r.scope = 'library' or r.uploaded_by = ${owner})` : sql``}
+      ${courseId ? sql`and ${visibleInCourse("r", courseId, viewer)}` : sql``}
     order by bm25(course_resource_pages_fts)
     limit ${limit}
   `);
 }
 
-export async function searchResourcePages(db: Db, courseId: string | null, query: string, owner: string | null, limit = 30): Promise<ResourceHit[]> {
+export async function searchResourcePages(db: Db, courseId: string | null, query: string, viewer: Viewer, limit = 30): Promise<ResourceHit[]> {
   const w = words(query);
   if (!w.length) return [];
   const quoted = w.map((x) => `"${x}"*`);
   // Every word first (most useful); if nothing has them all, any of them.
-  let rows = await run(db, courseId, owner, quoted.join(" AND "), limit);
-  if (!rows.length && w.length > 1) rows = await run(db, courseId, owner, quoted.join(" OR "), limit);
+  let rows = await run(db, courseId, viewer, quoted.join(" AND "), limit);
+  if (!rows.length && w.length > 1) rows = await run(db, courseId, viewer, quoted.join(" OR "), limit);
   return rows.map((r) => ({ ...r, pageLabel: pageLabel(r.kind, r.page) }));
 }

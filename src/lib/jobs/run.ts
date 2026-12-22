@@ -4,6 +4,8 @@ import { getDb, t } from "@/db";
 import { deliverEmail } from "@/lib/email";
 import { processRazorpayEvent } from "@/lib/payments/razorpay";
 import type { Job } from "./types";
+import { retagResource } from "@/lib/resources/retag";
+import { enqueue } from "./queue";
 
 /** Runs one job. Throwing makes the queue retry it (with backoff, then the dead-letter queue). */
 export async function runJob(job: Job): Promise<void> {
@@ -23,6 +25,11 @@ export async function runJob(job: Job): Promise<void> {
         db.delete(t.verification).where(lt(t.verification.expiresAt, now)),
         db.delete(t.webhookEvents).where(and(isNotNull(t.webhookEvents.processedAt), lt(t.webhookEvents.receivedAt, ninetyDaysAgo))),
       ]);
+      return;
+    }
+    case "resource.retag": {
+      const next = await retagResource(getDb(), job.resourceId, job.fromPage);
+      if (next !== null) await enqueue({ type: "resource.retag", resourceId: job.resourceId, fromPage: next });
       return;
     }
     default: {

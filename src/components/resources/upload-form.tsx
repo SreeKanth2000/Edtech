@@ -14,8 +14,8 @@ export function CourseUploadForm({
 }: {
   courseId: string;
   chapters: { id: string; title: string }[];
-  /** The course's levels (e.g. SL, HL), when it has more than one. */
-  levels?: string[];
+  /** The course's levels (key + label, e.g. sl / SL), when it has more than one. */
+  levels?: { key: string; label: string }[];
   storageReady: boolean;
 }) {
   const router = useRouter();
@@ -124,7 +124,9 @@ export function CourseUploadForm({
             <select className={inputClass} name="level" value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>
               <option value="">All levels</option>
               {levels.map((l) => (
-                <option key={l}>{l}</option>
+                <option key={l.key} value={l.key}>
+                  {l.label}
+                </option>
               ))}
             </select>
           </Field>

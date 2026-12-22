@@ -1,5 +1,6 @@
 import "server-only";
-import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { libraryReachesTeacher, visibleInCourse } from "@/lib/resources/visibility";
 import type { Db } from "@/db";
 import * as t from "@/db/schema";
 import type { Role } from "@/db/schema";
@@ -338,26 +339,37 @@ export async function canUseTeacherTools(db: Db, a: Actor, courseId: string) {
  */
 export const canManageCourseResources = canManageCourse;
 
-export type ResourceRef = { courseId: string; scope: string; uploadedBy: string | null };
+export type ResourceRef = { id: string; courseId: string; scope: string; uploadedBy: string | null };
 
 /**
- * Seeing, opening and AI use of one resource. Admins: all. A teacher of the
- * course: its library files and their own private files, never another
- * teacher's private ones.
+ * Seeing and opening one resource. Admins: all. A teacher: their own private
+ * files (in a course they teach), and library files that reach a course they
+ * teach: its own, or tagged with that course's subject (see
+ * lib/resources/visibility.ts). Never another teacher's private files.
  */
 export async function canSeeCourseResource(db: Db, a: Actor, r: ResourceRef) {
   if (isAdmin(a)) return true;
   if (a?.role !== "teacher") return false;
-  if (r.scope !== "library" && r.uploadedBy !== a.id) return false;
-  return teaches(db, a, r.courseId);
+  if (r.scope !== "library") return r.uploadedBy === a.id && (await teaches(db, a, r.courseId));
+  const rows = await db.all<{ ok: number }>(sql`select 1 as ok from course_resources r where r.id = ${r.id} and ${libraryReachesTeacher("r", a.id)} limit 1`);
+  return rows.length > 0;
+}
+/** Whether this resource can be used (shared, searched) in course `courseId` by this actor. */
+export async function canUseResourceInCourse(db: Db, a: Actor, resourceId: string, courseId: string) {
+  if (!a || !isStaff(a)) return false;
+  if (!isAdmin(a) && !(await teaches(db, a, courseId))) return false;
+  const rows = await db.all<{ ok: number }>(
+    sql`select 1 as ok from course_resources r where r.id = ${resourceId} and ${visibleInCourse("r", courseId, { id: a.id, admin: isAdmin(a) })} limit 1`,
+  );
+  return rows.length > 0;
 }
 /** Replace, re-read and delete: admins any file; a teacher only their own private files. */
 export async function canEditCourseResource(db: Db, a: Actor, r: ResourceRef) {
   if (isAdmin(a)) return true;
   return a?.role === "teacher" && r.scope === "private" && r.uploadedBy === a.id && (await teaches(db, a, r.courseId));
 }
-/** Sharing a resource with students: anyone who can see it (limited to shareableBatchIds). */
-export const canShareCourseResource = canSeeCourseResource;
+/** Sharing a resource with a course's students: whoever can use it in that course (limited to shareableBatchIds). */
+export const canShareCourseResource = canUseResourceInCourse;
 /** The batches an actor may share a course's resources with: admins every batch; a teacher only their own. */
 export async function shareableBatchIds(db: Db, a: Actor, courseId: string): Promise<string[]> {
   if (!a || !isStaff(a)) return [];
@@ -370,10 +382,11 @@ export async function shareableBatchIds(db: Db, a: Actor, courseId: string): Pro
   return rows.map((r) => r.id);
 }
 /**
- * A student opens a resource only when they're enrolled in its course, their
- * batch has it shared, and that share is switched on.
+ * A student opens a resource only when their (unexpired) enrolment's batch
+ * has it shared and that share is switched on. The batch may be in any
+ * course the file reaches, not only its home course.
  */
-export async function canStudentOpenResource(db: Db, a: Actor, r: { id: string; courseId: string; status: string }) {
+export async function canStudentOpenResource(db: Db, a: Actor, r: { id: string; status: string }) {
   if (a?.role !== "student" || r.status === "uploading" || r.status === "failed") return false;
   const E = t.enrolments;
   const S = t.courseResourceShares;
@@ -381,7 +394,7 @@ export async function canStudentOpenResource(db: Db, a: Actor, r: { id: string; 
     .select({ batchId: S.batchId })
     .from(E)
     .innerJoin(S, and(eq(S.batchId, E.batchId), eq(S.resourceId, r.id), eq(S.enabled, true)))
-    .where(and(eq(E.studentId, a.id), eq(E.courseId, r.courseId), or(isNull(E.expiresAt), gt(E.expiresAt, now()))))
+    .where(and(eq(E.studentId, a.id), or(isNull(E.expiresAt), gt(E.expiresAt, now()))))
     .get();
   return Boolean(row);
 }

@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, count as countRows, eq } from "drizzle-orm";
 import { t, type Db } from "@/db";
-import { askCourse, generateCourseTool, type AiDifficulty, type AiTool, type DraftContent } from "@/lib/ai-course";
+import { askCourse, generateCourseTool, NotCoveredError, type AiDifficulty, type AiTool, type DraftContent } from "@/lib/ai-course";
+import { visibleInCourse } from "@/lib/resources/visibility";
 import { aiModel, isAiConfigured, AiNotConfiguredError, type AiUsage } from "@/lib/ai";
 import { aiAllowance, logAiUsage } from "@/lib/ai-usage";
 import { canEditAiDraft } from "@/lib/permissions";
@@ -12,7 +13,10 @@ import { errorMessage, teacherForCourse, UserError } from "@/lib/teaching/access
 import { courseAiContext } from "./context";
 import { cleanContent } from "./content";
 
-type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+/** What the "not covered" card shows: what was asked, where it looked, and the AI's note (if it got that far). */
+export type NotCovered = { query: string; missing: string; chapter: string | null; searched: { library: number; mine: number }; usedRequest: boolean };
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; notCovered?: NotCovered };
 
 const TOOLS: AiTool[] = ["ask", "quiz", "test", "slides", "flashcards", "notes", "lesson_plan"];
 const DIFFICULTIES: AiDifficulty[] = ["easy", "medium", "hard", "mixed"];
@@ -36,6 +40,7 @@ const base = (courseId: string) => `/teach/courses/${courseId}/assistant`;
  * a draft only the course's teachers can see.
  */
 export async function runAssistant(courseId: string, input: RunInput): Promise<Result<{ draftId: string }>> {
+  let lastNotCovered: ((missing: string) => Promise<{ ok: false; error: string; notCovered: NotCovered }>) | null = null;
   try {
     const { user, db } = await teacherForCourse(courseId);
     if (!TOOLS.includes(input.tool)) return { ok: false, error: "Choose a tool." };
@@ -69,6 +74,29 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
       instance: aiSearchBinding(),
     });
 
+    const notCoveredResult = async (missing: string, usedRequest = true) => {
+      const R = t.courseResources;
+      const counts = await db
+        .select({ scope: R.scope, n: countRows() })
+        .from(R)
+        .where(and(eq(R.status, "ready"), visibleInCourse("course_resources", courseId, { id: user.id, admin: false })))
+        .groupBy(R.scope);
+      return {
+        ok: false as const,
+        error: "The resources don't cover this.",
+        notCovered: {
+          query: input.tool === "ask" ? question : topic,
+          missing,
+          chapter: chapterTitle,
+          searched: { library: counts.find((c) => c.scope === "library")?.n ?? 0, mine: counts.find((c) => c.scope === "private")?.n ?? 0 },
+          usedRequest,
+        },
+      };
+    };
+    lastNotCovered = notCoveredResult;
+    // Nothing matched: say so without calling the AI (no request used).
+    if (passages.length === 0) return notCoveredResult("", false);
+
     let usage: AiUsage | null = null;
     const onUsage = (u: AiUsage) => (usage = u);
     let result;
@@ -97,6 +125,9 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
       }
     }
 
+    // An Ask the resources can't answer isn't worth keeping as a draft.
+    if (result.content.tool === "ask" && !result.content.covered) return notCoveredResult("");
+
     const [draft] = await db
       .insert(t.aiDrafts)
       .values({
@@ -113,6 +144,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     revalidatePath(base(courseId));
     return { ok: true, draftId: draft.id };
   } catch (err) {
+    if (err instanceof NotCoveredError && lastNotCovered) return lastNotCovered(err.missing);
     return { ok: false, error: errorMessage(err) };
   }
 }

@@ -146,8 +146,8 @@ describe("the AI assistant and keyword search use library + own files only", () 
   });
 
   it("keyword search box: teacher A sees library + own; admins see all", async () => {
-    expect((await searchResourcePages(db, "c", "elasticity", "ta")).map((h) => h.resourceId).sort()).toEqual(["lib", "pa"]);
-    expect((await searchResourcePages(db, "c", "elasticity", null)).map((h) => h.resourceId).sort()).toEqual(["lib", "pa", "pb"]);
+    expect((await searchResourcePages(db, "c", "elasticity", { id: "ta", admin: false })).map((h) => h.resourceId).sort()).toEqual(["lib", "pa"]);
+    expect((await searchResourcePages(db, "c", "elasticity", { id: "admin", admin: true })).map((h) => h.resourceId).sort()).toEqual(["lib", "pa", "pb"]);
   });
 });
 

@@ -71,6 +71,13 @@
       "when": 1797950931101,
       "tag": "0009_resource_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797954565183,
+      "tag": "0010_library_tags",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,8 @@ import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, inputClass } from "@/components/ui";
 import type { AiDifficulty, AiTool } from "@/lib/ai-course";
-import { runAssistant } from "./actions";
+import { runAssistant, type NotCovered } from "./actions";
+import { NotCoveredCard } from "./not-covered";
 import { TOOL_INFO, TOOL_ORDER } from "./tools";
 
 export function AssistantForm({
@@ -35,6 +36,7 @@ export function AssistantForm({
   const [minutes, setMinutes] = useState(60);
   const [paperIndex, setPaperIndex] = useState(papers.length ? 0 : -1);
   const [error, setError] = useState("");
+  const [miss, setMiss] = useState<NotCovered | null>(null);
   const [pending, start] = useTransition();
 
   // Sliding highlight under the active tab.
@@ -53,6 +55,7 @@ export function AssistantForm({
     e.preventDefault();
     setError("");
     start(async () => {
+      setMiss(null);
       const res = await runAssistant(courseId, {
         tool,
         question,
@@ -64,7 +67,13 @@ export function AssistantForm({
         minutes,
         paperIndex: paperIndex >= 0 ? paperIndex : null,
       });
-      if (!res.ok) return setError(res.error);
+      if (!res.ok) {
+        if (res.notCovered) {
+          setError("");
+          return setMiss(res.notCovered);
+        }
+        return setError(res.error);
+      }
       if (tool === "ask") setQuestion("");
       router.push(`/teach/courses/${courseId}/assistant?draft=${res.draftId}#draft`, { scroll: false });
       router.refresh();
@@ -207,6 +216,17 @@ export function AssistantForm({
         <p role="alert" className="pop-in rounded-xl bg-danger/10 px-3.5 py-2.5 text-sm text-danger">
           {error}
         </p>
+      )}
+      {miss && !pending && (
+        <NotCoveredCard
+          key={`${miss.query}|${miss.chapter}`}
+          courseId={courseId}
+          miss={miss}
+          onWholeCourse={() => {
+            setChapterId("");
+            setMiss(null);
+          }}
+        />
       )}
     </form>
   );

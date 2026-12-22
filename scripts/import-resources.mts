@@ -20,6 +20,7 @@ import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { extractText, getDocumentProxy } from "unpdf";
 import { cleanPageText } from "../src/lib/resources/chunk.ts";
 import { parseBookName, type ParsedBook } from "../src/lib/resources/import-names.ts";
+import { resourceMetadata, type TaggedResource } from "../src/lib/resources/metadata.ts";
 
 const args = process.argv.slice(2);
 const folder = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--env" && args[args.indexOf(a) - 1] !== "--only");
@@ -162,20 +163,32 @@ for (const { file, book } of plan) {
   }
   process.stdout.write(` ${total} pages (${pages.length} with text) · uploading`);
 
-  await put(storageKey, bytes, "application/pdf");
+  // Library tags: the subject's programme, board and subject, and SL/HL when the name says so.
+  const tags: TaggedResource = {
+    id,
+    courseId: course.id,
+    scope: "library",
+    programmeId: "ib",
+    boardId: "ib",
+    subjectId: book.subject,
+    level: book.level ? book.level.toLowerCase() : null,
+    unit: null,
+  };
+  await put(storageKey, bytes, "application/pdf", resourceMetadata(tags));
   await pool(pages, 24, (p) =>
-    put(`ai-index/${course.id}/${id}/p${String(p.page).padStart(4, "0")}.txt`, `${book.title}\n\n${p.text}`, "text/plain; charset=utf-8", {
-      course_id: course.id,
-      resource_id: id,
-      page: String(p.page),
-    }),
+    put(
+      `ai-index/${course.id}/${id}/p${String(p.page).padStart(4, "0")}.txt`,
+      `${book.title}\n\n${p.text}`,
+      "text/plain; charset=utf-8",
+      resourceMetadata(tags, p.page),
+    ),
   );
 
   // Record: replace any earlier import of this book (its pages go with it), then add the pages.
   const ready = pages.length > 0;
   let sqlText = `DELETE FROM course_resources WHERE id = ${q(id)};\n`;
-  sqlText += `INSERT INTO course_resources (id, course_id, chapter_id, title, kind, category, level, file_name, content_type, size_bytes, storage_key, status, pages_total, pages_done, error, uploaded_by, indexed_at) VALUES (${[
-    id, course.id, null, book.title, "pdf", book.category, book.level, book.fileName, "application/pdf", bytes.length, storageKey,
+  sqlText += `INSERT INTO course_resources (id, course_id, chapter_id, title, kind, category, scope, programme_id, board_id, subject_id, level, file_name, content_type, size_bytes, storage_key, status, pages_total, pages_done, error, uploaded_by, indexed_at) VALUES (${[
+    id, course.id, null, book.title, "pdf", book.category, "library", tags.programmeId, tags.boardId, tags.subjectId, tags.level, book.fileName, "application/pdf", bytes.length, storageKey,
     ready ? "ready" : "no_text", total, total, ready ? null : "No text found. Scanned pages need OCR, which isn't set up.", admin, ready ? Date.now() : null,
   ].map(q).join(", ")});\n`;
   let batch: string[] = [];

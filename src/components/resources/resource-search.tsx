@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { searchCourseResources } from "@/lib/resources/actions";
 import type { ResourceHit } from "@/lib/resources/find";
 import { CATEGORY, isCategory } from "@/lib/resources/categories";
+import { levelLabel } from "@/lib/resources/tag-options";
 
 /*
  * A search icon that unfolds into a search field.
@@ -35,9 +36,10 @@ function Snippet({ text }: { text: string }) {
   );
 }
 
-export function ResourceSearch({ courseId, showCourse = false }: { courseId: string | null; showCourse?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+export function ResourceSearch({ courseId, showCourse = false, initialQuery = "" }: { courseId: string | null; showCourse?: boolean; initialQuery?: string }) {
+  // Opened with a query (e.g. from the AI assistant's "not covered" card), it searches straight away.
+  const [open, setOpen] = useState(Boolean(initialQuery));
+  const [query, setQuery] = useState(initialQuery);
   const [result, setResult] = useState<{ q: string; hits: ResourceHit[] } | null>(null);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
@@ -193,7 +195,7 @@ export function ResourceSearch({ courseId, showCourse = false }: { courseId: str
                         {isCategory(h.category) && h.category !== "other" && (
                           <span className={`ml-2 rounded-full px-2 py-0.5 align-middle text-[11px] font-semibold ${CATEGORY[h.category].cls}`}>{CATEGORY[h.category].label}</span>
                         )}
-                        {h.level && <span className="ml-1 rounded-full bg-ink/5 px-2 py-0.5 align-middle text-[11px] font-semibold">{h.level}</span>}
+                        {h.level && <span className="ml-1 rounded-full bg-ink/5 px-2 py-0.5 align-middle text-[11px] font-semibold">{levelLabel(h.level)}</span>}
                       </span>
                       {showCourse && <span className="text-xs text-muted">{h.courseTitle}</span>}
                     </span>
