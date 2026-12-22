@@ -8,8 +8,9 @@ import { freshDb } from "./helpers/db";
 /**
  * Proves every rule in src/lib/permissions.ts (the replacement for Supabase RLS).
  * Cast: an admin; teacher T1 teaches course C1, T2 teaches C2; student S1 is
- * enrolled in C1, S2 in C2, S3's C1 enrolment has expired, S4 is enrolled in
- * nothing. D is a draft course nobody teaches.
+ * enrolled in C1 (in T1's batch "Morning"), S2 in C2 (T2's batch), S3's C1
+ * enrolment has expired, S4 is enrolled in nothing. D is a draft course nobody
+ * teaches. A teacher's students are the students in their own batches.
  */
 let db: Db;
 let close: () => void;
@@ -50,17 +51,19 @@ beforeAll(async () => {
     { courseId: "c1", teacherId: "t1" },
     { courseId: "c2", teacherId: "t2" },
   ]);
+  await db.insert(t.batches).values([
+    { id: "b1", courseId: "c1", name: "Morning", teacherId: "t1" },
+    { id: "b2", courseId: "c2", name: "Main", teacherId: "t2" },
+  ]);
   await db.insert(t.enrolments).values([
-    { studentId: "s1", courseId: "c1", source: "admin" },
-    { studentId: "s2", courseId: "c2", source: "admin" },
+    { studentId: "s1", courseId: "c1", source: "admin", batchId: "b1" },
+    { studentId: "s2", courseId: "c2", source: "admin", batchId: "b2" },
     { studentId: "s3", courseId: "c1", source: "admin", expiresAt: new Date(Date.now() - 86_400_000) },
   ]);
   await db.insert(t.chapters).values([
     { id: "ch1", courseId: "c1", title: "Ch 1" },
     { id: "chd", courseId: "d", title: "Draft ch" },
   ]);
-  await db.insert(t.batches).values({ id: "b1", courseId: "c1", name: "Morning" });
-  await db.insert(t.batchMembers).values({ batchId: "b1", studentId: "s1" });
   await db.insert(t.assessments).values([
     { id: "a-open", courseId: "c1", chapterId: "ch1", kind: "test", title: "Open", status: "published" },
     { id: "a-draft", courseId: "c1", chapterId: "ch1", kind: "test", title: "Draft", status: "draft" },
@@ -231,7 +234,7 @@ describe("assessments and answer keys", () => {
 });
 
 describe("doubts", () => {
-  // T3 also teaches C1, but S1 is assigned to T1, so S1's doubts are routed to T1 only.
+  // T3 also teaches C1, but S1 is in T1's batch, so S1's doubts are routed to T1 only.
   const T3: Actor = { id: "t3", role: "teacher" };
   const d = { studentId: "s1", courseId: "c1", teacherId: "t1" };
   beforeAll(async () => {
@@ -332,5 +335,71 @@ describe("files", () => {
   });
   it("ensure() throws Forbidden", () => {
     expect(() => p.ensure(false)).toThrow(p.Forbidden);
+  });
+});
+
+describe("batches: a teacher sees only their own batches' students", () => {
+  // T4 also teaches C1 with their own batch "Evening" holding S5. T1 and T4
+  // share the course but not each other's students.
+  const T4: Actor = { id: "t4", role: "teacher" };
+  const S5: Actor = { id: "s5", role: "student" };
+  beforeAll(async () => {
+    for (const [id, role] of [["t4", "teacher"], ["s5", "student"]] as const) {
+      await db.insert(t.user).values({ id, name: id, email: `${id}@example.com` });
+      await db.insert(t.profiles).values({ id, role });
+      if (role === "teacher") await db.insert(t.teachers).values({ profileId: id });
+      else await db.insert(t.students).values({ profileId: id });
+    }
+    await db.insert(t.courseTeachers).values({ courseId: "c1", teacherId: "t4" });
+    await db.insert(t.batches).values({ id: "b4", courseId: "c1", name: "Evening", teacherId: "t4" });
+    await db.insert(t.enrolments).values({ studentId: "s5", courseId: "c1", source: "admin", batchId: "b4" });
+  });
+  it("teachesStudent follows the batch, not just the course", async () => {
+    expect(await p.teachesStudent(db, T1, "s1", "c1")).toBe(true);
+    expect(await p.teachesStudent(db, T1, "s5", "c1")).toBe(false);
+    expect(await p.teachesStudent(db, T4, "s5", "c1")).toBe(true);
+    expect(await p.teachesStudent(db, T4, "s1", "c1")).toBe(false);
+    expect(await p.teachesStudent(db, T2, "s1")).toBe(false);
+    expect(await p.teachesStudent(db, admin, "s1")).toBe(false); // admins pass by role elsewhere
+  });
+  it("personal details, enrolments and work are limited to the batch's teacher", async () => {
+    expect(await p.canViewStudent(db, T4, "s5")).toBe(true);
+    expect(await p.canViewStudent(db, T4, "s1")).toBe(false);
+    expect(await p.canViewStudent(db, T1, "s5")).toBe(false);
+    expect(await p.canReadEnrolment(db, T1, { studentId: "s5", courseId: "c1" })).toBe(false);
+    expect(await p.canReadEnrolment(db, T4, { studentId: "s5", courseId: "c1" })).toBe(true);
+    expect(await p.canReadAttempt(db, T4, { studentId: "s1", courseId: "c1" })).toBe(false);
+    expect(await p.canReadAttempt(db, T1, { studentId: "s1", courseId: "c1" })).toBe(true);
+  });
+  it("only the batch's teacher (or an admin) grades a student's work", async () => {
+    const w = { studentId: "s5", courseId: "c1" };
+    expect(await p.canGradeStudent(db, T4, w)).toBe(true);
+    expect(await p.canGradeStudent(db, T1, w)).toBe(false);
+    expect(await p.canGradeStudent(db, admin, w)).toBe(true);
+    expect(await p.canGradeStudent(db, S5, w)).toBe(false);
+    expect(await p.canGradeSubmission(db, T1, w)).toBe(false);
+    expect(await p.canReadGrade(db, T1, { ...w, publishedAt: null })).toBe(false);
+    expect(await p.canReadGrade(db, T4, { ...w, publishedAt: null })).toBe(true);
+  });
+  it("doubts go to the batch's teacher only", async () => {
+    const d = { studentId: "s5", courseId: "c1", teacherId: "t4" };
+    expect(await p.canReadDoubt(db, T4, d)).toBe(true);
+    expect(await p.canReadDoubt(db, T1, d)).toBe(false);
+    // A stale routing (doubt still pointing at T1 though S5 is T4's) doesn't let T1 in.
+    expect(await p.canReadDoubt(db, T1, { ...d, teacherId: "t1" })).toBe(false);
+  });
+  it("a teacher removed from the course loses the batch's students", async () => {
+    const { and, eq } = await import("drizzle-orm");
+    await db.delete(t.courseTeachers).where(and(eq(t.courseTeachers.courseId, "c1"), eq(t.courseTeachers.teacherId, "t4")));
+    expect(await p.teachesStudent(db, T4, "s5", "c1")).toBe(false);
+    await db.insert(t.courseTeachers).values({ courseId: "c1", teacherId: "t4" });
+  });
+  it("batch membership gates batch-only assessments; only admins manage batches", async () => {
+    expect(await p.inBatch(db, S1, "b1")).toBe(true);
+    expect(await p.inBatch(db, S5, "b1")).toBe(false);
+    expect(await p.inBatch(db, S5, "b4")).toBe(true);
+    expect(p.canManageBatch(admin)).toBe(true);
+    expect(p.canManageBatch(T1)).toBe(false);
+    expect(p.canManageBatch(S1)).toBe(false);
   });
 });

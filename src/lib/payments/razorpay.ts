@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
-import { ensureStudentTeacher } from "@/lib/data/teacher-assignment";
+import { placeStudent } from "@/lib/data/batches";
 import { t, type Db } from "@/db";
 
 /*
@@ -114,7 +114,7 @@ export async function processRazorpayEvent(db: Db, eventId: string): Promise<voi
   ] as const;
   if (existing) {
     await db.batch(writes);
-    await ensureStudentTeacher(db, order.userId, order.courseId);
+    await placeStudent(db, order.userId, order.courseId);
     return;
   }
   const invoiceNo = await nextInvoiceNo(db);
@@ -125,5 +125,5 @@ export async function processRazorpayEvent(db: Db, eventId: string): Promise<voi
       .onConflictDoNothing(),
     ...writes,
   ]);
-  await ensureStudentTeacher(db, order.userId, order.courseId);
+  await placeStudent(db, order.userId, order.courseId);
 }

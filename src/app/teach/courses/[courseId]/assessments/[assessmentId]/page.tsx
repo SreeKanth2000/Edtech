@@ -9,6 +9,7 @@ import { PublishResults } from "./publish-results";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t as T } from "@/db";
 import { teaches } from "@/lib/permissions";
+import { taughtBy } from "@/lib/data/roster";
 import { DetailsForm } from "./details-form";
 import { QuestionList } from "./question-list";
 import { StatusToggle } from "./status-toggle";
@@ -60,10 +61,12 @@ export default async function AssessmentEditor({
         review_status: T.attemptAiReviews.status,
       })
       .from(T.assessmentAttempts)
+      .innerJoin(T.assessments, eq(T.assessments.id, T.assessmentAttempts.assessmentId))
       .innerJoin(T.profiles, eq(T.profiles.id, T.assessmentAttempts.studentId))
       .leftJoin(T.attemptGrades, eq(T.attemptGrades.attemptId, T.assessmentAttempts.id))
       .leftJoin(T.attemptAiReviews, eq(T.attemptAiReviews.attemptId, T.assessmentAttempts.id))
-      .where(eq(T.assessmentAttempts.assessmentId, assessmentId))
+      // Only this teacher's own students' attempts (their batches).
+      .where(and(eq(T.assessmentAttempts.assessmentId, assessmentId), taughtBy(db, user.id, T.assessmentAttempts.studentId, T.assessments.courseId)))
       .orderBy(desc(T.assessmentAttempts.submittedAt)),
     db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(eq(T.batches.courseId, courseId)).orderBy(asc(T.batches.name)),
   ]);

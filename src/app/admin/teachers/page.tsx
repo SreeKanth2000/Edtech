@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { asc, desc, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { RoleSelect } from "../users/role-select";
-import { AssignCourseForm } from "./assign-course-form";
+import { AssignCourseForm, AssignedCourseChip } from "./assign-course-form";
 
 export const metadata: Metadata = { title: "Teachers" };
 
@@ -46,13 +46,13 @@ export default async function AdminTeachers() {
               <th className="px-5 py-3 text-left font-semibold">Email</th>
               <th className="px-5 py-3 text-left font-semibold hidden sm:table-cell">Name</th>
               <th className="px-5 py-3 text-left font-semibold">Role</th>
-              <th className="px-5 py-3 text-left font-semibold hidden md:table-cell">Courses</th>
+              <th className="px-5 py-3 text-left font-semibold hidden md:table-cell">Courses taught</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
             {users.map((u) => {
               const assigned = assignMap.get(u.id) ?? [];
-              const titles = assigned.map((cid) => courses.find((c) => c.id === cid)?.title ?? cid);
+              const mine = assigned.map((cid) => ({ id: cid, title: courses.find((c) => c.id === cid)?.title ?? cid }));
               return (
                 <tr key={u.id} className="hover:bg-line/20 align-top">
                   <td className="px-5 py-3 font-medium">{u.email ?? "—"}</td>
@@ -68,7 +68,13 @@ export default async function AdminTeachers() {
                   <td className="px-5 py-3 hidden md:table-cell">
                     {u.role === "teacher" ? (
                       <div className="space-y-2">
-                        {titles.length > 0 && <p className="text-xs text-muted">{titles.join(", ")}</p>}
+                        {mine.length > 0 && (
+                          <ul className="flex flex-wrap gap-1.5" aria-label="Assigned courses">
+                            {mine.map((c) => (
+                              <AssignedCourseChip key={c.id} teacherId={u.id} course={c} />
+                            ))}
+                          </ul>
+                        )}
                         <AssignCourseForm teacherId={u.id} courses={courses.filter((c) => !assigned.includes(c.id))} />
                       </div>
                     ) : (

@@ -7,7 +7,7 @@ import { and, asc, count, desc, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { chaptersWithLessons, courseTeacherNames } from "@/lib/data/courses";
 import { CourseDetailsForm, CourseStatusButton } from "./course-forms";
-import { EnrolStudentForm, TeacherSelect } from "./student-forms";
+import { AddBatchForm, BatchRow, BatchSelect, EnrolStudentForm } from "./student-forms";
 
 export const metadata: Metadata = { title: "Edit course" };
 
@@ -19,7 +19,7 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
   const course = await db.select().from(t.courses).where(eq(t.courses.id, courseId)).get();
   if (!course) notFound();
 
-  const [sections, teachers, teacherRows, students, waitingDoubts] = await Promise.all([
+  const [sections, teachers, teacherRows, students, waitingDoubts, batchRows] = await Promise.all([
     chaptersWithLessons(db, courseId),
     courseTeacherNames(db, courseId),
     db
@@ -29,8 +29,16 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
       .where(eq(t.courseTeachers.courseId, courseId))
       .orderBy(asc(t.profiles.fullName)),
     db
-      .select({ id: t.enrolments.studentId, name: t.profiles.fullName, email: t.user.email, teacherId: t.enrolments.teacherId, since: t.enrolments.createdAt })
+      .select({
+        id: t.enrolments.studentId,
+        name: t.profiles.fullName,
+        email: t.user.email,
+        batchId: t.enrolments.batchId,
+        teacherId: t.batches.teacherId,
+        since: t.enrolments.createdAt,
+      })
       .from(t.enrolments)
+      .leftJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
       .innerJoin(t.profiles, eq(t.profiles.id, t.enrolments.studentId))
       .innerJoin(t.user, eq(t.user.id, t.enrolments.studentId))
       .where(eq(t.enrolments.courseId, courseId))
@@ -40,12 +48,21 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
       .from(t.doubts)
       .where(and(eq(t.doubts.courseId, courseId), eq(t.doubts.status, "open")))
       .groupBy(t.doubts.studentId),
+    db
+      .select({ id: t.batches.id, name: t.batches.name, teacherId: t.batches.teacherId, students: count(t.enrolments.id) })
+      .from(t.batches)
+      .leftJoin(t.enrolments, eq(t.enrolments.batchId, t.batches.id))
+      .where(eq(t.batches.courseId, courseId))
+      .groupBy(t.batches.id, t.batches.name, t.batches.teacherId)
+      .orderBy(asc(t.batches.name)),
   ]);
   const enrolled = students.length;
   const courseTeachers = teacherRows.map((r) => ({ id: r.id, name: r.name || "Teacher" }));
   const awaiting = students.filter((s) => !s.teacherId).length;
   const load = new Map<string, number>();
   for (const s of students) if (s.teacherId) load.set(s.teacherId, (load.get(s.teacherId) ?? 0) + 1);
+  const batchOptions = batchRows.map((b) => ({ id: b.id, name: b.name }));
+  const teacherName = new Map(courseTeachers.map((ct) => [ct.id, ct.name]));
   const lessonCount = sections.reduce((n, s) => n + s.lessons.length, 0);
   const published = course.status === "published";
 
@@ -121,6 +138,27 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
         </aside>
       </div>
 
+      <section className="mt-6 rounded-2xl border border-line bg-surface p-6 space-y-4">
+        <div>
+          <h2 className="font-semibold">
+            Batches <span className="text-xs font-normal text-muted">· {batchRows.length}</span>
+          </h2>
+          <p className="text-sm text-muted">
+            Each batch has one teacher, who answers its students&apos; doubts and grades their work. New students join the smallest batch.
+          </p>
+        </div>
+        {batchRows.length > 0 && (
+          <ul className="divide-y divide-line">
+            {batchRows.map((b) => (
+              <BatchRow key={`${b.id}:${b.name}:${b.teacherId}`} courseId={courseId} batch={b} teachers={courseTeachers} />
+            ))}
+          </ul>
+        )}
+        <div className="max-w-2xl">
+          <AddBatchForm courseId={courseId} teachers={courseTeachers} />
+        </div>
+      </section>
+
       <section className="mt-6 rounded-2xl border border-line bg-surface p-6 space-y-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-semibold">
@@ -141,6 +179,7 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
               <thead className="border-b border-line text-left text-xs text-muted">
                 <tr>
                   <th className="py-2 pr-4 font-semibold">Student</th>
+                  <th className="py-2 pr-4 font-semibold">Batch</th>
                   <th className="py-2 pr-4 font-semibold">Teacher</th>
                   <th className="py-2 pr-4 font-semibold">Waiting doubts</th>
                   <th className="hidden py-2 font-semibold sm:table-cell">Enrolled</th>
@@ -148,13 +187,16 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
               </thead>
               <tbody className="divide-y divide-line">
                 {students.map((st) => (
-                  <tr key={st.id} className="align-top">
+                  <tr key={st.id} className="align-top transition-colors hover:bg-line/20">
                     <td className="py-3 pr-4">
                       <p className="font-medium">{st.name || "Student"}</p>
                       {!st.email.endsWith("@phone.invalid") && <p className="text-xs text-muted">{st.email}</p>}
                     </td>
                     <td className="py-3 pr-4 min-w-48">
-                      <TeacherSelect courseId={courseId} studentId={st.id} current={st.teacherId} teachers={courseTeachers} />
+                      <BatchSelect courseId={courseId} studentId={st.id} current={st.batchId} batches={batchOptions} />
+                    </td>
+                    <td className="py-3 pr-4">
+                      {st.teacherId ? teacherName.get(st.teacherId) ?? "Teacher" : <span className="text-xs font-semibold text-danger">Awaiting teacher</span>}
                     </td>
                     <td className="py-3 pr-4">{waitingDoubts.find((w) => w.studentId === st.id)?.n ?? 0}</td>
                     <td className="hidden py-3 text-muted sm:table-cell">

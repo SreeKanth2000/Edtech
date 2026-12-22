@@ -102,7 +102,7 @@ export async function addChapter(courseId: string, title: string): Promise<Resul
   if (!name || name.length > 200) return { ok: false, error: "Enter a chapter title (up to 200 characters)." };
   const [last] = await db.select({ p: max(t.chapters.position) }).from(t.chapters).where(eq(t.chapters.courseId, courseId));
   await db.insert(t.chapters).values({ courseId, title: name, position: (last?.p ?? -1) + 1 });
-  revalidatePath(`/teach/courses/${courseId}`);
+  revalidatePath(`/teach/courses/${courseId}`, "layout");
   return { ok: true };
 }
 
@@ -118,7 +118,7 @@ export async function addLesson(courseId: string, chapterId: string, title: stri
   const [last] = await db.select({ p: max(t.lessons.position) }).from(t.lessons).where(eq(t.lessons.chapterId, chapterId));
   await db.insert(t.lessons).values({ chapterId, courseId, title: name, kind: kind as (typeof LESSON_KINDS)[number], position: (last?.p ?? -1) + 1 });
   await bumpPublicCache(db);
-  revalidatePath(`/teach/courses/${courseId}`);
+  revalidatePath(`/teach/courses/${courseId}`, "layout");
   return { ok: true };
 }
 
@@ -142,7 +142,7 @@ export async function updateLesson(
     .set({ title, body: input.body || null, videoPlaybackId: videoId, durationSec: duration, isFreePreview: input.isFreePreview })
     .where(eq(t.lessons.id, lessonId));
   await bumpPublicCache(db);
-  revalidatePath(`/teach/courses/${lesson.courseId}`);
+  revalidatePath(`/teach/courses/${lesson.courseId}`, "layout");
   return { ok: true };
 }
 
@@ -153,7 +153,7 @@ export async function setCoursePublished(courseId: string, published: boolean): 
   if (!(await canEditCourse(db, actor, courseId))) return denied;
   await db.update(t.courses).set({ status: published ? "published" : "draft" }).where(eq(t.courses.id, courseId));
   await bumpPublicCache(db);
-  revalidatePath(`/teach/courses/${courseId}`);
+  revalidatePath(`/teach/courses/${courseId}`, "layout");
   revalidatePath("/admin/courses");
   revalidatePath("/learn");
   return { ok: true };
@@ -164,13 +164,13 @@ export async function gradeSubmission(submissionId: string, marks: number, feedb
   const actor = await staff();
   const db = getDb();
   const s = await db
-    .select({ courseId: t.lessons.courseId, maxMarks: t.assignments.maxMarks })
+    .select({ courseId: t.lessons.courseId, studentId: t.submissions.studentId, maxMarks: t.assignments.maxMarks })
     .from(t.submissions)
     .innerJoin(t.assignments, eq(t.assignments.id, t.submissions.assignmentId))
     .innerJoin(t.lessons, eq(t.lessons.id, t.assignments.lessonId))
     .where(eq(t.submissions.id, submissionId))
     .get();
-  if (!s || !(await canGradeSubmission(db, actor, s.courseId))) return denied;
+  if (!s || !(await canGradeSubmission(db, actor, s))) return denied;
   if (!Number.isFinite(marks) || marks < 0 || marks > s.maxMarks) return { ok: false, error: `Marks must be 0–${s.maxMarks}.` };
   await db
     .update(t.submissions)

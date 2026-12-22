@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { assignTeacher } from "@/app/admin/actions";
+import { assignTeacher, unassignTeacher } from "@/app/admin/actions";
 
 type Course = { id: string; title: string };
 
@@ -40,5 +40,42 @@ export function AssignCourseForm({ teacherId, courses }: { teacherId: string; co
         {isPending ? "…" : "Assign"}
       </button>
     </div>
+  );
+}
+
+/**
+ * One assigned course as a chip with a remove button. Removing hands the
+ * teacher's batches in that course to its other teachers (or leaves them
+ * waiting, and alerts the admins); unclosed doubts follow.
+ */
+export function AssignedCourseChip({ teacherId, course }: { teacherId: string; course: Course }) {
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState("");
+  const router = useRouter();
+
+  const remove = () => {
+    if (!window.confirm(`Remove this teacher from "${course.title}"? Their batches move to the course's other teachers.`)) return;
+    setError("");
+    startTransition(async () => {
+      const res = await unassignTeacher(teacherId, course.id);
+      if (!res.ok) return setError(res.error);
+      router.refresh();
+    });
+  };
+
+  return (
+    <li className={`inline-flex items-center gap-1 rounded-full border border-line bg-bg py-0.5 pl-2.5 pr-1 text-xs transition-opacity ${isPending ? "opacity-50" : ""}`}>
+      <span>{course.title}</span>
+      <button
+        type="button"
+        onClick={remove}
+        disabled={isPending}
+        aria-label={`Remove from ${course.title}`}
+        title={error || `Remove from ${course.title}`}
+        className={`grid size-5 place-items-center rounded-full transition-colors hover:bg-danger/10 hover:text-danger ${error ? "text-danger" : "text-muted"}`}
+      >
+        ×
+      </button>
+    </li>
   );
 }

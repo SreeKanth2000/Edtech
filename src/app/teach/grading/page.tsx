@@ -6,18 +6,22 @@ import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getDb, t as T } from "@/db";
 import { teacherCourseIds } from "@/lib/data/courses";
+import { taughtBy } from "@/lib/data/roster";
 import { GradeForm } from "./grade-form";
 
 export const metadata: Metadata = { title: "Grading queue" };
 
-export default async function GradingQueue() {
-  const user = await requireRole("teacher");
+export default async function GradingQueue({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
+  const [user, { course }] = await Promise.all([requireRole("teacher"), searchParams]);
   const db = getDb();
-  const courseIds = await teacherCourseIds(db, user.id);
+  const allCourseIds = await teacherCourseIds(db, user.id);
+  // ?course= narrows the queue to one of the teacher's courses (from its course page).
+  const courseIds = course && allCourseIds.includes(course) ? [course] : allCourseIds;
+  const filtered = courseIds.length === 1 && allCourseIds.length > 1;
   const studentProfile = alias(T.profiles, "student_profile");
 
-  // Only this teacher's courses: ungraded assignment submissions, and test/quiz
-  // attempts whose result isn't published yet.
+  // Only this teacher's own students (their batches): ungraded assignment
+  // submissions, and test/quiz attempts whose result isn't published yet.
   const [subRows, attemptRows] = courseIds.length
     ? await Promise.all([
         db
@@ -40,7 +44,7 @@ export default async function GradingQueue() {
           .innerJoin(T.lessons, eq(T.lessons.id, T.assignments.lessonId))
           .innerJoin(T.courses, eq(T.courses.id, T.lessons.courseId))
           .innerJoin(studentProfile, eq(studentProfile.id, T.submissions.studentId))
-          .where(and(isNull(T.submissions.gradedAt), inArray(T.lessons.courseId, courseIds)))
+          .where(and(isNull(T.submissions.gradedAt), inArray(T.lessons.courseId, courseIds), taughtBy(db, user.id, T.submissions.studentId, T.lessons.courseId)))
           .orderBy(asc(T.submissions.submittedAt)),
         db
           .select({
@@ -65,7 +69,7 @@ export default async function GradingQueue() {
           .innerJoin(studentProfile, eq(studentProfile.id, T.assessmentAttempts.studentId))
           .leftJoin(T.attemptGrades, eq(T.attemptGrades.attemptId, T.assessmentAttempts.id))
           .leftJoin(T.attemptAiReviews, eq(T.attemptAiReviews.attemptId, T.assessmentAttempts.id))
-          .where(and(inArray(T.assessments.courseId, courseIds), isNull(T.attemptGrades.publishedAt)))
+          .where(and(inArray(T.assessments.courseId, courseIds), isNull(T.attemptGrades.publishedAt), taughtBy(db, user.id, T.assessmentAttempts.studentId, T.assessments.courseId)))
           .orderBy(asc(T.assessmentAttempts.submittedAt)),
       ])
     : [[], []];
@@ -105,8 +109,13 @@ export default async function GradingQueue() {
     <>
       <PageHeader
         title="Grading queue"
-        description={`${toMark.length} test${toMark.length === 1 ? "" : "s"} to mark · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"}`}
+        description={`${toMark.length} test${toMark.length === 1 ? "" : "s"} to mark · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"} from your students`}
       />
+      {filtered && (
+        <p className="-mt-5 mb-6 text-sm">
+          <Link href="/teach/grading" className="font-semibold text-brand-strong hover:underline">Show all my courses</Link>
+        </p>
+      )}
 
       <h2 className="mb-3 font-semibold">Tests and quizzes to mark</h2>
       {toMark.length === 0 ? (

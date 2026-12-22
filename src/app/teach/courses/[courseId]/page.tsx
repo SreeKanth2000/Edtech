@@ -1,95 +1,203 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/app-shell";
+import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
-import { chaptersWithLessons } from "@/lib/data/courses";
 import { teaches } from "@/lib/permissions";
-import { AddChapterForm } from "./add-chapter-form";
-import { AddLessonForm } from "./add-lesson-form";
-import { PublishToggle } from "./publish-toggle";
+import { teacherRoster } from "@/lib/data/roster";
+import { mobileForInput, SYLLABUSES } from "@/lib/profile-fields";
 
-export const metadata: Metadata = { title: "Course builder" };
+export const metadata: Metadata = { title: "Course" };
 
-export default async function CourseBuilder({ params }: { params: Promise<{ courseId: string }> }) {
-  const { courseId } = await params;
+const STATUS_STYLE: Record<string, string> = {
+  draft: "bg-line text-muted",
+  review: "bg-amber-100 text-amber-700",
+  published: "bg-brand/10 text-brand-strong",
+  archived: "bg-line text-muted",
+};
+
+const phone = (e164: string | null) => (e164 ? `+91 ${mobileForInput(e164)}` : null);
+
+export default async function TeacherCourse({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ courseId: string }>;
+  searchParams: Promise<{ batch?: string }>;
+}) {
+  const [{ courseId }, { batch }] = await Promise.all([params, searchParams]);
   const user = await requireRole("teacher");
   const db = getDb();
 
   // Only a teacher assigned to this course.
   if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
-
   const course = await db
-    .select({ id: t.courses.id, title: t.courses.title, status: t.courses.status, qualification_id: t.courses.qualificationId, subject: t.courses.subject, description: t.courses.description })
+    .select({ title: t.courses.title, status: t.courses.status, qualification: t.courses.qualificationId, subject: t.courses.subject })
     .from(t.courses)
     .where(eq(t.courses.id, courseId))
     .get();
   if (!course) notFound();
 
-  const chapters = await chaptersWithLessons(db, courseId);
+  const { batches, students, lessons } = await teacherRoster(db, user.id, courseId);
+  // Only the teacher's own batches can be picked; anything else shows all of them.
+  const active = batches.find((b) => b.id === batch) ?? null;
+  const shown = active ? students.filter((s) => s.batchId === active.id) : students;
+  const batchName = new Map(batches.map((b) => [b.id, b.name]));
 
-  const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
+  const waiting = shown.reduce((n, s) => n + s.waitingDoubts, 0);
+  const toGrade = shown.reduce((n, s) => n + s.toGrade, 0);
+  const avgProgress = shown.length && lessons ? Math.round((100 * shown.reduce((n, s) => n + s.completed, 0)) / (shown.length * lessons)) : null;
+  const base = `/teach/courses/${courseId}`;
+
+  const actions = [
+    { href: `${base}/content`, label: "Edit content", note: "Chapters, lessons and publishing" },
+    { href: `${base}/assessments`, label: "Quizzes & tests", note: "Create, generate and review results" },
+    { href: `/teach/grading?course=${courseId}`, label: "Grading", note: toGrade ? `${toGrade} waiting from your students` : "Nothing waiting" },
+    { href: `/teach/doubts?course=${courseId}`, label: "Doubts", note: waiting ? `${waiting} waiting for your answer` : "All answered" },
+    { href: `${base}/ai-tools`, label: "AI teaching tools", note: "Notes, worksheets and lesson plans" },
+  ];
 
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <PageHeader
-          title={course.title}
-          description={course.qualification_id ?? course.subject}
-        />
-        <PublishToggle courseId={courseId} status={course.status} />
-      </div>
-
-      <nav className="mb-6 flex flex-wrap gap-4 text-sm font-semibold">
-        <Link href={`/teach/courses/${courseId}/assessments`} className="text-brand-strong hover:underline">Assessments</Link>
-        <Link href={`/teach/courses/${courseId}/batches`} className="text-brand-strong hover:underline">Batches</Link>
-        <Link href={`/teach/courses/${courseId}/ai-tools`} className="text-brand-strong hover:underline">AI teaching tools</Link>
+      <nav className="mb-4 text-sm text-muted">
+        <Link href="/teach/courses" className="hover:text-ink">← My courses</Link>
       </nav>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <PageHeader title={course.title} description={[course.qualification, course.subject].filter(Boolean).join(" · ")} />
+        <span className={`mt-2 shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[course.status] ?? ""}`}>
+          {course.status}
+        </span>
+      </div>
 
-      {/* Chapters */}
-      <div className="space-y-6">
-        {(chapters ?? []).map((ch) => (
-          <div key={ch.id} className="rounded-2xl border border-line bg-surface">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
-              <h2 className="font-semibold">{ch.title}</h2>
-              <Link
-                href={`/teach/courses/${courseId}/assessments/new?chapter=${ch.id}`}
-                className="text-xs font-semibold text-brand-strong hover:underline"
-              >
-                Generate assessment
-              </Link>
-            </div>
-            <ul className="divide-y divide-line">
-              {((ch.lessons as { id: string; title: string; kind: string; duration_sec: number | null; position: number }[] | null) ?? []).map((l) => (
-                <li key={l.id} className="flex items-center gap-3 px-5 py-3">
-                  <span className="flex-1 text-sm font-medium">{l.title}</span>
-                  <span className="text-xs text-muted">{kindLabel[l.kind] ?? l.kind}</span>
-                  {l.duration_sec && (
-                    <span className="text-xs text-muted tabular-nums">{Math.round(l.duration_sec / 60)} min</span>
-                  )}
-                  <Link
-                    href={`/teach/courses/${courseId}/lessons/${l.id}`}
-                    className="text-xs font-semibold text-brand-strong hover:underline"
-                  >
-                    Edit
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <div className="border-t border-line px-5 py-4">
-              <AddLessonForm courseId={courseId} chapterId={ch.id} />
-            </div>
-          </div>
+      <ul className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {actions.map((a, i) => (
+          <li key={a.href} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
+            <Link
+              href={a.href}
+              className="lift group flex h-full flex-col rounded-2xl border border-line bg-surface px-4 py-3.5 transition-colors hover:border-brand-strong/40"
+            >
+              <span className="font-semibold">
+                {a.label}
+                <span aria-hidden className="ml-1 inline-block transition-transform duration-200 ease-out group-hover:translate-x-0.5">→</span>
+              </span>
+              <span className="mt-0.5 text-xs text-muted">{a.note}</span>
+            </Link>
+          </li>
         ))}
+      </ul>
+
+      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label={active ? `Students in ${active.name}` : "Your students"} value={shown.length} index={0} />
+        <StatCard label="Average progress" value={avgProgress == null ? "—" : `${avgProgress}%`} note={`${lessons} lesson${lessons === 1 ? "" : "s"} in the course`} index={1} />
+        <StatCard label="Unanswered doubts" value={waiting} index={2} />
+        <StatCard label="To grade" value={toGrade} index={3} />
       </div>
 
-      {/* Add chapter */}
-      <div className="mt-6 rounded-2xl border border-dashed border-line p-5">
-        <p className="mb-3 text-sm font-semibold text-muted">Add a chapter</p>
-        <AddChapterForm courseId={courseId} />
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">Batches and students</h2>
+          <p className="text-sm text-muted">
+            Your batches in this course. Admins create batches and move students between them.
+          </p>
+        </div>
+        {batches.length > 1 && (
+          <nav aria-label="Filter by batch" className="flex flex-wrap gap-2">
+            {[{ id: null as string | null, name: "All batches", students: students.length }, ...batches].map((b) => {
+              const on = (active?.id ?? null) === b.id;
+              return (
+                <Link
+                  key={b.id ?? "all"}
+                  href={b.id ? `${base}?batch=${b.id}` : base}
+                  scroll={false}
+                  aria-current={on ? "page" : undefined}
+                  className={`rounded-full border px-3 py-1 text-sm font-medium transition-[background-color,border-color,color,transform] duration-200 ease-out active:scale-[0.97] ${
+                    on ? "border-brand-strong bg-brand-strong text-brand-ink" : "border-line bg-surface text-muted hover:border-brand-strong/40 hover:text-ink"
+                  }`}
+                >
+                  {b.name} <span className={on ? "opacity-80" : "text-muted"}>· {b.students}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
       </div>
+
+      {batches.length === 0 ? (
+        <EmptyState title="No batch yet" body="When an admin gives you a batch in this course, its students appear here." />
+      ) : shown.length === 0 ? (
+        <EmptyState title="No students yet" body="Students join your batch automatically when they enrol." />
+      ) : (
+        <div key={active?.id ?? "all"} className="rise-in overflow-x-auto rounded-2xl border border-line bg-surface">
+          <table className="w-full text-sm">
+            <thead className="border-b border-line bg-line/30 text-left">
+              <tr>
+                <th className="px-5 py-3 font-semibold">Student</th>
+                {batches.length > 1 && !active && <th className="hidden px-5 py-3 font-semibold md:table-cell">Batch</th>}
+                <th className="px-5 py-3 font-semibold">Progress</th>
+                <th className="hidden px-5 py-3 font-semibold sm:table-cell">Quiz average</th>
+                <th className="px-5 py-3 text-center font-semibold">Doubts</th>
+                <th className="px-5 py-3 text-center font-semibold">To grade</th>
+                <th className="hidden px-5 py-3 font-semibold xl:table-cell">Contact</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {shown.map((s) => {
+                const pct = lessons ? Math.round((100 * s.completed) / lessons) : 0;
+                const syllabus = SYLLABUSES.find((x) => x.value === s.syllabus)?.label;
+                const about = [s.schoolName, s.grade, syllabus, s.city].filter(Boolean).join(" · ");
+                return (
+                  <tr key={s.id} className="transition-colors hover:bg-line/20">
+                    <td className="px-5 py-3">
+                      <p className="font-medium">{s.name}</p>
+                      {about && <p className="text-xs text-muted">{about}</p>}
+                    </td>
+                    {batches.length > 1 && !active && <td className="hidden px-5 py-3 text-muted md:table-cell">{batchName.get(s.batchId)}</td>}
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${s.name}'s progress`}>
+                          <div className="h-full origin-left rounded-full bg-brand-strong" style={{ transform: `scaleX(${pct / 100})` }} />
+                        </div>
+                        <span className="tabular-nums text-xs text-muted">{s.completed}/{lessons}</span>
+                      </div>
+                    </td>
+                    <td className="hidden px-5 py-3 tabular-nums sm:table-cell">
+                      {s.quizPercent == null ? <span className="text-muted">—</span> : `${s.quizPercent}%`}
+                      {s.quizCount > 0 && <span className="ml-1 text-xs text-muted">({s.quizCount})</span>}
+                    </td>
+                    <td className="px-5 py-3 text-center tabular-nums">
+                      {s.waitingDoubts ? (
+                        <Link href={`/teach/doubts?course=${courseId}`} className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 hover:underline">
+                          {s.waitingDoubts}
+                        </Link>
+                      ) : (
+                        <span className="text-muted">0</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-center tabular-nums">
+                      {s.toGrade ? (
+                        <Link href={`/teach/grading?course=${courseId}`} className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-semibold text-brand-strong hover:underline">
+                          {s.toGrade}
+                        </Link>
+                      ) : (
+                        <span className="text-muted">0</span>
+                      )}
+                    </td>
+                    <td className="hidden whitespace-nowrap px-5 py-3 text-xs text-muted xl:table-cell">
+                      {s.email && <p>{s.email}</p>}
+                      {phone(s.mobile) && <p>{phone(s.mobile)}</p>}
+                      {phone(s.parentMobile) && <p>Parent {phone(s.parentMobile)}</p>}
+                      {!s.email && !s.mobile && !s.parentMobile && "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="mt-3 text-xs text-muted">Contact details are private: only a student&apos;s own teacher and the academy see them.</p>
     </>
   );
 }

@@ -6,7 +6,15 @@ import { unstable_rethrow } from "next/navigation";
 import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
 import { ROLES, type Role } from "@/db/schema";
-import { assignWaitingStudents, ensureStudentTeacher, reassignStudentTeacher, releaseTeacher } from "@/lib/data/teacher-assignment";
+import {
+  createBatch,
+  moveStudent,
+  onTeacherAssigned,
+  placeStudent,
+  releaseTeacher,
+  renameBatch,
+  setBatchTeacher,
+} from "@/lib/data/batches";
 
 /*
  * Admin writes the browser used to make straight to Supabase. Each checks the
@@ -63,7 +71,7 @@ export async function toggleCoupon(couponId: string, active: boolean): Promise<R
   });
 }
 
-/** Assigns a teacher to a course (admin manages course_teachers). */
+/** Assigns a teacher to a course (a teacher can teach any number of courses). */
 export async function assignTeacher(teacherId: string, courseId: string): Promise<Result> {
   return run(async () => {
     const db = getDb();
@@ -71,8 +79,8 @@ export async function assignTeacher(teacherId: string, courseId: string): Promis
     if (teacher?.role !== "teacher") return { ok: false, error: "That person isn't a teacher." };
     await db.insert(t.teachers).values({ profileId: teacherId }).onConflictDoNothing();
     await db.insert(t.courseTeachers).values({ teacherId, courseId }).onConflictDoNothing();
-    // Students who were waiting for a teacher in this course get one now.
-    await assignWaitingStudents(db, courseId);
+    // Batches without a teacher become theirs, and students waiting for a batch are placed.
+    await onTeacherAssigned(db, courseId, teacherId);
     revalidatePath("/admin/teachers");
     revalidatePath(`/admin/courses/${courseId}`);
     revalidatePath("/admin");
@@ -134,20 +142,60 @@ export async function enrolStudent(courseId: string, email: string): Promise<Res
       .get();
     if (existing) return { ok: false, error: "That student is already enrolled in this course." };
     await db.insert(t.enrolments).values({ studentId: u.id, courseId, source: "admin" });
-    const teacherId = await ensureStudentTeacher(db, u.id, courseId);
+    const teacherId = await placeStudent(db, u.id, courseId);
     revalidatePath(`/admin/courses/${courseId}`);
     revalidatePath("/admin");
     return { ok: true, waiting: !teacherId };
   });
 }
 
-/** Moves a student to another teacher of the course; their unclosed doubts go with them. */
-export async function reassignStudent(courseId: string, studentId: string, teacherId: string): Promise<Result> {
+/** Takes a teacher off a course; their batches there go to another teacher of the course, or wait. */
+export async function unassignTeacher(teacherId: string, courseId: string): Promise<Result> {
   return run(async () => {
-    const res = await reassignStudentTeacher(getDb(), studentId, courseId, teacherId);
-    if (!res.ok) return res;
-    revalidatePath(`/admin/courses/${courseId}`);
-    revalidatePath("/admin");
+    await releaseTeacher(getDb(), teacherId, courseId);
+    revalidateCourse(courseId);
+    revalidatePath("/admin/teachers");
     return { ok: true };
+  });
+}
+
+function revalidateCourse(courseId: string) {
+  revalidatePath(`/admin/courses/${courseId}`);
+  revalidatePath("/admin");
+}
+
+/** Moves a student to another batch of the course; their unclosed doubts follow to its teacher. */
+export async function moveStudentToBatch(courseId: string, studentId: string, batchId: string): Promise<Result> {
+  return run(async () => {
+    const res = await moveStudent(getDb(), studentId, courseId, batchId);
+    if (res.ok) revalidateCourse(courseId);
+    return res;
+  });
+}
+
+/** A new batch in the course, taught by one of its teachers. */
+export async function addBatch(courseId: string, name: string, teacherId: string): Promise<Result> {
+  return run(async () => {
+    const res = await createBatch(getDb(), courseId, name, teacherId || null);
+    if (!res.ok) return res;
+    revalidateCourse(courseId);
+    return { ok: true };
+  });
+}
+
+export async function renameCourseBatch(courseId: string, batchId: string, name: string): Promise<Result> {
+  return run(async () => {
+    const res = await renameBatch(getDb(), batchId, name);
+    if (res.ok) revalidateCourse(courseId);
+    return res;
+  });
+}
+
+/** Gives a batch to another of the course's teachers; its students' unclosed doubts follow. */
+export async function setCourseBatchTeacher(courseId: string, batchId: string, teacherId: string): Promise<Result> {
+  return run(async () => {
+    const res = await setBatchTeacher(getDb(), batchId, teacherId);
+    if (res.ok) revalidateCourse(courseId);
+    return res;
   });
 }

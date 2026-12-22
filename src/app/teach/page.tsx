@@ -9,6 +9,7 @@ import { attachmentsFor } from "@/lib/doubt-attachments";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { teacherCourses } from "@/lib/data/courses";
+import { taughtBy, teacherCourseCounts } from "@/lib/data/roster";
 import { doubtThreads, sortForTeacher } from "@/lib/data/doubts";
 
 export const metadata: Metadata = { title: "Teacher dashboard" };
@@ -39,7 +40,7 @@ export default async function TeacherDashboard() {
           .from(t.submissions)
           .innerJoin(t.assignments, eq(t.assignments.id, t.submissions.assignmentId))
           .innerJoin(t.lessons, eq(t.lessons.id, t.assignments.lessonId))
-          .where(and(isNull(t.submissions.gradedAt), inArray(t.lessons.courseId, myCourseIds))),
+          .where(and(isNull(t.submissions.gradedAt), inArray(t.lessons.courseId, myCourseIds), taughtBy(db, user.id, t.submissions.studentId, t.lessons.courseId))),
         // Unanswered doubts from this teacher's own students.
         db
           .select({ n: count() })
@@ -52,8 +53,9 @@ export default async function TeacherDashboard() {
           .from(t.assessmentAttempts)
           .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
           .leftJoin(t.attemptGrades, eq(t.attemptGrades.attemptId, t.assessmentAttempts.id))
-          .where(and(inArray(t.assessments.courseId, myCourseIds), isNull(t.attemptGrades.publishedAt))),
+          .where(and(inArray(t.assessments.courseId, myCourseIds), isNull(t.attemptGrades.publishedAt), taughtBy(db, user.id, t.assessmentAttempts.studentId, t.assessments.courseId))),
       ]);
+  const counts = none ? null : await teacherCourseCounts(db, user.id);
   const toGrade = ungraded[0]?.n ?? 0;
   const openDoubts = openCount[0]?.n ?? 0;
   // Oldest unanswered first: the ones that have waited longest.
@@ -122,9 +124,13 @@ export default async function TeacherDashboard() {
                 <p className="text-sm text-muted">
                   {c.qualification_id ?? c.subject}
                   {" · "}
-                  <Link href={`/teach/courses/${c.id}/batches`} className="text-brand-strong hover:underline">Batches</Link>
-                  {" · "}
-                  <Link href={`/teach/courses/${c.id}/assessments`} className="text-brand-strong hover:underline">Assessments</Link>
+                  {counts?.students.get(c.id) ?? 0} student{(counts?.students.get(c.id) ?? 0) === 1 ? "" : "s"}
+                  {(counts?.doubts.get(c.id) ?? 0) > 0 && (
+                    <>
+                      {" · "}
+                      <span className="font-medium text-amber-700">{counts!.doubts.get(c.id)} doubt{counts!.doubts.get(c.id) === 1 ? "" : "s"} waiting</span>
+                    </>
+                  )}
                 </p>
               </div>
               <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[c.status]}`}>

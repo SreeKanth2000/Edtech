@@ -1,21 +1,24 @@
 import "server-only";
-import { and, asc as ascOrder, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc as ascOrder, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { canSeeAnswerKey, canTakeAssessment, hasAttempted, toPaperQuestion, type Actor } from "@/lib/permissions";
 import type { Db } from "@/db";
 import { t } from "@/db";
 
 /**
  * The assessments a student may see in a course ("students read available"):
- * published ones for everyone or for a batch they're in, plus any they have
+ * published ones for everyone or for their batch in the course, plus any they have
  * already taken. Callers have checked the student is enrolled.
  */
 export async function studentAssessments(db: Db, studentId: string, courseId: string) {
   const A = t.assessments;
   const [batches, attempted] = await Promise.all([
-    db.select({ id: t.batchMembers.batchId }).from(t.batchMembers).where(eq(t.batchMembers.studentId, studentId)),
+    db
+      .select({ id: t.enrolments.batchId })
+      .from(t.enrolments)
+      .where(and(eq(t.enrolments.studentId, studentId), eq(t.enrolments.courseId, courseId), isNotNull(t.enrolments.batchId))),
     db.select({ id: t.assessmentAttempts.assessmentId }).from(t.assessmentAttempts).where(eq(t.assessmentAttempts.studentId, studentId)),
   ]);
-  const batchIds = batches.map((b) => b.id);
+  const batchIds = batches.map((b) => b.id as string);
   const takenIds = attempted.map((a) => a.id);
   return db
     .select({ id: A.id, title: A.title, kind: A.kind, batch_id: A.batchId, chapter: { title: t.chapters.title } })

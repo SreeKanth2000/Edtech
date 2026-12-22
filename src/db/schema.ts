@@ -19,7 +19,7 @@
  * Change this file, then `npm run db:generate` to write a migration.
  */
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 const id = () =>
   text("id")
@@ -546,14 +546,21 @@ export const enrolments = sqliteTable(
       .references(() => courses.id, { onDelete: "cascade" }),
     source: text("source", { enum: ENROL_SOURCES }).notNull(),
     expiresAt: ts("expires_at"),
-    /** The course teacher this student is assigned to (null = awaiting a teacher). Their doubts go to this teacher. */
-    teacherId: text("teacher_id").references(() => teachers.profileId, { onDelete: "set null" }),
+    /**
+     * The student's batch in this course (one per course). The batch's teacher
+     * is the student's teacher: their doubts, progress and grading go there.
+     * Null while the course has no batch for them yet.
+     */
+    batchId: text("batch_id").references((): AnySQLiteColumn => batches.id, { onDelete: "set null" }),
+    /** Superseded by batch_id in migration 0005 and always null since; kept because SQLite can't drop a referencing column. */
+    legacyTeacherId: text("teacher_id").references(() => teachers.profileId, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex("enrolments_student_course").on(t.studentId, t.courseId),
     index("enrolments_course_idx").on(t.courseId),
-    index("enrolments_teacher_idx").on(t.teacherId, t.courseId),
+    index("enrolments_teacher_idx").on(t.legacyTeacherId, t.courseId),
+    index("enrolments_batch_idx").on(t.batchId),
   ],
 );
 
@@ -851,22 +858,11 @@ export const batches = sqliteTable(
       .notNull()
       .references(() => courses.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    /** The teacher of this batch (one of the course's teachers); null until an admin or a new course teacher takes it. */
+    teacherId: text("teacher_id").references(() => teachers.profileId, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("batches_course_name").on(t.courseId, t.name)],
-);
-
-export const batchMembers = sqliteTable(
-  "batch_members",
-  {
-    batchId: text("batch_id")
-      .notNull()
-      .references(() => batches.id, { onDelete: "cascade" }),
-    studentId: text("student_id")
-      .notNull()
-      .references(() => students.profileId, { onDelete: "cascade" }),
-  },
-  (t) => [primaryKey({ columns: [t.batchId, t.studentId] }), index("batch_members_student_idx").on(t.studentId)],
+  (t) => [uniqueIndex("batches_course_name").on(t.courseId, t.name), index("batches_teacher_idx").on(t.teacherId, t.courseId)],
 );
 
 export const assessments = sqliteTable(

@@ -18,13 +18,14 @@ export default async function AdminOverview() {
     db.select({ published: count() }).from(t.courses).where(eq(t.courses.status, "published")),
     db.select({ enrolments: count() }).from(t.enrolments),
     db.select({ revenue: sum(t.orders.amountPaise) }).from(t.orders).where(eq(t.orders.status, "paid")),
-    // Enrolments with no teacher: the course has none yet, so the student's doubts are waiting.
+    // Students with no teacher: no batch yet, or a batch without a teacher, so their doubts are waiting.
     db
       .select({ courseId: t.courses.id, course: t.courses.title, student: t.profiles.fullName, since: t.enrolments.createdAt })
       .from(t.enrolments)
       .innerJoin(t.courses, eq(t.courses.id, t.enrolments.courseId))
       .innerJoin(t.profiles, eq(t.profiles.id, t.enrolments.studentId))
-      .where(isNull(t.enrolments.teacherId))
+      .leftJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
+      .where(isNull(t.batches.teacherId))
       .orderBy(asc(t.enrolments.createdAt))
       .limit(200),
   ]);
@@ -45,7 +46,7 @@ export default async function AdminOverview() {
           <h2 className="font-semibold text-danger">
             {awaiting.length} student{awaiting.length === 1 ? " is" : "s are"} awaiting a teacher
           </h2>
-          <p className="text-sm text-muted">These courses have no teacher, so their students&apos; doubts can&apos;t be answered yet.</p>
+          <p className="text-sm text-muted">These students have no batch teacher, so their doubts can&apos;t be answered yet. Assign a teacher to the course or give the batch a teacher.</p>
           <ul className="space-y-2 text-sm">
             {[...byCourse.entries()].map(([id, c]) => (
               <li key={id} className="flex flex-wrap items-baseline justify-between gap-2">
@@ -58,7 +59,7 @@ export default async function AdminOverview() {
                   </span>
                 </span>
                 <Link href={`/admin/courses/${id}`} className="font-semibold text-brand-strong hover:underline">
-                  Assign a teacher →
+                  Fix on the course page →
                 </Link>
               </li>
             ))}

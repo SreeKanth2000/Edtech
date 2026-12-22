@@ -21,10 +21,12 @@ export default async function DoubtsPage() {
   const [doubts, courseList] = await Promise.all([
     doubtThreads(db, eq(t.doubts.studentId, user.id)),
     db
-      .select({ id: t.courses.id, title: t.courses.title, teacherName: teacher.fullName, teacherId: t.enrolments.teacherId })
+      .select({ id: t.courses.id, title: t.courses.title, teacherName: teacher.fullName, teacherId: t.batches.teacherId })
       .from(t.enrolments)
       .innerJoin(t.courses, eq(t.courses.id, t.enrolments.courseId))
-      .leftJoin(teacher, eq(teacher.id, t.enrolments.teacherId))
+      // The student's teacher is their batch's teacher.
+      .leftJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
+      .leftJoin(teacher, eq(teacher.id, t.batches.teacherId))
       .where(
         and(
           eq(t.enrolments.studentId, user.id),

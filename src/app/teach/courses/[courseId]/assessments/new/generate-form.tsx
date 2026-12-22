@@ -107,10 +107,7 @@ export function GenerateForm({
               <option key={b.id} value={b.id}>{b.name}</option>
             ))}
           </select>
-          <p className="text-xs text-muted">
-            Manage batches on the{" "}
-            <a href={`/teach/courses/${courseId}/batches`} className="text-brand-strong hover:underline">batches page</a>.
-          </p>
+          <p className="text-xs text-muted">Admins create batches and move students between them.</p>
         </div>
       </div>
 

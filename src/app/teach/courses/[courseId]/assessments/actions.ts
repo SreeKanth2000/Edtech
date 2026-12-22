@@ -11,6 +11,8 @@ import {
 import { runAiReview } from "@/lib/attempt-review";
 import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
 import { t, type Db } from "@/db";
+import { canGradeStudent } from "@/lib/permissions";
+import { myStudentIds } from "@/lib/data/batches";
 import { errorMessage, loadLessons, teacherForCourse, UserError } from "@/lib/teaching/access";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -322,13 +324,14 @@ export async function gradeAttempt(
   publish: boolean,
 ): Promise<Result> {
   try {
-    const { db, user } = await loadAssessment(courseId, assessmentId);
+    const { db, user, actor } = await loadAssessment(courseId, assessmentId);
     const attempt = await db
-      .select({ id: t.assessmentAttempts.id })
+      .select({ id: t.assessmentAttempts.id, studentId: t.assessmentAttempts.studentId })
       .from(t.assessmentAttempts)
       .where(and(eq(t.assessmentAttempts.id, attemptId), eq(t.assessmentAttempts.assessmentId, assessmentId)))
       .get();
-    if (!attempt) return { ok: false, error: "Attempt not found." };
+    // Only the teacher of the student's batch marks their work.
+    if (!attempt || !(await canGradeStudent(db, actor, { studentId: attempt.studentId, courseId }))) return { ok: false, error: "Attempt not found." };
 
     const clean: Record<string, { marks: number; comment: string }> = {};
     for (const [qid, m] of Object.entries(marks)) {
@@ -373,12 +376,19 @@ export async function gradeAttempt(
   }
 }
 
-/** Publishes every marked attempt of this assessment that isn't published yet. */
+/** Publishes every marked attempt of this assessment, from this teacher's batches, that isn't published yet. */
 export async function publishResults(courseId: string, assessmentId: string): Promise<Result<{ count: number }>> {
   try {
-    const { db } = await loadAssessment(courseId, assessmentId);
+    const { db, user } = await loadAssessment(courseId, assessmentId);
     const G = t.attemptGrades;
-    const ids = await db.select({ id: t.assessmentAttempts.id }).from(t.assessmentAttempts).where(eq(t.assessmentAttempts.assessmentId, assessmentId));
+    // Only this teacher's own batches' students.
+    const mine = await myStudentIds(db, user.id, courseId);
+    const ids = mine.length
+      ? await db
+          .select({ id: t.assessmentAttempts.id })
+          .from(t.assessmentAttempts)
+          .where(and(eq(t.assessmentAttempts.assessmentId, assessmentId), inArray(t.assessmentAttempts.studentId, mine)))
+      : [];
     const data = ids.length
       ? (await db.update(G).set({ publishedAt: new Date() }).where(and(inArray(G.attemptId, ids.map((r) => r.id)), isNull(G.publishedAt))).returning({ id: G.attemptId })).length
       : 0;
@@ -399,13 +409,14 @@ export async function publishResults(courseId: string, assessmentId: string): Pr
  */
 export async function reviewAttempt(courseId: string, assessmentId: string, attemptId: string, again: boolean): Promise<Result> {
   try {
-    const { db } = await loadAssessment(courseId, assessmentId);
+    const { db, actor } = await loadAssessment(courseId, assessmentId);
     const attempt = await db
-      .select({ id: t.assessmentAttempts.id })
+      .select({ id: t.assessmentAttempts.id, studentId: t.assessmentAttempts.studentId })
       .from(t.assessmentAttempts)
       .where(and(eq(t.assessmentAttempts.id, attemptId), eq(t.assessmentAttempts.assessmentId, assessmentId)))
       .get();
-    if (!attempt) return { ok: false, error: "Attempt not found." };
+    // Only the teacher of the student's batch marks their work.
+    if (!attempt || !(await canGradeStudent(db, actor, { studentId: attempt.studentId, courseId }))) return { ok: false, error: "Attempt not found." };
     if (again) {
       // Teacher checked above; the review table is written only by the server.
       const R = t.attemptAiReviews;

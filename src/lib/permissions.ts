@@ -66,33 +66,55 @@ export async function isEnrolled(db: Db, a: Actor, courseId: string) {
   return Boolean(row);
 }
 
-/** public.in_batch(batch). */
+/** The student is in this batch (their enrolment's batch, while the enrolment is live). */
 export async function inBatch(db: Db, a: Actor, batchId: string) {
   if (!a) return false;
   const row = await db
-    .select({ b: t.batchMembers.batchId })
-    .from(t.batchMembers)
-    .where(and(eq(t.batchMembers.batchId, batchId), eq(t.batchMembers.studentId, a.id)))
+    .select({ id: t.enrolments.id })
+    .from(t.enrolments)
+    .where(
+      and(
+        eq(t.enrolments.studentId, a.id),
+        eq(t.enrolments.batchId, batchId),
+        or(isNull(t.enrolments.expiresAt), gt(t.enrolments.expiresAt, now())),
+      ),
+    )
     .get();
   return Boolean(row);
 }
 
 /**
- * public.can_view_student(student): the student themself, an admin, or a teacher
- * of a course the student is enrolled in. Guards personal details, progress,
+ * The actor teaches this student: the student's batch (in the given course, or
+ * any course) is the actor's, and they still teach that course. Other
+ * teachers of the same course don't count.
+ */
+export async function teachesStudent(db: Db, a: Actor, studentId: string, courseId?: string) {
+  if (!a || a.role !== "teacher") return false;
+  const row = await db
+    .select({ id: t.enrolments.id })
+    .from(t.enrolments)
+    .innerJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
+    .innerJoin(t.courseTeachers, and(eq(t.courseTeachers.courseId, t.batches.courseId), eq(t.courseTeachers.teacherId, t.batches.teacherId)))
+    .where(
+      and(
+        eq(t.enrolments.studentId, studentId),
+        eq(t.batches.teacherId, a.id),
+        courseId ? eq(t.enrolments.courseId, courseId) : undefined,
+      ),
+    )
+    .get();
+  return Boolean(row);
+}
+
+/**
+ * public.can_view_student(student): the student themself, an admin, or the
+ * teacher of one of the student's batches. Guards personal details, progress,
  * attempts, submissions and files.
  */
 export async function canViewStudent(db: Db, a: Actor, studentId: string) {
   if (!a) return false;
   if (a.id === studentId || isAdmin(a)) return true;
-  if (a.role !== "teacher") return false;
-  const row = await db
-    .select({ id: t.enrolments.id })
-    .from(t.enrolments)
-    .innerJoin(t.courseTeachers, eq(t.courseTeachers.courseId, t.enrolments.courseId))
-    .where(and(eq(t.enrolments.studentId, studentId), eq(t.courseTeachers.teacherId, a.id)))
-    .get();
-  return Boolean(row);
+  return teachesStudent(db, a, studentId);
 }
 
 // ───────────── Profiles ─────────────
@@ -139,9 +161,9 @@ export async function canReadCourseMaterial(db: Db, a: Actor, courseId: string) 
   return (await isEnrolled(db, a, courseId)) || (await canManageCourse(db, a, courseId));
 }
 
-/** enrolments select: the student, staff of the course, admin. */
+/** enrolments select: the student, their batch's teacher, admin. */
 export async function canReadEnrolment(db: Db, a: Actor, e: { studentId: string; courseId: string }) {
-  return Boolean(a) && (a!.id === e.studentId || (await canManageCourse(db, a, e.courseId)));
+  return Boolean(a) && (a!.id === e.studentId || isAdmin(a) || (await teachesStudent(db, a, e.studentId, e.courseId)));
 }
 
 /** lesson_progress / quiz_attempts / submissions select. */
@@ -199,19 +221,27 @@ export async function canSeeAnswerKey(db: Db, a: Actor, x: { id: string; courseI
   return (await canManageCourse(db, a, x.courseId)) || (await resultsPublished(db, a, x.id));
 }
 
-/** assessment_attempts / attempt files select: the student (or their teachers), or staff of the course. */
-export async function canReadAttempt(db: Db, a: Actor, attempt: { studentId: string; courseId: string }) {
-  return (await canViewStudent(db, a, attempt.studentId)) || (await canManageCourse(db, a, attempt.courseId));
+/**
+ * Marking one student's work in a course (attempts, AI reviews, submissions):
+ * an admin, or the teacher of the student's batch in that course.
+ */
+export async function canGradeStudent(db: Db, a: Actor, w: { studentId: string; courseId: string }) {
+  return isAdmin(a) || (await teachesStudent(db, a, w.studentId, w.courseId));
 }
-/** attempt_ai_reviews select, grade_attempt, publish_assessment_results: staff of the course. */
+
+/** assessment_attempts / attempt files select: the student, their batch's teacher, or an admin. */
+export async function canReadAttempt(db: Db, a: Actor, attempt: { studentId: string; courseId: string }) {
+  return (Boolean(a) && a!.id === attempt.studentId) || (await canGradeStudent(db, a, attempt));
+}
+/** Course-wide assessment work (questions, publishing the course's quizzes): staff of the course. */
 export const canGrade = canManageCourse;
-/** attempt_grades select: staff, or the student once published. */
+/** attempt_grades select: the student's batch teacher or an admin, or the student once published. */
 export async function canReadGrade(
   db: Db,
   a: Actor,
   g: { studentId: string; courseId: string; publishedAt: Date | null },
 ) {
-  if (await canManageCourse(db, a, g.courseId)) return true;
+  if (await canGradeStudent(db, a, g)) return true;
   return Boolean(a) && a!.id === g.studentId && g.publishedAt != null;
 }
 
@@ -227,7 +257,9 @@ export function toPaperQuestion<Q extends { id: string; position: number; type: 
 
 // ───────────── Batches ─────────────
 
-export const canManageBatch = (db: Db, a: Actor, courseId: string) => canManageCourse(db, a, courseId);
+/** batches writes (create, rename, set teacher, move students): admins only. */
+export const canManageBatch = (a: Actor) => isAdmin(a);
+/** batches select: staff of the course (names, e.g. to target a quiz), or a student in it. */
 export const canReadBatch = async (db: Db, a: Actor, b: { id: string; courseId: string }) =>
   (await canManageCourse(db, a, b.courseId)) || (await inBatch(db, a, b.id));
 
@@ -236,8 +268,9 @@ export const canReadBatch = async (db: Db, a: Actor, b: { id: string; courseId: 
 type DoubtLike = { studentId: string; courseId: string; teacherId: string | null };
 
 /** The teacher a doubt is routed to (the student's assigned teacher for the course), while they still teach it. */
+/** The teacher of the asking student's batch in the doubt's course (doubts.teacher_id mirrors it). */
 async function isDoubtTeacher(db: Db, a: Actor, d: DoubtLike) {
-  return a?.role === "teacher" && d.teacherId === a.id && (await teaches(db, a, d.courseId));
+  return a?.role === "teacher" && d.teacherId === a.id && (await teachesStudent(db, a, d.studentId, d.courseId));
 }
 
 /**
@@ -269,7 +302,7 @@ export async function canSubmit(db: Db, a: Actor, courseId: string) {
   return a?.role === "student" && (await isEnrolled(db, a, courseId));
 }
 /** submissions update (grading). */
-export const canGradeSubmission = canManageCourse;
+export const canGradeSubmission = canGradeStudent;
 
 // ───────────── Commerce ─────────────
 

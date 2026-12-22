@@ -8,7 +8,7 @@ import { verifyUploads } from "@/lib/student-uploads";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { canAskDoubt, canReplyToDoubt } from "@/lib/permissions";
-import { ensureStudentTeacher } from "@/lib/data/teacher-assignment";
+import { placeStudent } from "@/lib/data/batches";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -51,7 +51,7 @@ export async function postDoubt(input: {
     if (!checked.ok) return checked;
     const attachments = checked.rows;
 
-    const teacherId = await ensureStudentTeacher(db, user.id, input.courseId);
+    const teacherId = await placeStudent(db, user.id, input.courseId);
 
     // The doubt and its files are written together, so a doubt never loses its attachments.
     const doubtId = crypto.randomUUID();
@@ -121,7 +121,7 @@ export async function followUpDoubt(input: {
     const checked = await verifyUploads(user.id, "doubts", input.uploadId, input.files);
     if (!checked.ok) return checked;
 
-    const teacherId = d.teacherId ?? (await ensureStudentTeacher(db, user.id, d.courseId));
+    const teacherId = d.teacherId ?? (await placeStudent(db, user.id, d.courseId));
     const replyId = crypto.randomUUID();
     await db.batch([
       db.insert(t.doubtReplies).values({ id: replyId, doubtId: input.doubtId, authorId: user.id, body }),

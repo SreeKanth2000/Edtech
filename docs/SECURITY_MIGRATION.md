@@ -34,8 +34,9 @@ except through these functions.
 | `app_role_of_user()` | `getActor()` / `requireRole()` in `src/lib/auth.ts`: role loaded from `profiles` with the Better Auth session | ✓ |
 | `teaches(course)` | `teaches(db, actor, courseId)` | ✓ |
 | `is_enrolled(course)` (incl. expiry) | `isEnrolled(db, actor, courseId)` | ✓ |
-| `in_batch(batch)` | `inBatch(db, actor, batchId)` | ✓ |
-| `can_view_student(student)` | `canViewStudent(db, actor, studentId)` | ✓ |
+| `in_batch(batch)` | `inBatch(db, actor, batchId)`: the student's live enrolment has `batch_id` = that batch | ✓ |
+| (new, Dec 2026) a teacher's students | `teachesStudent(db, actor, studentId, courseId?)`: the student's enrolment is in a batch whose `teacher_id` is the actor, and the actor still teaches that course | ✓ |
+| `can_view_student(student)` | `canViewStudent(db, actor, studentId)`: self, admin, or `teachesStudent` (since Dec 2026 only the teacher of the student's batch, not every teacher of the course) | ✓ |
 | `can_take_assessment(a)` | `canTakeAssessment(db, actor, assessment)` | ✓ |
 | `has_attempted(a)` | `hasAttempted(db, actor, id)` | ✓ |
 | `results_published(a)` | `resultsPublished(db, actor, id)` | ✓ |
@@ -62,24 +63,24 @@ except through these functions.
 | lessons | read if entitled | `canReadLesson` (enrolled, staff, or free preview of a published course) | ✓ |
 | lessons, lesson_outcomes | staff writes | `canEditCourse` | ✓ |
 | lesson_summaries | read with lesson | `canReadLesson` | ✓ |
-| enrolments | read | `canReadEnrolment` | ✓ |
+| enrolments | read | `canReadEnrolment`: the student, admins, and the teacher of the student's batch in that course | ✓ |
 | enrolments | (no write policy: server only) | no browser-reachable write exists; enrolment is created by the server only (payment webhook in Phase 4, `db:set-role`-style admin tooling until then) | ✓ |
 | lesson_progress | read / student writes own / updates own | `canReadStudentWork` / `canWriteOwnProgress` | ✓ |
 | quizzes, questions, options | staff reads / staff writes | `canEditCourse`; students only via `get_quiz` replacement | ✓ |
 | quiz_attempts | read | `canReadStudentWork` | ✓ |
 | assignments | read / staff writes | `canReadCourseMaterial` / `canEditCourse` | ✓ |
 | submissions | read / student submits / teacher grades | `canReadStudentWork` / `canSubmit` / `canGradeSubmission` | ✓ |
-| doubts | read (asker, their assigned teacher, admin; since Dec 2026 other teachers of the course no longer see it) / enrolled student asks / assigned teacher or admin updates status | `canReadDoubt` / `canAskDoubt` / `canUpdateDoubtStatus` | ✓ |
+| doubts | read (asker, the teacher of their batch, admin; other teachers of the course don't see it) / enrolled student asks / assigned teacher or admin updates status | `canReadDoubt` / `canAskDoubt` / `canUpdateDoubtStatus` | ✓ |
 | doubt_replies | read / asker follows up, assigned teacher or admin replies | `canReadDoubt` / `canReplyToDoubt` | ✓ |
 | doubt_attachments | read with doubt / asker or assigned teacher attaches | `canReadDoubt` / `canAttachToDoubt` | ✓ |
-| batches | members read / staff manage | `canReadBatch` / `canManageBatch` | ✓ |
-| batch_members | own membership / staff manage | `inBatch` / `canManageBatch` | ✓ |
+| batches | members read / admin manages (create, rename, set teacher, move students) | `canReadBatch` / `canManageBatch` (admin only since Dec 2026) | ✓ |
+| batch_members | replaced by `enrolments.batch_id` (migration 0005: one batch per enrolment) | `inBatch` | ✓ |
 | assessments | students read available / staff manage | `canReadAssessment` / `canEditCourse` | ✓ |
 | assessment_questions | answer key after attempt / staff manage | `canSeeAnswerKey` + `toPaperQuestion` (key only after publish) | ✓ |
-| assessment_attempts | read | `canReadAttempt` | ✓ |
+| assessment_attempts | read | `canReadAttempt` (student or `canGradeStudent`); teacher result lists and grading queues filter with `taughtBy()` (`src/lib/data/roster.ts`) | ✓ |
 | assessment_attempt_files | read with attempt / student adds own | `canReadAttempt` / `canWriteFile("attempts/<self>/…")` | ✓ |
 | attempt_ai_reviews | staff read | `canGrade` | ✓ |
-| attempt_grades | staff or published | `canReadGrade` | ✓ |
+| attempt_grades | the student's batch teacher, admin, or the student once published | `canReadGrade` (`canGradeStudent`); `gradeAttempt` / `reviewAttempt` check `canGradeStudent`, `publishResults` only covers `myStudentIds` | ✓ |
 | coupons | admin manages | `canManageCoupons` | ✓ |
 | orders, payments | read own | `canReadOrder` | ✓ |
 | orders, payments, webhook_events, counters | (no write policy: server only) | no browser-reachable write exists; the payments module (Phase 4) writes them, idempotent on webhook event id. Admin reads only (`/admin/orders`) | ✓ |

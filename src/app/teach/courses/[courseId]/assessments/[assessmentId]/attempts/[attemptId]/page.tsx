@@ -8,7 +8,7 @@ import { attemptFilesFor } from "@/lib/attempt-files";
 import { requireRole } from "@/lib/auth";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb, t as T } from "@/db";
-import { teaches } from "@/lib/permissions";
+import { canGradeStudent, teaches } from "@/lib/permissions";
 import { AiReviewPanel, type ReviewStatus } from "./ai-review";
 import { MarkForm } from "./mark-form";
 
@@ -38,12 +38,13 @@ export default async function MarkAttemptPage({
   const a = { ...aRow, batch: aRow.batch_name ? { name: aRow.batch_name } : null };
 
   const tRow = await db
-    .select({ id: T.assessmentAttempts.id, answers: T.assessmentAttempts.answers, submitted_at: T.assessmentAttempts.submittedAt, full_name: T.profiles.fullName })
+    .select({ id: T.assessmentAttempts.id, student_id: T.assessmentAttempts.studentId, answers: T.assessmentAttempts.answers, submitted_at: T.assessmentAttempts.submittedAt, full_name: T.profiles.fullName })
     .from(T.assessmentAttempts)
     .innerJoin(T.profiles, eq(T.profiles.id, T.assessmentAttempts.studentId))
     .where(and(eq(T.assessmentAttempts.id, attemptId), eq(T.assessmentAttempts.assessmentId, assessmentId)))
     .get();
-  if (!tRow) notFound();
+  // Only the student's own (batch) teacher marks it.
+  if (!tRow || !(await canGradeStudent(db, { id: user.id, role: user.role }, { studentId: tRow.student_id, courseId }))) notFound();
   const t = { ...tRow, submitted_at: tRow.submitted_at.toISOString(), student: { profile: { full_name: tRow.full_name } } };
 
   const Q = T.assessmentQuestions;

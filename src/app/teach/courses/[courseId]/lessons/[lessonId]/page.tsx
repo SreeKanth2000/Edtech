@@ -45,7 +45,7 @@ export default async function EditLesson({
   return (
     <>
       <nav className="mb-4 text-sm text-muted">
-        <Link href={`/teach/courses/${courseId}`} className="hover:text-ink">← Back to course</Link>
+        <Link href={`/teach/courses/${courseId}/content`} className="hover:text-ink">← Back to content</Link>
       </nav>
       <PageHeader title={`Edit: ${lesson.title}`} />
 
