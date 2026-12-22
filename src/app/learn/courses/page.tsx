@@ -40,7 +40,7 @@ export default async function MyCourses({ searchParams }: { searchParams: Promis
         <EmptyState
           title="No courses yet"
           body="Browse Economics, Business and Accounting courses for IGCSE, O Level, AS & A Level, IB Diploma and AP."
-          action={<ButtonLink href="/learn/explore">Browse courses</ButtonLink>}
+          action={<ButtonLink href="/courses">Browse courses</ButtonLink>}
         />
       ) : (
         <>
@@ -61,7 +61,7 @@ export default async function MyCourses({ searchParams }: { searchParams: Promis
             </li>
           ))}
         </ul>
-        <Link href="/learn/explore" className="mt-6 inline-block text-sm font-semibold text-brand-strong hover:underline">
+        <Link href="/courses" className="mt-6 inline-block text-sm font-semibold text-brand-strong hover:underline">
           Browse more courses <span aria-hidden>→</span>
         </Link>
         </>

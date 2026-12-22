@@ -17,8 +17,8 @@ export const metadata: Metadata = { title: "Dashboard" };
 type EnrolledCourse = { id: string; slug: string; title: string; subject: string; class_level: number | null; qualification_id: string | null };
 type OpenCourse = { id: string; slug: string; title: string; summary: string; subject: string; qualification_id: string | null };
 
-/** "See more" and "Browse courses": every published course, inside the dashboard. */
-const COURSES_PAGE = "/learn/explore";
+/** "See more" and "Browse courses": the public courses pages, where a signed-in student enrols in one click. */
+const COURSES_PAGE = "/courses";
 
 export default async function StudentDashboard() {
   const user = await requireRole("student");

@@ -31,7 +31,7 @@ export default async function EnrolLanding({ searchParams }: { searchParams: Pro
     <EmptyState
       title="This course isn't open yet"
       body="We're still preparing it. Pick another course from your dashboard, or check back soon."
-      action={<ButtonLink href="/learn/explore">Browse open courses</ButtonLink>}
+      action={<ButtonLink href="/courses">Browse courses</ButtonLink>}
     />
   );
 }
