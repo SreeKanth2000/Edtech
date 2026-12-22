@@ -91,7 +91,8 @@ except through these functions.
 | resources, resource_chunks | admin manage | `canManageLibrary` | ✓ |
 | library_questions | own read / admin read | `canReadLibraryQuestion` | ✓ |
 | teacher_generations | own | `canUseTeacherTools` + teacher id from session | ✓ (old lesson tools; the page now redirects to the course AI assistant) |
-| course_resources, course_resource_pages (new) | — | `canManageCourseResources`: the course's teachers and admins. Every server action re-checks the course; page text is only ever read with `course_id = <this course>` | ✓ |
+| course_resources, course_resource_pages (new) | — | Upload and search: `canManageCourseResources` (the course's teachers and admins). Each file: `canSeeCourseResource` (admins all; a teacher the course **library** plus their own **private** files, never another teacher's), `canEditCourseResource` (replace, re-read, delete: admins any, teachers their own private files). An admin's upload is library, a teacher's private. Page text is only ever read with `course_id = <this course>` and, for the AI assistant and keyword search, `scope = library OR uploaded_by = <this teacher>` | ✓ |
+| course_resource_shares (new) | — | `canShareCourseResource` + `shareableBatchIds` (teachers their own batches, admins any batch of the course); a teacher's changes never touch other teachers' batches. Students: `canStudentOpenResource` (enrolled, not expired, their batch shared and switched on); `/api/resources/[id]` and `canReadFile` use it | ✓ |
 | ai_drafts (new) | — | `canUseAiAssistant` to generate (the course's teachers), `canEditAiDraft` to edit, publish, delete or save to the quiz builder (course staff), `canReadPublishedAiDraft` for students: published notes and flashcards of a course they're enrolled in | ✓ |
 | ai_usage (new) | — | written by the server for every request; per-teacher limit (`AI_DAILY_LIMIT_PER_TEACHER`, default 40 in 24 h); read only on `/admin/ai-usage` (`canViewAiUsage`) | ✓ |
 

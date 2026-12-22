@@ -61,8 +61,9 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     const minutes = Math.min(Math.max(Math.round(input.minutes) || 60, 20), 180);
     const paper = input.tool === "test" && input.paperIndex !== null ? (ctx.papers[input.paperIndex] ?? null) : null;
 
-    // Only this course's resources (and, when chosen, this chapter's) ever reach the prompt.
+    // Only this course's library and this teacher's own files (and, when chosen, this chapter's) ever reach the prompt.
     const passages = await searchCourse(db, courseId, input.tool === "ask" ? question : topic, {
+      owner: user.id,
       limit: input.tool === "ask" ? 8 : 14,
       chapterId: input.chapterId,
       instance: aiSearchBinding(),

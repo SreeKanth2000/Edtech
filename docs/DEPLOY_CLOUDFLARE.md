@@ -101,3 +101,19 @@ On Windows, `wrangler dev`/`opennextjs-cloudflare deploy` crash in the local run
 - **Code**: `npx wrangler deployments list --env production`, then `npx wrangler rollback <version-id> --env production` (or Workers & Pages → the Worker → Deployments → *Rollback*). Instant; the previous version keeps serving.
 - **Data**: D1 Time Travel keeps point-in-time restore points (7 days on Free, 30 on Paid). `npx wrangler d1 time-travel info high-achivers-production --env production` shows the current bookmark; `npx wrangler d1 time-travel restore high-achivers-production --env production --timestamp=<ISO time>` restores the whole database to that moment. Restoring is all-or-nothing, so note the current bookmark first so you can undo it.
 - **A stuck background job**: failed jobs retry 5 times with back-off, then land in `high-achivers-jobs-production-dlq` (Queues in the dashboard shows them).
+
+## Bulk-importing books into the Resource Library
+
+Large PDFs (over the 50 MB browser upload limit) go in with a script that reads
+each file name (subject, SL/HL, type, authors, edition, publisher, year),
+creates the IB Economics and IB Business Management courses if missing, uploads
+each book to R2 under a clear name, reads its text and records it in D1:
+
+```
+npx tsx --env-file=.env.local scripts/import-resources.mts "C:\path\to\folder" --env staging --dry-run   # check the plan
+npx tsx --env-file=.env.local scripts/import-resources.mts "C:\path\to\folder" --env staging
+```
+
+For production, run it with `R2_BUCKET=high-achivers-production` and `--env production`.
+Re-running replaces a book rather than duplicating it. If AI Search is set up,
+start a sync afterwards (AI Search → the instance → Sync) so it picks up the new pages.

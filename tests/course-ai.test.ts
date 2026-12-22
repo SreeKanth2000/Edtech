@@ -150,7 +150,7 @@ describe("the AI only sees the requested course", () => {
     expect(prompt).not.toContain("secret answer key");
     // The unverifiable question is dropped; the kept one carries its source.
     expect(r.content.tool === "quiz" && r.content.questions.map((q) => q.prompt)).toEqual(["What does PED measure?"]);
-    expect(r.sources).toEqual([{ resourceId: "ra", title: "Book ra", page: 1, pageLabel: "page 1", quote: "measures how responsive quantity demanded is" }]);
+    expect(r.sources).toEqual([{ resourceId: "ra", title: "Book ra", page: 1, pageLabel: "page 1", quote: "measures how responsive quantity demanded is", scope: "library" }]);
   });
 
   it("says the resources don't cover it instead of guessing", async () => {
@@ -290,25 +290,25 @@ describe("saving an edited draft", () => {
 
 describe("teacher keyword search (no AI)", () => {
   it("finds this course's ready pages, with highlighted snippets", async () => {
-    const hits = await searchResourcePages(db, "a", "price elasticity");
+    const hits = await searchResourcePages(db, "a", "price elasticity", null);
     expect(hits.map((h) => `${h.resourceId}#${h.page}`)).toEqual(["ra#1"]);
     expect(hits[0].snippet).toContain("\u0001");
     expect(hits[0]).toMatchObject({ title: "Book ra", pageLabel: "page 1", courseTitle: "A" });
   });
   it("never returns another course's pages; admins can search them all", async () => {
-    expect((await searchResourcePages(db, "a", "secret answer key")).length).toBe(0);
-    expect((await searchResourcePages(db, null, "secret answer key")).map((h) => h.courseId)).toEqual(["b"]);
+    expect((await searchResourcePages(db, "a", "secret answer key", null)).length).toBe(0);
+    expect((await searchResourcePages(db, null, "secret answer key", null)).map((h) => h.courseId)).toEqual(["b"]);
   });
   it("matches word beginnings, needs every word first, then falls back to any", async () => {
-    expect((await searchResourcePages(db, "a", "elastic")).length).toBe(1);
-    expect((await searchResourcePages(db, "a", "supply costs")).map((h) => h.page)).toEqual([2]);
-    expect((await searchResourcePages(db, "a", "supply zebra")).map((h) => h.page)).toEqual([2]);
-    expect(await searchResourcePages(db, "a", "  ")).toEqual([]);
+    expect((await searchResourcePages(db, "a", "elastic", null)).length).toBe(1);
+    expect((await searchResourcePages(db, "a", "supply costs", null)).map((h) => h.page)).toEqual([2]);
+    expect((await searchResourcePages(db, "a", "supply zebra", null)).map((h) => h.page)).toEqual([2]);
+    expect(await searchResourcePages(db, "a", "  ", null)).toEqual([]);
   });
   it("skips files that aren't ready", async () => {
-    expect((await searchResourcePages(db, "a", "draft text")).length).toBe(0);
+    expect((await searchResourcePages(db, "a", "draft text", null)).length).toBe(0);
   });
   it("search syntax in the query can't break out", async () => {
-    await expect(searchResourcePages(db, "a", 'price" OR course_id:b NEAR(')).resolves.toBeInstanceOf(Array);
+    await expect(searchResourcePages(db, "a", 'price" OR course_id:b NEAR(', null)).resolves.toBeInstanceOf(Array);
   });
 });

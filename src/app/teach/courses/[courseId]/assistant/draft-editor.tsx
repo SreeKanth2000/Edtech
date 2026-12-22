@@ -463,6 +463,13 @@ export function DraftEditor({
               <li key={i} id={`src-${i}`} className="scroll-mt-24 rounded-xl px-3 py-2 text-sm transition-colors target:bg-brand/10">
                 <span className="mr-2 inline-block min-w-5 rounded-md bg-brand/10 text-center text-[11px] font-semibold text-brand-strong">{i + 1}</span>
                 <span className="font-medium">{s.title}</span>, <span className="text-muted">{s.pageLabel}</span>
+                {s.scope && (
+                  <span
+                    className={`ml-2 rounded-full px-2 py-0.5 align-middle text-[11px] font-semibold ${s.scope === "private" ? "bg-mint/25 text-ink" : "bg-brand/10 text-brand-strong"}`}
+                  >
+                    {s.scope === "private" ? "My resources" : "Library"}
+                  </span>
+                )}
                 <blockquote className="mt-1 border-l-2 border-line pl-3 text-muted">“{s.quote}”</blockquote>
               </li>
             ))}

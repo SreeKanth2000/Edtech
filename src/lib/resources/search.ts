@@ -15,6 +15,8 @@ import { pageLabel } from "./extract";
  *     only source in local development and tests).
  * Every hit is then re-read from D1 with course_id = this course, so a stale
  * or mis-filtered index entry from another course can never reach a prompt.
+ * Within the course, only library files and the asking teacher's own private
+ * files count: another teacher's private files never reach their prompt.
  */
 
 export type Passage = {
@@ -24,7 +26,15 @@ export type Passage = {
   page: number;
   pageLabel: string;
   text: string;
+  /** "library" (the course's shared files) or "private" (the asking teacher's own). */
+  scope: "library" | "private";
 };
+
+/** Library files, plus this teacher's own private files (none when null). */
+function visibleTo(owner: string | null) {
+  const R = t.courseResources;
+  return owner ? or(eq(R.scope, "library"), and(eq(R.scope, "private"), eq(R.uploadedBy, owner))) : eq(R.scope, "library");
+}
 
 /** The minimal shape of an AI Search instance binding we rely on. */
 export type AiSearchInstance = {
@@ -80,26 +90,28 @@ async function aiSearchHits(instance: AiSearchInstance, courseId: string, query:
   }
 }
 
-async function keywordHits(db: Db, courseId: string, query: string, limit: number): Promise<Hit[]> {
+async function keywordHits(db: Db, courseId: string, query: string, limit: number, owner: string | null): Promise<Hit[]> {
   const q = toFtsQuery(query);
   if (!q) return [];
   return db.all<Hit>(sql`
     select p.resource_id as resourceId, p.page as page
     from course_resource_pages_fts
     join course_resource_pages p on p.rowid = course_resource_pages_fts.rowid
+    join course_resources r on r.id = p.resource_id
     where course_resource_pages_fts match ${q} and p.course_id = ${courseId}
+      and (r.scope = 'library' or (r.scope = 'private' and r.uploaded_by = ${owner ?? ""}))
     order by bm25(course_resource_pages_fts)
     limit ${limit}
   `);
 }
 
 /** Loads hits from D1, ONLY from this course's ready resources, in hit order. */
-async function loadPassages(db: Db, courseId: string, hits: Hit[], chapterId: string | null): Promise<Passage[]> {
+async function loadPassages(db: Db, courseId: string, hits: Hit[], chapterId: string | null, owner: string | null): Promise<Passage[]> {
   if (hits.length === 0) return [];
   const R = t.courseResources;
   const P = t.courseResourcePages;
   const rows = await db
-    .select({ resourceId: P.resourceId, page: P.page, text: P.text, title: R.title, kind: R.kind })
+    .select({ resourceId: P.resourceId, page: P.page, text: P.text, title: R.title, kind: R.kind, scope: R.scope })
     .from(P)
     .innerJoin(R, eq(R.id, P.resourceId))
     .where(
@@ -107,6 +119,7 @@ async function loadPassages(db: Db, courseId: string, hits: Hit[], chapterId: st
         eq(P.courseId, courseId),
         eq(R.courseId, courseId),
         eq(R.status, "ready"),
+        visibleTo(owner),
         // A chapter narrows to that chapter's files plus course-wide ones.
         chapterId ? or(eq(R.chapterId, chapterId), isNull(R.chapterId)) : undefined,
         inArray(P.resourceId, [...new Set(hits.map((h) => h.resourceId))]),
@@ -119,39 +132,41 @@ async function loadPassages(db: Db, courseId: string, hits: Hit[], chapterId: st
     const r = byKey.get(k);
     if (!r || seen.has(k)) return [];
     seen.add(k);
-    return [{ ...r, pageLabel: pageLabel(r.kind, r.page) }];
+    return [{ ...r, scope: r.scope === "private" ? ("private" as const) : ("library" as const), pageLabel: pageLabel(r.kind, r.page) }];
   });
 }
 
 /** When a search finds nothing for a chapter, its files' opening pages (so "a quiz on chapter 3" still has material). */
-async function chapterPages(db: Db, courseId: string, chapterId: string, limit: number): Promise<Hit[]> {
+async function chapterPages(db: Db, courseId: string, chapterId: string, limit: number, owner: string | null): Promise<Hit[]> {
   const R = t.courseResources;
   const P = t.courseResourcePages;
   return db
     .select({ resourceId: P.resourceId, page: P.page })
     .from(P)
     .innerJoin(R, eq(R.id, P.resourceId))
-    .where(and(eq(P.courseId, courseId), eq(R.chapterId, chapterId), eq(R.status, "ready")))
+    .where(and(eq(P.courseId, courseId), eq(R.chapterId, chapterId), eq(R.status, "ready"), visibleTo(owner)))
     .orderBy(R.title, P.page)
     .limit(limit);
 }
 
 /**
  * The passages of this course's resources that best match `query`, best
- * first, at most `limit`. Never returns another course's text.
+ * first, at most `limit`. Never returns another course's text, nor private
+ * files other than `owner`'s (library only when owner is null).
  */
 export async function searchCourse(
   db: Db,
   courseId: string,
   query: string,
-  opts: { limit?: number; chapterId?: string | null; instance?: AiSearchInstance | null } = {},
+  opts: { limit?: number; chapterId?: string | null; instance?: AiSearchInstance | null; owner?: string | null } = {},
 ): Promise<Passage[]> {
+  const owner = opts.owner ?? null;
   const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
   const chapterId = opts.chapterId ?? null;
   const instance = opts.instance === undefined ? aiSearchBinding() : opts.instance;
   const [semantic, keyword] = await Promise.all([
     instance ? aiSearchHits(instance, courseId, query, limit) : Promise.resolve([]),
-    keywordHits(db, courseId, query, limit * 2),
+    keywordHits(db, courseId, query, limit * 2, owner),
   ]);
   // Interleave the two lists so each contributes its best hits first.
   const merged: Hit[] = [];
@@ -160,7 +175,7 @@ export async function searchCourse(
     if (keyword[i]) merged.push(keyword[i]);
   }
   // Keep the id list small (D1 caps bound parameters per statement).
-  let passages = await loadPassages(db, courseId, merged.slice(0, 40), chapterId);
-  if (passages.length === 0 && chapterId) passages = await loadPassages(db, courseId, await chapterPages(db, courseId, chapterId, limit), chapterId);
+  let passages = await loadPassages(db, courseId, merged.slice(0, 40), chapterId, owner);
+  if (passages.length === 0 && chapterId) passages = await loadPassages(db, courseId, await chapterPages(db, courseId, chapterId, limit, owner), chapterId, owner);
   return passages.slice(0, limit);
 }

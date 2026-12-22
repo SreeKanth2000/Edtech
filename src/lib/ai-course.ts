@@ -108,7 +108,7 @@ class SourceList {
     const key = `${p.resourceId}:${p.page}:${quote}`;
     const known = this.seen.get(key);
     if (known !== undefined) return known;
-    this.list.push({ resourceId: p.resourceId, title: p.title, page: p.page, pageLabel: p.pageLabel, quote: quote.slice(0, 600) });
+    this.list.push({ resourceId: p.resourceId, title: p.title, page: p.page, pageLabel: p.pageLabel, quote: quote.slice(0, 600), scope: p.scope });
     this.seen.set(key, this.list.length - 1);
     return this.list.length - 1;
   }

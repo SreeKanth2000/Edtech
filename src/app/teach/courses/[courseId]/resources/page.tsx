@@ -9,7 +9,7 @@ import { ResourceSearch } from "@/components/resources/resource-search";
 import { ResourceTable } from "@/components/resources/resource-table";
 import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
-import { listCourseResources } from "@/lib/data/course-resources";
+import { courseLevelLabels, listCourseResources, shareableBatches } from "@/lib/data/course-resources";
 import { canManageCourseResources } from "@/lib/permissions";
 import { isR2Configured } from "@/lib/r2";
 
@@ -20,13 +20,19 @@ export default async function CourseResources({ params }: { params: Promise<{ co
   const user = await requireRole("teacher");
   const db = getDb();
   if (!(await canManageCourseResources(db, { id: user.id, role: user.role }, courseId))) notFound();
-  const [course, chapters, rows] = await Promise.all([
+  const viewer = { id: user.id, role: user.role };
+  const [course, chapters, rows, levels, batches] = await Promise.all([
     db.select({ title: t.courses.title }).from(t.courses).where(eq(t.courses.id, courseId)).get(),
     db.select({ id: t.chapters.id, title: t.chapters.title }).from(t.chapters).where(eq(t.chapters.courseId, courseId)).orderBy(asc(t.chapters.position)),
-    listCourseResources(db, courseId),
+    listCourseResources(db, courseId, viewer),
+    courseLevelLabels(db, courseId),
+    shareableBatches(db, courseId, viewer),
   ]);
   if (!course) notFound();
   const ready = rows.filter((r) => r.status === "ready").length;
+  const library = rows.filter((r) => r.scope === "library");
+  const mine = rows.filter((r) => r.scope !== "library");
+  const batchesByCourse = { [courseId]: batches };
 
   return (
     <>
@@ -35,13 +41,10 @@ export default async function CourseResources({ params }: { params: Promise<{ co
       </nav>
       <PageHeader
         title="Resources"
-        description="Textbooks, notes and slides for this course. The AI assistant answers only from what's uploaded here."
+        description="The course library and your own files. The AI assistant answers only from these, and you can share any of them with your batches."
       />
-      <Card className="mb-8">
-        <CourseUploadForm courseId={courseId} chapters={chapters} storageReady={isR2Configured()} />
-      </Card>
       <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold">Uploaded</h2>
+        <h2 className="font-display text-xl font-semibold">Search</h2>
         {rows.length > 0 && (
           <p className="text-sm text-muted">
             {ready} of {rows.length} ready for the assistant ·{" "}
@@ -52,15 +55,37 @@ export default async function CourseResources({ params }: { params: Promise<{ co
         )}
       </div>
       {ready > 0 && (
-        <div className="mb-4">
+        <div className="mb-8">
           <ResourceSearch courseId={courseId} />
         </div>
       )}
-      {rows.length ? (
-        <ResourceTable rows={rows} />
-      ) : (
-        <EmptyState title="Nothing uploaded yet" body="Upload the textbook, your notes or past slides. Once a file is read, the AI assistant can use it." />
-      )}
+
+      <section className="mb-10">
+        <div className="mb-3">
+          <h2 className="font-display text-xl font-semibold">Library</h2>
+          <p className="text-sm text-muted">Added by the admin for every teacher of this course.</p>
+        </div>
+        {library.length ? (
+          <ResourceTable rows={library} batchesByCourse={batchesByCourse} />
+        ) : (
+          <EmptyState title="The library is empty" body="Files the admin adds for this course appear here." />
+        )}
+      </section>
+
+      <section>
+        <div className="mb-3">
+          <h2 className="font-display text-xl font-semibold">My resources</h2>
+          <p className="text-sm text-muted">Only you and admins see these, and only your AI assistant uses them.</p>
+        </div>
+        <Card className="mb-4">
+          <CourseUploadForm courseId={courseId} chapters={chapters} levels={levels} storageReady={isR2Configured()} />
+        </Card>
+        {mine.length ? (
+          <ResourceTable rows={mine} batchesByCourse={batchesByCourse} />
+        ) : (
+          <EmptyState title="Nothing uploaded yet" body="Upload your notes, worksheets or past slides. Once a file is read, your AI assistant can use it." />
+        )}
+      </section>
     </>
   );
 }

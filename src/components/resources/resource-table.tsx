@@ -1,4 +1,6 @@
+import { CATEGORY, isCategory } from "@/lib/resources/categories";
 import { ResourceRowActions } from "./row-actions";
+import { ShareControl, type BatchOption, type Share } from "./share-control";
 
 export type ResourceRow = {
   id: string;
@@ -8,6 +10,10 @@ export type ResourceRow = {
   chapterTitle: string | null;
   title: string;
   kind: string;
+  category: string;
+  level: string | null;
+  /** library: shared with every teacher of the course; private: one teacher's own. */
+  scope: string;
   sizeBytes: number;
   status: string;
   pagesDone: number;
@@ -15,6 +21,9 @@ export type ResourceRow = {
   error: string | null;
   uploader: string | null;
   createdAt: Date;
+  /** Whether the viewer may replace, re-read or delete it. */
+  canEdit: boolean;
+  shares: Share[];
 };
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -32,16 +41,29 @@ const size = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)}
 const date = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 /** The resource list, shared by the teacher's course page and the admin's all-courses view. */
-export function ResourceTable({ rows, showCourse = false }: { rows: ResourceRow[]; showCourse?: boolean }) {
+export function ResourceTable({
+  rows,
+  showCourse = false,
+  batchesByCourse,
+  showOwner = false,
+}: {
+  rows: ResourceRow[];
+  showCourse?: boolean;
+  /** The batches the viewer may share each course's files with. */
+  batchesByCourse: Record<string, BatchOption[]>;
+  /** Label private files with their teacher (admin views). */
+  showOwner?: boolean;
+}) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
-      <table className="w-full min-w-[720px] text-sm">
+      <table className="w-full min-w-[880px] text-sm">
         <thead>
           <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
             <th className="px-4 py-3 font-semibold">Title</th>
             {showCourse && <th className="px-4 py-3 font-semibold">Course</th>}
             <th className="px-4 py-3 font-semibold">Uploaded</th>
             <th className="px-4 py-3 font-semibold">Status</th>
+            <th className="px-4 py-3 font-semibold">Students</th>
             <th className="px-4 py-3" />
           </tr>
         </thead>
@@ -52,6 +74,17 @@ export function ResourceTable({ rows, showCourse = false }: { rows: ResourceRow[
               <tr key={r.id} className="rise-in border-b transition-colors hover:bg-line/20 border-line last:border-0" style={{ "--i": Math.min(i, 12) } as React.CSSProperties}>
                 <td className="px-4 py-3">
                   <p className="font-medium">{r.title}</p>
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.scope === "private" ? "bg-mint/25 text-ink" : "bg-brand/10 text-brand-strong"}`}
+                    >
+                      {r.scope === "private" ? (showOwner ? `Private · ${r.uploader ?? "teacher"}` : "My resource") : "Library"}
+                    </span>
+                    {isCategory(r.category) && r.category !== "other" && (
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${CATEGORY[r.category].cls}`}>{CATEGORY[r.category].label}</span>
+                    )}
+                    {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{r.level}</span>}
+                  </p>
                   <p className="text-xs text-muted">
                     {KIND[r.kind] ?? r.kind} · {size(r.sizeBytes)}
                     {r.chapterTitle ? ` · ${r.chapterTitle}` : ""}
@@ -70,8 +103,11 @@ export function ResourceTable({ rows, showCourse = false }: { rows: ResourceRow[
                   </span>
                   {r.error && <p className="mt-1 max-w-xs text-xs text-danger">{r.error}</p>}
                 </td>
+                <td className="px-4 py-3 align-top">
+                  <ShareControl courseId={r.courseId} id={r.id} title={r.title} shares={r.shares} batches={batchesByCourse[r.courseId] ?? []} />
+                </td>
                 <td className="px-4 py-3">
-                  <ResourceRowActions courseId={r.courseId} id={r.id} title={r.title} chapterId={r.chapterId} status={r.status} />
+                  {r.canEdit && <ResourceRowActions courseId={r.courseId} id={r.id} title={r.title} chapterId={r.chapterId} status={r.status} />}
                 </td>
               </tr>
             );

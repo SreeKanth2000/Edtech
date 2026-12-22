@@ -2,16 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { extractText, getDocumentProxy } from "unpdf";
 import { getDb, t, type Db } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canManageCourseResources, type Actor } from "@/lib/permissions";
+import {
+  canEditCourseResource,
+  canManageCourseResources,
+  canShareCourseResource,
+  shareableBatchIds,
+  type Actor,
+} from "@/lib/permissions";
 import { deleteObject, deletePrefix, getObjectBytes, headObject, isR2Configured, presignUpload, putObject, R2NotConfiguredError } from "@/lib/r2";
 import { cleanPageText } from "./chunk";
 import { docxPages, ExtractError, KIND_BY_TYPE, pptxPages, txtPages } from "./extract";
 import { aiSearchBinding, indexKey, resourceIndexFolder } from "./search";
 import { searchResourcePages, type ResourceHit } from "./find";
+import { isCategory } from "./categories";
 import { isAdmin } from "@/lib/permissions";
 
 /*
@@ -51,6 +58,14 @@ async function load(db: Db, id: string) {
   return r;
 }
 
+/** The resource, when this actor may change it (admins: any; teachers: their own private files). */
+async function loadEditable(db: Db, actor: Actor, courseId: string, id: string) {
+  const r = await load(db, id);
+  if (r.courseId !== courseId) throw new UserError("Resource not found.");
+  if (!(await canEditCourseResource(db, actor, r))) throw new UserError("Only an admin can change library files. Share them with your batches instead.");
+  return r;
+}
+
 function revalidate(courseId: string) {
   revalidatePath(`/teach/courses/${courseId}/resources`);
   revalidatePath("/admin/resources/courses");
@@ -85,6 +100,8 @@ export async function startCourseUpload(input: {
   fileName: string;
   contentType: string;
   size: number;
+  category?: string;
+  level?: string | null;
 }): Promise<Result<{ id: string; uploadUrl: string }>> {
   try {
     const { db, actor } = await actorFor(input.courseId);
@@ -111,11 +128,15 @@ export async function startCourseUpload(input: {
       chapterId: input.chapterId || null,
       title,
       kind,
+      category: isCategory(input.category) ? input.category : "other",
+      level: input.level?.trim().slice(0, 20) || null,
       fileName: input.fileName.slice(0, 255),
       contentType,
       sizeBytes: input.size,
       storageKey,
       status: "uploading",
+      // An admin's upload is the course library; a teacher's is their own.
+      scope: actor.role === "admin" ? "library" : "private",
       uploadedBy: actor.id,
     });
     revalidate(input.courseId);
@@ -128,9 +149,8 @@ export async function startCourseUpload(input: {
 /** Confirms the file reached the bucket and queues it for processing. */
 export async function finishCourseUpload(courseId: string, id: string): Promise<Result> {
   try {
-    const { db } = await actorFor(courseId);
-    const r = await load(db, id);
-    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    const { db, actor } = await actorFor(courseId);
+    const r = await loadEditable(db, actor, courseId, id);
     if (r.status !== "uploading") return { ok: true };
     const head = await headObject(r.storageKey);
     if (!head) {
@@ -182,9 +202,9 @@ export async function processCourseResource(courseId: string, id: string): Promi
   const started = Date.now();
   let db: Db | null = null;
   try {
-    ({ db } = await actorFor(courseId));
-    const r = await load(db, id);
-    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    const a = await actorFor(courseId);
+    db = a.db;
+    const r = await loadEditable(db, a.actor, courseId, id);
     if (r.status === "ready" || r.status === "no_text") return { ok: true, done: true, pagesDone: r.pagesDone, pagesTotal: r.pagesTotal };
     if (r.status === "uploading") return { ok: false, error: "This file hasn't finished uploading." };
     if (r.status === "failed") return { ok: false, error: r.error ?? "Processing failed. Use Re-process to try again." };
@@ -257,9 +277,8 @@ export async function processCourseResource(courseId: string, id: string): Promi
 /** Clears the extracted text and starts again from the first page. */
 export async function reprocessCourseResource(courseId: string, id: string): Promise<Result> {
   try {
-    const { db } = await actorFor(courseId);
-    const r = await load(db, id);
-    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    const { db, actor } = await actorFor(courseId);
+    const r = await loadEditable(db, actor, courseId, id);
     if (r.status === "uploading") return { ok: false, error: "This file hasn't finished uploading." };
     await db.delete(t.courseResourcePages).where(eq(t.courseResourcePages.resourceId, id));
     if (isR2Configured()) await deletePrefix(resourceIndexFolder(courseId, id));
@@ -277,9 +296,8 @@ export async function reprocessCourseResource(courseId: string, id: string): Pro
 /** Removes the file, its page text and its AI Search pages, then asks the index to re-sync. */
 export async function deleteCourseResource(courseId: string, id: string): Promise<Result> {
   try {
-    const { db } = await actorFor(courseId);
-    const r = await load(db, id);
-    if (r.courseId !== courseId) throw new UserError("Resource not found.");
+    const { db, actor } = await actorFor(courseId);
+    const r = await loadEditable(db, actor, courseId, id);
     if (isR2Configured()) {
       await deleteObject(r.storageKey);
       await deletePrefix(resourceIndexFolder(courseId, id));
@@ -301,13 +319,72 @@ export async function searchCourseResources(courseId: string | null, query: stri
     const q = query.trim().slice(0, 200);
     if (q.length < 2) return { ok: true, hits: [] };
     if (courseId) {
-      const { db } = await actorFor(courseId);
-      return { ok: true, hits: await searchResourcePages(db, courseId, q) };
+      const { db, actor } = await actorFor(courseId);
+      return { ok: true, hits: await searchResourcePages(db, courseId, q, actor.role === "admin" ? null : actor.id) };
     }
     const user = await getCurrentUser();
     if (!user || !isAdmin({ id: user.id, role: user.role })) throw new UserError("Only admins can search every course.");
-    return { ok: true, hits: await searchResourcePages(getDb(), null, q) };
+    return { ok: true, hits: await searchResourcePages(getDb(), null, q, null) };
   } catch (err) {
     return fail(err, "Search failed. Please try again.");
+  }
+}
+
+// ---------- Sharing with students ----------
+
+/** Loads a resource this actor may share, and the batches they may share it with. */
+async function shareContext(courseId: string, id: string) {
+  const { db, actor } = await actorFor(courseId);
+  const r = await load(db, id);
+  if (r.courseId !== courseId || !(await canShareCourseResource(db, actor, r))) throw new UserError("Resource not found.");
+  const allowed = await shareableBatchIds(db, actor, courseId);
+  return { db, actor, allowed };
+}
+
+function revalidateShare(courseId: string) {
+  revalidate(courseId);
+  revalidatePath("/learn/courses", "layout");
+}
+
+/**
+ * Sets which of the actor's batches see this resource. Batches the actor
+ * doesn't control (another teacher's) keep their sharing as it is. A batch
+ * already shared keeps its on/off state.
+ */
+export async function setResourceBatches(courseId: string, id: string, batchIds: string[]): Promise<Result> {
+  try {
+    const { db, actor, allowed } = await shareContext(courseId, id);
+    const want = [...new Set(batchIds)];
+    if (want.some((b) => !allowed.includes(b))) return { ok: false, error: "You can share only with your own batches." };
+    const S = t.courseResourceShares;
+    const remove = allowed.filter((b) => !want.includes(b));
+    if (remove.length) await db.delete(S).where(and(eq(S.resourceId, id), inArray(S.batchId, remove)));
+    if (want.length) {
+      await db
+        .insert(S)
+        .values(want.map((batchId) => ({ resourceId: id, batchId, enabled: true, sharedBy: actor.id })))
+        .onConflictDoNothing();
+    }
+    revalidateShare(courseId);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Switches the resource on or off for students in the actor's shared batches, without unsharing it. */
+export async function setResourceSharingEnabled(courseId: string, id: string, enabled: boolean): Promise<Result> {
+  try {
+    const { db, allowed } = await shareContext(courseId, id);
+    if (!allowed.length) return { ok: false, error: "You don't have a batch in this course yet." };
+    const S = t.courseResourceShares;
+    await db
+      .update(S)
+      .set({ enabled })
+      .where(and(eq(S.resourceId, id), inArray(S.batchId, allowed)));
+    revalidateShare(courseId);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
   }
 }

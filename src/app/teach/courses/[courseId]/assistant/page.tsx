@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, or } from "drizzle-orm";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { Card } from "@/components/ui";
 import { getDb, t } from "@/db";
@@ -37,7 +37,14 @@ export default async function AssistantPage({
     db
       .select({ n: count() })
       .from(t.courseResources)
-      .where(and(eq(t.courseResources.courseId, courseId), eq(t.courseResources.status, "ready"))),
+      .where(
+        and(
+          eq(t.courseResources.courseId, courseId),
+          eq(t.courseResources.status, "ready"),
+          // The course library plus this teacher's own files: what the assistant can use.
+          or(eq(t.courseResources.scope, "library"), eq(t.courseResources.uploadedBy, user.id)),
+        ),
+      ),
     aiAllowance(db, user.id),
     db
       .select({ id: D.id, tool: D.tool, title: D.title, status: D.status, createdAt: D.createdAt, author: t.profiles.fullName })

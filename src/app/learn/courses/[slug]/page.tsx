@@ -7,6 +7,8 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { isEnrolled } from "@/lib/permissions";
 import { chaptersWithLessons } from "@/lib/data/courses";
+import { studentCourseResources } from "@/lib/data/course-resources";
+import { CATEGORY, isCategory } from "@/lib/resources/categories";
 import { studentAssessments, studentAttemptsWithPublishedGrades } from "@/lib/data/assessments";
 
 export const metadata: Metadata = { title: "Course" };
@@ -69,7 +71,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const kindLabel: Record<string, string> = { video: "Video", notes: "Notes", quiz: "Quiz", assignment: "Assignment" };
 
   // Published assessments for this student (RLS limits them to their batch), plus any already taken.
-  const [assessments, attempts, study] = await Promise.all([
+  const [assessments, attempts, study, resources] = await Promise.all([
     studentAssessments(db, user.id, course.id),
     studentAttemptsWithPublishedGrades(db, user.id),
     // Notes and flashcards the course's teachers published (drafts stay hidden).
@@ -78,6 +80,8 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
       .from(t.aiDrafts)
       .where(and(eq(t.aiDrafts.courseId, course.id), eq(t.aiDrafts.status, "published"), inArray(t.aiDrafts.tool, ["notes", "flashcards"])))
       .orderBy(desc(t.aiDrafts.publishedAt)),
+    // Files a teacher or admin shared with this student's batch (and hasn't switched off).
+    studentCourseResources(db, user.id, course.id),
   ]);
   const attemptBy = new Map(attempts.map((a) => [a.assessment_id, a]));
 
@@ -171,9 +175,52 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
           </ul>
         </div>
       )}
+
+      {resources.length > 0 && (
+        <div className="mt-6 rounded-2xl border border-line bg-surface">
+          <h2 className="border-b border-line px-5 py-4 font-semibold">Resources</h2>
+          <ul className="divide-y divide-line">
+            {resources.map((r, i) => (
+              <li key={r.id} className="rise-in flex flex-wrap items-center gap-3 px-5 py-3.5" style={{ "--i": Math.min(i, 10) } as React.CSSProperties}>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{r.title}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted">
+                    {isCategory(r.category) && r.category !== "other" && (
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${CATEGORY[r.category].cls}`}>{CATEGORY[r.category].label}</span>
+                    )}
+                    {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{r.level}</span>}
+                    <span>
+                      {FILE_KIND[r.kind] ?? r.kind} · {fileSize(r.sizeBytes)}
+                    </span>
+                  </p>
+                </div>
+                <div className="flex gap-1">
+                  <a
+                    href={`/api/resources/${r.id}`}
+                    target="_blank"
+                    rel="noopener"
+                    className="rounded-lg bg-brand/10 px-3 py-1.5 text-xs font-semibold text-brand-strong transition-[background-color,scale] duration-[var(--dur-ui)] ease-out hover:bg-brand/20 active:scale-95"
+                  >
+                    View
+                  </a>
+                  <a
+                    href={`/api/resources/${r.id}?download=1`}
+                    className="rounded-lg px-3 py-1.5 text-xs font-semibold text-muted transition-[background-color,color,scale] duration-[var(--dur-ui)] ease-out hover:bg-line hover:text-ink active:scale-95"
+                  >
+                    Download
+                  </a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </>
   );
 }
+
+const FILE_KIND: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "PowerPoint", txt: "Text" };
+const fileSize = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 type PublishedGrade = { final_score: number; final_max: number; published_at: string | null };
 

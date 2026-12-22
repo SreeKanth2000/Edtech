@@ -106,7 +106,7 @@ export async function deletePrefix(prefix: string) {
 }
 
 /** A URL that lets the browser view this one object inline, valid for `expiresIn` seconds. */
-export async function presignDownload(key: string, contentType: string, fileName: string, expiresIn = 300) {
+export async function presignDownload(key: string, contentType: string, fileName: string, expiresIn = 300, attachment = false) {
   const { s3, bucket } = client();
   const safe = fileName.replace(/[^\w.\- ]+/g, "_");
   return getSignedUrl(
@@ -115,7 +115,7 @@ export async function presignDownload(key: string, contentType: string, fileName
       Bucket: bucket,
       Key: key,
       ResponseContentType: contentType,
-      ResponseContentDisposition: `inline; filename="${safe}"`,
+      ResponseContentDisposition: `${attachment ? "attachment" : "inline"}; filename="${safe}"`,
     }),
     { expiresIn },
   );

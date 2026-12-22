@@ -1056,6 +1056,9 @@ export const libraryQuestions = sqliteTable(
 // ───────────── Course resources and the AI assistant ─────────────
 
 export const COURSE_RESOURCE_KINDS = ["pdf", "docx", "pptx", "txt"] as const;
+/** What a course resource is, for labels and filtering. */
+export const RESOURCE_SCOPES = ["library", "private"] as const;
+export const COURSE_RESOURCE_CATEGORIES = ["textbook", "study_guide", "revision", "workbook", "exam_practice", "answers", "other"] as const;
 export const AI_TOOLS = ["ask", "quiz", "test", "slides", "flashcards", "notes", "lesson_plan"] as const;
 export const AI_DRAFT_STATUSES = ["draft", "published"] as const;
 
@@ -1075,6 +1078,14 @@ export const courseResources = sqliteTable(
     chapterId: text("chapter_id").references(() => chapters.id, { onDelete: "set null" }),
     title: text("title").notNull(),
     kind: text("kind", { enum: COURSE_RESOURCE_KINDS }).notNull(),
+    category: text("category", { enum: COURSE_RESOURCE_CATEGORIES }).notNull().default("other"),
+    /** The course level it's for (e.g. "SL", "HL"); null when it covers all of them. */
+    level: text("level"),
+    /**
+     * library: an admin's upload, shared with every teacher of the course.
+     * private: a teacher's own upload, seen (and used by the AI assistant) only by that teacher and admins.
+     */
+    scope: text("scope", { enum: RESOURCE_SCOPES }).notNull().default("library"),
     fileName: text("file_name").notNull(),
     contentType: text("content_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
@@ -1089,7 +1100,33 @@ export const courseResources = sqliteTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("course_resources_course_idx").on(t.courseId, t.createdAt), check("cr_title", sql`length(title) between 1 and 200`)],
+  (t) => [
+    index("course_resources_course_idx").on(t.courseId, t.createdAt),
+    check("cr_title", sql`length(title) between 1 and 200`),
+    check("cr_category", inList("category", COURSE_RESOURCE_CATEGORIES)),
+    check("cr_scope", inList("scope", RESOURCE_SCOPES)),
+    index("course_resources_owner_idx").on(t.courseId, t.scope, t.uploadedBy),
+  ],
+);
+
+/**
+ * A course resource shared with students of one batch. Students see it only
+ * while `enabled`; turning it off hides it without deleting the share.
+ */
+export const courseResourceShares = sqliteTable(
+  "course_resource_shares",
+  {
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => courseResources.id, { onDelete: "cascade" }),
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => batches.id, { onDelete: "cascade" }),
+    enabled: bool("enabled").notNull().default(true),
+    sharedBy: text("shared_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.resourceId, t.batchId] }), index("course_resource_shares_batch_idx").on(t.batchId, t.enabled)],
 );
 
 /** The text of each page (PDF), slide (PPTX) or section (DOCX, TXT) of a course resource. */
@@ -1108,7 +1145,7 @@ export const courseResourcePages = sqliteTable(
 );
 
 /** A source an AI item was built from: the resource and page, with the passage quoted. */
-export type AiSource = { resourceId: string; title: string; page: number; pageLabel: string; quote: string };
+export type AiSource = { resourceId: string; title: string; page: number; pageLabel: string; quote: string; scope?: "library" | "private" };
 
 /**
  * Everything the AI assistant makes. Always a draft the teacher edits; notes

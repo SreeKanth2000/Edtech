@@ -127,7 +127,7 @@ export function AssistantForm({
         )}
         <Field label="Chapter">
           <select className={inputClass} name="chapter" value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
-            <option value="">All course resources</option>
+            <option value="">Library + my resources</option>
             {chapters.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.title}

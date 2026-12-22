@@ -333,11 +333,70 @@ export async function canUseTeacherTools(db: Db, a: Actor, courseId: string) {
 // ───────────── Course resources and the AI assistant ─────────────
 
 /**
- * course_resources: the course's teachers and admins see, upload, replace and
- * delete them, and search them. Students never do (they see only what a
- * teacher publishes from them).
+ * course_resources: the course's teachers and admins upload to a course and
+ * search it. Which files each sees comes from canSeeCourseResource.
  */
 export const canManageCourseResources = canManageCourse;
+
+export type ResourceRef = { courseId: string; scope: string; uploadedBy: string | null };
+
+/**
+ * Seeing, opening and AI use of one resource. Admins: all. A teacher of the
+ * course: its library files and their own private files, never another
+ * teacher's private ones.
+ */
+export async function canSeeCourseResource(db: Db, a: Actor, r: ResourceRef) {
+  if (isAdmin(a)) return true;
+  if (a?.role !== "teacher") return false;
+  if (r.scope !== "library" && r.uploadedBy !== a.id) return false;
+  return teaches(db, a, r.courseId);
+}
+/** Replace, re-read and delete: admins any file; a teacher only their own private files. */
+export async function canEditCourseResource(db: Db, a: Actor, r: ResourceRef) {
+  if (isAdmin(a)) return true;
+  return a?.role === "teacher" && r.scope === "private" && r.uploadedBy === a.id && (await teaches(db, a, r.courseId));
+}
+/** Sharing a resource with students: anyone who can see it (limited to shareableBatchIds). */
+export const canShareCourseResource = canSeeCourseResource;
+/** The batches an actor may share a course's resources with: admins every batch; a teacher only their own. */
+export async function shareableBatchIds(db: Db, a: Actor, courseId: string): Promise<string[]> {
+  if (!a || !isStaff(a)) return [];
+  const B = t.batches;
+  const rows = await db
+    .select({ id: B.id })
+    .from(B)
+    .where(isAdmin(a) ? eq(B.courseId, courseId) : and(eq(B.courseId, courseId), eq(B.teacherId, a.id)));
+  if (!isAdmin(a) && !(await teaches(db, a, courseId))) return [];
+  return rows.map((r) => r.id);
+}
+/**
+ * A student opens a resource only when they're enrolled in its course, their
+ * batch has it shared, and that share is switched on.
+ */
+export async function canStudentOpenResource(db: Db, a: Actor, r: { id: string; courseId: string; status: string }) {
+  if (a?.role !== "student" || r.status === "uploading" || r.status === "failed") return false;
+  const E = t.enrolments;
+  const S = t.courseResourceShares;
+  const row = await db
+    .select({ batchId: S.batchId })
+    .from(E)
+    .innerJoin(S, and(eq(S.batchId, E.batchId), eq(S.resourceId, r.id), eq(S.enabled, true)))
+    .where(and(eq(E.studentId, a.id), eq(E.courseId, r.courseId), or(isNull(E.expiresAt), gt(E.expiresAt, now()))))
+    .get();
+  return Boolean(row);
+}
+/** resources/<courseId>/<resourceId>/<file> → whether this actor may read that file. */
+async function canReadResourceFile(db: Db, a: Actor, courseId: string, resourceId: string | undefined) {
+  if (!resourceId) return false;
+  const R = t.courseResources;
+  const r = await db
+    .select({ id: R.id, courseId: R.courseId, scope: R.scope, uploadedBy: R.uploadedBy, status: R.status })
+    .from(R)
+    .where(and(eq(R.id, resourceId), eq(R.courseId, courseId)))
+    .get();
+  if (!r) return false;
+  return (await canSeeCourseResource(db, a, r)) || (await canStudentOpenResource(db, a, r));
+}
 /** The AI assistant for a course: its teachers (admins manage resources but don't generate). */
 export const canUseAiAssistant = (db: Db, a: Actor, courseId: string) => teaches(db, a, courseId);
 /** ai_drafts: edited, published or deleted by the course's teachers and admins. */
@@ -364,11 +423,12 @@ export const canViewAiUsage = (a: Actor) => isAdmin(a);
  *                             students only through links made after canReadDoubt
  *   avatars/<profileId>/…     owner writes; anyone reads
  *   library/…                 admin only (teachers get page text via search)
- *   resources/<courseId>/…    the course's teachers and admins (originals)
+ *   resources/<courseId>/<resourceId>/…  originals: whoever canSeeCourseResource, and
+ *                             students whose batch it's shared with (switched on)
  *   ai-index/…                never served: page text for Cloudflare AI Search
  */
 export async function canReadFile(db: Db, a: Actor, key: string) {
-  const [area, owner] = key.split("/");
+  const [area, owner, sub] = key.split("/");
   if (!owner) return false;
   switch (area) {
     case "notes":
@@ -384,7 +444,7 @@ export async function canReadFile(db: Db, a: Actor, key: string) {
     case "library":
       return isAdmin(a);
     case "resources":
-      return canManageCourseResources(db, a, owner);
+      return canReadResourceFile(db, a, owner, sub);
     default:
       return false;
   }

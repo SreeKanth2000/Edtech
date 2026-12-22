@@ -3,15 +3,19 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, inputClass } from "@/components/ui";
+import { CATEGORY, CATEGORY_ORDER, type ResourceCategory } from "@/lib/resources/categories";
 import { ACCEPT, titleFromFile, uploadCourseFile, type Progress } from "./upload";
 
 export function CourseUploadForm({
   courseId,
   chapters,
+  levels = [],
   storageReady,
 }: {
   courseId: string;
   chapters: { id: string; title: string }[];
+  /** The course's levels (e.g. SL, HL), when it has more than one. */
+  levels?: string[];
   storageReady: boolean;
 }) {
   const router = useRouter();
@@ -19,6 +23,8 @@ export function CourseUploadForm({
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [chapterId, setChapterId] = useState("");
+  const [category, setCategory] = useState<ResourceCategory>("textbook");
+  const [level, setLevel] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState("");
@@ -37,7 +43,7 @@ export function CourseUploadForm({
     setBusy(true);
     setError("");
     try {
-      const res = await uploadCourseFile({ courseId, chapterId: chapterId || null, title, file }, setProgress, () => {
+      const res = await uploadCourseFile({ courseId, chapterId: chapterId || null, title, file, category, level: level || null }, setProgress, () => {
         setFile(null);
         setTitle("");
         if (fileRef.current) fileRef.current.value = "";
@@ -66,7 +72,7 @@ export function CourseUploadForm({
           setDrag(false);
           pick(e.dataTransfer.files?.[0] ?? null);
         }}
-        className={`group relative flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-[border-color,background-color,scale] duration-[var(--dur-ui)] ease-out md:row-span-3 ${
+        className={`group relative flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-[border-color,background-color,scale] duration-[var(--dur-ui)] ease-out md:row-span-4 ${
           drag ? "scale-[1.01] border-brand bg-brand/5" : "border-line hover:border-brand-strong/50"
         } ${busy ? "pointer-events-none opacity-60" : ""}`}
       >
@@ -103,7 +109,28 @@ export function CourseUploadForm({
           ))}
         </select>
       </Field>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className={`grid gap-4 ${levels.length > 1 ? "sm:grid-cols-2" : ""}`}>
+        <Field label="Type">
+          <select className={inputClass} name="category" value={category} onChange={(e) => setCategory(e.target.value as ResourceCategory)} disabled={busy}>
+            {CATEGORY_ORDER.map((c) => (
+              <option key={c} value={c}>
+                {CATEGORY[c].label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {levels.length > 1 && (
+          <Field label="Level">
+            <select className={inputClass} name="level" value={level} onChange={(e) => setLevel(e.target.value)} disabled={busy}>
+              <option value="">All levels</option>
+              {levels.map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 md:col-span-2">
         <Button type="submit" disabled={busy || !storageReady || !file}>
           {busy ? "Working…" : "Upload"}
         </Button>

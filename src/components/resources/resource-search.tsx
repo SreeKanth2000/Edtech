@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { searchCourseResources } from "@/lib/resources/actions";
 import type { ResourceHit } from "@/lib/resources/find";
+import { CATEGORY, isCategory } from "@/lib/resources/categories";
 
 /*
  * A search icon that unfolds into a search field.
@@ -189,6 +190,10 @@ export function ResourceSearch({ courseId, showCourse = false }: { courseId: str
                     <span className="flex flex-wrap items-baseline justify-between gap-x-3">
                       <span className="font-medium">
                         {h.title} <span className="font-normal text-muted">· {h.pageLabel}</span>
+                        {isCategory(h.category) && h.category !== "other" && (
+                          <span className={`ml-2 rounded-full px-2 py-0.5 align-middle text-[11px] font-semibold ${CATEGORY[h.category].cls}`}>{CATEGORY[h.category].label}</span>
+                        )}
+                        {h.level && <span className="ml-1 rounded-full bg-ink/5 px-2 py-0.5 align-middle text-[11px] font-semibold">{h.level}</span>}
                       </span>
                       {showCourse && <span className="text-xs text-muted">{h.courseTitle}</span>}
                     </span>
