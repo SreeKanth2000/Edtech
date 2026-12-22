@@ -4,6 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { Card } from "@/components/ui";
 import { CourseUploadForm } from "@/components/resources/upload-form";
+import { ResourceSearch } from "@/components/resources/resource-search";
 import { ResourceTable } from "@/components/resources/resource-table";
 import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
@@ -59,6 +60,11 @@ export default async function AdminCourseResources({ searchParams }: { searchPar
         <p className="mb-6 text-sm text-muted">Pick a course to upload to it.</p>
       )}
 
+      {rows.some((r) => r.status === "ready") && (
+        <div className="mb-4">
+          <ResourceSearch key={course?.id ?? "all"} courseId={course?.id ?? null} showCourse={!course} />
+        </div>
+      )}
       {rows.length ? (
         <ResourceTable rows={rows} showCourse={!course} />
       ) : (

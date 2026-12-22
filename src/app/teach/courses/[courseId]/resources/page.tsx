@@ -5,6 +5,7 @@ import { asc, eq } from "drizzle-orm";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { Card } from "@/components/ui";
 import { CourseUploadForm } from "@/components/resources/upload-form";
+import { ResourceSearch } from "@/components/resources/resource-search";
 import { ResourceTable } from "@/components/resources/resource-table";
 import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
@@ -50,6 +51,11 @@ export default async function CourseResources({ params }: { params: Promise<{ co
           </p>
         )}
       </div>
+      {ready > 0 && (
+        <div className="mb-4">
+          <ResourceSearch courseId={courseId} />
+        </div>
+      )}
       {rows.length ? (
         <ResourceTable rows={rows} />
       ) : (

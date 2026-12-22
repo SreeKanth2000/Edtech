@@ -11,6 +11,8 @@ import { deleteObject, deletePrefix, getObjectBytes, headObject, isR2Configured,
 import { cleanPageText } from "./chunk";
 import { docxPages, ExtractError, KIND_BY_TYPE, pptxPages, txtPages } from "./extract";
 import { aiSearchBinding, indexKey, resourceIndexFolder } from "./search";
+import { searchResourcePages, type ResourceHit } from "./find";
+import { isAdmin } from "@/lib/permissions";
 
 /*
  * Course resources: upload (browser → R2 with a signed URL), then processing
@@ -288,5 +290,24 @@ export async function deleteCourseResource(courseId: string, id: string): Promis
     return { ok: true };
   } catch (err) {
     return fail(err);
+  }
+}
+
+// ---------- Search ----------
+
+/** Keyword search of one course's resources (its teachers and admins), or of every course (admins). */
+export async function searchCourseResources(courseId: string | null, query: string): Promise<Result<{ hits: ResourceHit[] }>> {
+  try {
+    const q = query.trim().slice(0, 200);
+    if (q.length < 2) return { ok: true, hits: [] };
+    if (courseId) {
+      const { db } = await actorFor(courseId);
+      return { ok: true, hits: await searchResourcePages(db, courseId, q) };
+    }
+    const user = await getCurrentUser();
+    if (!user || !isAdmin({ id: user.id, role: user.role })) throw new UserError("Only admins can search every course.");
+    return { ok: true, hits: await searchResourcePages(getDb(), null, q) };
+  } catch (err) {
+    return fail(err, "Search failed. Please try again.");
   }
 }
