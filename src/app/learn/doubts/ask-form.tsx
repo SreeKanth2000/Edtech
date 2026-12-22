@@ -12,7 +12,7 @@ import {
 import { uploadFiles, type UploadedFiles } from "@/lib/upload-client";
 import { postDoubt } from "./actions";
 
-type Course = { id: string; title: string; lessons: { id: string; title: string }[] };
+type Course = { id: string; title: string; teacher: string | null; lessons: { id: string; title: string }[] };
 
 const input = "rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
 
@@ -95,7 +95,14 @@ export function AskDoubtForm({ courses }: { courses: Course[] }) {
 
   return (
     <div className="mb-8 rounded-2xl border border-line bg-surface p-6 space-y-4">
-      <h2 className="font-semibold">Ask a doubt</h2>
+      <div>
+        <h2 className="font-semibold">Ask a doubt</h2>
+        <p className="mt-1 text-sm text-muted">
+          {course?.teacher
+            ? `Goes to ${course.teacher}, your teacher for this course.`
+            : "This course has no teacher yet. Your doubt will wait and go to them once one is assigned."}
+        </p>
+      </div>
       <div className="flex flex-wrap gap-3">
         <select
           value={courseId}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "@/components/app-link";
 import { myLessonDoubts, postDoubt, type LessonDoubt } from "@/app/learn/doubts/actions";
 
 type Doubt = LessonDoubt;
@@ -76,7 +77,13 @@ export function DoubtsPanel({
           <p className="text-sm font-medium">{d.question}</p>
           <p className="text-xs text-muted">
             {new Date(d.created_at).toLocaleDateString()} ·{" "}
-            <span className={d.status === "open" ? "text-amber-600" : "text-brand-strong"}>{d.status}</span>
+            <span className={d.status === "open" ? "font-semibold text-ink" : "text-brand-strong"}>
+              {d.status === "open" ? "Waiting" : d.status === "answered" ? "Answered" : "Closed"}
+            </span>
+            {" · "}
+            <Link href="/learn/doubts" className="text-brand-strong hover:underline">
+              Open thread
+            </Link>
           </p>
           {d.doubt_replies.map((r) => (
             <div key={r.id} className="ml-4 border-l-2 border-brand/30 pl-3">

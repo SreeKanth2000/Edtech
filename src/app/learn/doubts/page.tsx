@@ -1,34 +1,40 @@
 import type { Metadata } from "next";
-import Link from "@/components/app-link";
 import { EmptyState, PageHeader } from "@/components/app-shell";
-import { DoubtAttachments } from "@/components/doubt-attachments";
+import { DoubtThreadCard } from "@/components/doubt-thread";
+import { DoubtReplyForm } from "@/components/doubt-reply-form";
 import { requireRole } from "@/lib/auth";
 import { attachmentsFor } from "@/lib/doubt-attachments";
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { getDb, t } from "@/db";
-import { doubtsWithReplies } from "@/lib/data/doubts";
+import { doubtThreads } from "@/lib/data/doubts";
 import { AskDoubtForm } from "./ask-form";
 
 export const metadata: Metadata = { title: "Doubts" };
 
-const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
-
 export default async function DoubtsPage() {
   const user = await requireRole("student");
   const db = getDb();
+  const teacher = alias(t.profiles, "teacher");
 
-  // Only their own doubts, and the courses they're enrolled in.
+  // Only their own doubts, and only the courses they're enrolled in right now.
   const [doubts, courseList] = await Promise.all([
-    doubtsWithReplies(db, eq(t.doubts.studentId, user.id)),
+    doubtThreads(db, eq(t.doubts.studentId, user.id)),
     db
-      .select({ id: t.courses.id, title: t.courses.title })
+      .select({ id: t.courses.id, title: t.courses.title, teacherName: teacher.fullName, teacherId: t.enrolments.teacherId })
       .from(t.enrolments)
       .innerJoin(t.courses, eq(t.courses.id, t.enrolments.courseId))
-      .where(eq(t.enrolments.studentId, user.id))
+      .leftJoin(teacher, eq(teacher.id, t.enrolments.teacherId))
+      .where(
+        and(
+          eq(t.enrolments.studentId, user.id),
+          or(isNull(t.enrolments.expiresAt), gt(t.enrolments.expiresAt, new Date())),
+        ),
+      )
       .orderBy(desc(t.enrolments.createdAt)),
   ]);
 
-  // Courses the student can ask about, with their lessons for the optional lesson picker.
+  // The optional lesson picker lists each course's lessons.
   const lessons = courseList.length
     ? await db
         .select({ id: t.lessons.id, title: t.lessons.title, course_id: t.lessons.courseId })
@@ -37,92 +43,48 @@ export default async function DoubtsPage() {
         .orderBy(asc(t.lessons.position))
     : [];
   const courses = courseList.map((c) => ({
-    ...c,
+    id: c.id,
+    title: c.title,
+    teacher: c.teacherId ? c.teacherName || "your teacher" : null,
     lessons: lessons.filter((l) => l.course_id === c.id).map((l) => ({ id: l.id, title: l.title })),
   }));
 
   const files = await attachmentsFor(db, doubts.map((d) => d.id));
+  const waiting = doubts.filter((d) => d.status === "open").length;
 
   return (
     <>
       <PageHeader
         title="Doubts"
-        description="Questions you've asked your teachers."
+        description={
+          doubts.length > 0
+            ? `${waiting} waiting for an answer · ${doubts.length} in all`
+            : "Ask your teacher anything about your courses."
+        }
       />
 
       <AskDoubtForm courses={courses} />
 
-      {!doubts || doubts.length === 0 ? (
+      {doubts.length === 0 ? (
         <EmptyState
           title="No doubts yet"
           body={
             courses.length > 0
-              ? "Ask a question above, or under any lesson, and it will appear here."
-              : "Once you're enrolled in a course, you can ask your teachers questions here."
+              ? "Ask a question above, or under any lesson, and your teacher's answer will appear beside it here."
+              : "Once you're enrolled in a course, you can ask your teacher questions here."
           }
         />
       ) : (
         <ul className="space-y-4">
-          {doubts.map((d) => {
-            const course = one(d.course as { slug: string; title: string } | { slug: string; title: string }[] | null);
-            const lesson = one(d.lesson as { id: string; title: string } | { id: string; title: string }[] | null);
-            const replies = d.doubt_replies ?? [];
-
-            return (
-              <li key={d.id} className="rounded-2xl border border-line bg-surface p-5 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    {course && (
-                      <Link
-                        href={lesson ? `/learn/courses/${course.slug}/lessons/${lesson.id}` : `/learn/courses/${course.slug}`}
-                        className="text-xs text-brand-strong hover:underline"
-                      >
-                        {course.title}
-                        {lesson ? ` › ${lesson.title}` : ""}
-                      </Link>
-                    )}
-                    <p className="mt-1 font-medium whitespace-pre-wrap">{d.question}</p>
-                  </div>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      d.status === "open"
-                        ? "bg-amber-100 text-amber-700"
-                        : "bg-brand/10 text-brand-strong"
-                    }`}
-                  >
-                    {d.status}
-                  </span>
-                </div>
-                <DoubtAttachments files={files[d.id as string]} />
-                <p className="text-xs text-muted">
-                  Asked {new Date(d.created_at).toLocaleDateString()}
-                </p>
-                {replies.length > 0 && (
-                  <div className="space-y-2 border-t border-line pt-3">
-                    {replies.map((r) => {
-                      const reply = r as unknown as {
-                        id: string;
-                        body: string;
-                        created_at: string;
-                        profiles: { full_name: string }[] | { full_name: string } | null;
-                      };
-                      return (
-                        <div key={reply.id} className="ml-3 border-l-2 border-brand/30 pl-3">
-                          <p className="text-xs font-semibold text-brand-strong">
-                            {(Array.isArray(reply.profiles) ? reply.profiles[0]?.full_name : reply.profiles?.full_name) ?? "Teacher"}
-                          </p>
-                          <p className="text-sm">{reply.body}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {replies.length === 0 && (
-                  <p className="text-sm text-muted italic">No reply yet.</p>
-                )}
-              </li>
-            );
-          })}
+          {doubts.map((d) => (
+            <DoubtThreadCard
+              key={d.id}
+              d={d}
+              files={files}
+              viewer="student"
+              footer={<DoubtReplyForm doubtId={d.id} as="student" status={d.status} />}
+            />
+          ))}
         </ul>
       )}
     </>

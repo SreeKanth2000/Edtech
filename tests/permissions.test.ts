@@ -231,27 +231,54 @@ describe("assessments and answer keys", () => {
 });
 
 describe("doubts", () => {
-  const d = { studentId: "s1", courseId: "c1" };
+  // T3 also teaches C1, but S1 is assigned to T1, so S1's doubts are routed to T1 only.
+  const T3: Actor = { id: "t3", role: "teacher" };
+  const d = { studentId: "s1", courseId: "c1", teacherId: "t1" };
+  beforeAll(async () => {
+    await db.insert(t.user).values({ id: "t3", name: "t3", email: "t3@example.com" });
+    await db.insert(t.profiles).values({ id: "t3", role: "teacher" });
+    await db.insert(t.teachers).values({ profileId: "t3" });
+    await db.insert(t.courseTeachers).values({ courseId: "c1", teacherId: "t3" });
+  });
   it("only enrolled students ask, in their own name", async () => {
     expect(await p.canAskDoubt(db, S1, "c1")).toBe(true);
     expect(await p.canAskDoubt(db, S2, "c1")).toBe(false);
     expect(await p.canAskDoubt(db, T1, "c1")).toBe(false);
   });
-  it("the student and the course's staff read and reply; others don't", async () => {
+  it("the student, their assigned teacher and admins read and reply; other teachers of the course don't", async () => {
     for (const fn of [p.canReadDoubt, p.canReplyToDoubt]) {
       expect(await fn(db, S1, d)).toBe(true);
       expect(await fn(db, T1, d)).toBe(true);
       expect(await fn(db, admin, d)).toBe(true);
+      expect(await fn(db, T3, d)).toBe(false);
       expect(await fn(db, S2, d)).toBe(false);
       expect(await fn(db, T2, d)).toBe(false);
       expect(await fn(db, anon, d)).toBe(false);
     }
   });
-  it("only staff change status; only the asker attaches files", async () => {
+  it("a doubt awaiting a teacher is visible to the student and admins only", async () => {
+    const waiting = { ...d, teacherId: null };
+    expect(await p.canReadDoubt(db, S1, waiting)).toBe(true);
+    expect(await p.canReadDoubt(db, admin, waiting)).toBe(true);
+    expect(await p.canReadDoubt(db, T1, waiting)).toBe(false);
+  });
+  it("a teacher who no longer teaches the course loses the doubt", async () => {
+    expect(await p.canReadDoubt(db, T2, { ...d, teacherId: "t2" })).toBe(false);
+  });
+  it("only the assigned teacher or an admin change status; the asker or assigned teacher attach files", async () => {
     expect(await p.canUpdateDoubtStatus(db, T1, d)).toBe(true);
+    expect(await p.canUpdateDoubtStatus(db, admin, d)).toBe(true);
+    expect(await p.canUpdateDoubtStatus(db, T3, d)).toBe(false);
     expect(await p.canUpdateDoubtStatus(db, S1, d)).toBe(false);
-    expect(p.canAttachToDoubt(S1, d)).toBe(true);
-    expect(p.canAttachToDoubt(T1, d)).toBe(false);
+    expect(await p.canAttachToDoubt(db, S1, d)).toBe(true);
+    expect(await p.canAttachToDoubt(db, T1, d)).toBe(true);
+    expect(await p.canAttachToDoubt(db, T3, d)).toBe(false);
+    expect(await p.canAttachToDoubt(db, S2, d)).toBe(false);
+  });
+  it("teachers write reply files only in their own folder", async () => {
+    expect(await p.canWriteFile(db, T1, "replies/t1/u/1-a.png")).toBe(true);
+    expect(await p.canWriteFile(db, T1, "replies/t3/u/1-a.png")).toBe(false);
+    expect(await p.canWriteFile(db, S1, "replies/s1/u/1-a.png")).toBe(false);
   });
 });
 

@@ -7,7 +7,8 @@ import { DOUBT_FILE_MAX_COUNT } from "@/lib/doubt-files";
 import { verifyUploads } from "@/lib/student-uploads";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
-import { canAskDoubt } from "@/lib/permissions";
+import { canAskDoubt, canReplyToDoubt } from "@/lib/permissions";
+import { ensureStudentTeacher } from "@/lib/data/teacher-assignment";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -15,7 +16,8 @@ type Result = { ok: true } | { ok: false; error: string };
  * Posts a doubt for one of the student's courses, optionally about a lesson,
  * with files the browser has already uploaded to the student's own folder
  * in the private Cloudflare R2 bucket. Each file is checked there before it
- * is attached.
+ * is attached. The doubt goes to the student's assigned teacher for the
+ * course (or waits for one, if the course has no teacher yet).
  */
 export async function postDoubt(input: {
   courseId: string;
@@ -49,11 +51,21 @@ export async function postDoubt(input: {
     if (!checked.ok) return checked;
     const attachments = checked.rows;
 
+    const teacherId = await ensureStudentTeacher(db, user.id, input.courseId);
+
     // The doubt and its files are written together, so a doubt never loses its attachments.
     const doubtId = crypto.randomUUID();
     try {
       await db.batch([
-        db.insert(t.doubts).values({ id: doubtId, courseId: input.courseId, lessonId: input.lessonId, studentId: user.id, question }),
+        db.insert(t.doubts).values({
+          id: doubtId,
+          courseId: input.courseId,
+          lessonId: input.lessonId,
+          studentId: user.id,
+          question,
+          teacherId,
+          waitingSince: new Date(),
+        }),
         ...attachments.map((a) =>
           db.insert(t.doubtAttachments).values({
             doubtId,
@@ -70,6 +82,62 @@ export async function postDoubt(input: {
       return { ok: false, error: "Couldn't post your doubt. Please try again." };
     }
 
+    revalidatePath("/learn/doubts");
+    return { ok: true };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error(err);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/**
+ * A follow-up from the student in the same thread (text, optional files).
+ * Closed doubts take no more messages; a follow-up puts the doubt back to Waiting.
+ */
+export async function followUpDoubt(input: {
+  doubtId: string;
+  body: string;
+  uploadId: string;
+  files: { name: string; key: string }[];
+}): Promise<Result> {
+  try {
+    const user = await requireRole("student");
+    const db = getDb();
+    const actor = { id: user.id, role: user.role };
+    const body = input.body.trim();
+    if (body.length < 1) return { ok: false, error: "Write your follow-up." };
+    if (body.length > 2000) return { ok: false, error: "Keep it under 2,000 characters." };
+    if (input.files.length > DOUBT_FILE_MAX_COUNT) return { ok: false, error: `Attach up to ${DOUBT_FILE_MAX_COUNT} files.` };
+
+    const d = await db
+      .select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId, teacherId: t.doubts.teacherId, status: t.doubts.status })
+      .from(t.doubts)
+      .where(eq(t.doubts.id, input.doubtId))
+      .get();
+    if (!d || d.studentId !== user.id || !(await canReplyToDoubt(db, actor, d))) return { ok: false, error: "You can't reply to this doubt." };
+    if (d.status === "closed") return { ok: false, error: "This doubt is closed. Ask a new one instead." };
+
+    const checked = await verifyUploads(user.id, "doubts", input.uploadId, input.files);
+    if (!checked.ok) return checked;
+
+    const teacherId = d.teacherId ?? (await ensureStudentTeacher(db, user.id, d.courseId));
+    const replyId = crypto.randomUUID();
+    await db.batch([
+      db.insert(t.doubtReplies).values({ id: replyId, doubtId: input.doubtId, authorId: user.id, body }),
+      ...checked.rows.map((a) =>
+        db.insert(t.doubtAttachments).values({
+          doubtId: input.doubtId,
+          replyId,
+          storagePath: a.storage_path,
+          fileName: a.file_name,
+          contentType: a.content_type,
+          sizeBytes: a.size_bytes,
+          uploadedBy: user.id,
+        }),
+      ),
+      db.update(t.doubts).set({ status: "open", waitingSince: new Date(), teacherId }).where(eq(t.doubts.id, input.doubtId)),
+    ]);
     revalidatePath("/learn/doubts");
     return { ok: true };
   } catch (err) {

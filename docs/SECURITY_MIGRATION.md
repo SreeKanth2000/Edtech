@@ -69,9 +69,9 @@ except through these functions.
 | quiz_attempts | read | `canReadStudentWork` | ✓ |
 | assignments | read / staff writes | `canReadCourseMaterial` / `canEditCourse` | ✓ |
 | submissions | read / student submits / teacher grades | `canReadStudentWork` / `canSubmit` / `canGradeSubmission` | ✓ |
-| doubts | read / enrolled student asks / staff updates status | `canReadDoubt` / `canAskDoubt` / `canUpdateDoubtStatus` | ✓ |
-| doubt_replies | read / participants reply | `canReadDoubt` / `canReplyToDoubt` | ✓ |
-| doubt_attachments | read with doubt / student attaches own | `canReadDoubt` / `canAttachToDoubt` | ✓ |
+| doubts | read (asker, their assigned teacher, admin; since Dec 2026 other teachers of the course no longer see it) / enrolled student asks / assigned teacher or admin updates status | `canReadDoubt` / `canAskDoubt` / `canUpdateDoubtStatus` | ✓ |
+| doubt_replies | read / asker follows up, assigned teacher or admin replies | `canReadDoubt` / `canReplyToDoubt` | ✓ |
+| doubt_attachments | read with doubt / asker or assigned teacher attaches | `canReadDoubt` / `canAttachToDoubt` | ✓ |
 | batches | members read / staff manage | `canReadBatch` / `canManageBatch` | ✓ |
 | batch_members | own membership / staff manage | `inBatch` / `canManageBatch` | ✓ |
 | assessments | students read available / staff manage | `canReadAssessment` / `canEditCourse` | ✓ |
@@ -98,6 +98,7 @@ except through these functions.
 | notes: entitled read / staff write | `canReadFile` / `canWriteFile` on `notes/<courseId>/…` | ✓ |
 | submissions: owner or staff read / own upload | `submissions/<studentId>/…` | ✓ |
 | doubts: owner or staff read / own upload | `doubts/<studentId>/…` | ✓ |
+| replies (new): teachers' files on doubt answers, own folder only; students read through links made after `canReadDoubt` | `replies/<teacherId>/…` | ✓ |
 | (attempt files, already R2) | `attempts/<studentId>/…` | ✓ |
 | avatars: public read / own write | `avatars/<profileId>/…` | ✓ |
 | library (admin, already R2) | `library/…` | ✓ |

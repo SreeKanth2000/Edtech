@@ -4,7 +4,9 @@ import { and, eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, t } from "@/db";
 import { getActor } from "@/lib/auth";
-import { canEditCourse, canGradeSubmission, canReplyToDoubt, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
+import { canAttachToDoubt, canEditCourse, canGradeSubmission, canReplyToDoubt, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
+import { verifyUploads } from "@/lib/student-uploads";
+import { DOUBT_FILE_MAX_COUNT } from "@/lib/doubt-files";
 import { isStreamVideoId } from "@/lib/stream";
 import { bumpPublicCache } from "@/lib/public-cache";
 import { LESSON_KINDS } from "@/db/schema";
@@ -22,20 +24,73 @@ async function staff(): Promise<Actor> {
   return a && (a.role === "teacher" || a.role === "admin") ? a : null;
 }
 
-/** Reply to a doubt and mark it answered (participants reply; staff set status). */
-export async function replyToDoubt(doubtId: string, body: string): Promise<Result> {
+async function routedDoubt(doubtId: string) {
+  return getDb()
+    .select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId, teacherId: t.doubts.teacherId, status: t.doubts.status })
+    .from(t.doubts)
+    .where(eq(t.doubts.id, doubtId))
+    .get();
+}
+
+/**
+ * The routed teacher (or an admin) replies with text and optional files the
+ * browser uploaded to their replies folder. The doubt becomes Answered, or
+ * Closed when `close` is set.
+ */
+export async function replyToDoubt(input: {
+  doubtId: string;
+  body: string;
+  uploadId: string;
+  files: { name: string; key: string }[];
+  close?: boolean;
+}): Promise<Result> {
   const actor = await staff();
-  const text = body.trim();
+  const text = input.body.trim();
   if (!text) return { ok: false, error: "Write a reply." };
   if (text.length > 4000) return { ok: false, error: "Keep the reply under 4,000 characters." };
+  if (input.files.length > DOUBT_FILE_MAX_COUNT) return { ok: false, error: `Attach up to ${DOUBT_FILE_MAX_COUNT} files.` };
   const db = getDb();
-  const d = await db.select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId }).from(t.doubts).where(eq(t.doubts.id, doubtId)).get();
+  const d = await routedDoubt(input.doubtId);
   if (!d || !(await canReplyToDoubt(db, actor, d)) || !(await canUpdateDoubtStatus(db, actor, d))) return denied;
+  if (input.files.length > 0 && !(await canAttachToDoubt(db, actor, d))) return denied;
+
+  const checked = await verifyUploads(actor!.id, "replies", input.uploadId, input.files);
+  if (!checked.ok) return checked;
+
+  const replyId = crypto.randomUUID();
   await db.batch([
-    db.insert(t.doubtReplies).values({ doubtId, authorId: actor!.id, body: text }),
-    db.update(t.doubts).set({ status: "answered" }).where(eq(t.doubts.id, doubtId)),
+    db.insert(t.doubtReplies).values({ id: replyId, doubtId: input.doubtId, authorId: actor!.id, body: text }),
+    ...checked.rows.map((a) =>
+      db.insert(t.doubtAttachments).values({
+        doubtId: input.doubtId,
+        replyId,
+        storagePath: a.storage_path,
+        fileName: a.file_name,
+        contentType: a.content_type,
+        sizeBytes: a.size_bytes,
+        uploadedBy: actor!.id,
+      }),
+    ),
+    db
+      .update(t.doubts)
+      .set({ status: input.close ? "closed" : "answered", waitingSince: null })
+      .where(eq(t.doubts.id, input.doubtId)),
   ]);
   revalidatePath("/teach/doubts");
+  revalidatePath("/teach");
+  return { ok: true };
+}
+
+/** The routed teacher (or an admin) marks a doubt Answered or Closed without writing a reply. */
+export async function setDoubtStatus(doubtId: string, status: "answered" | "closed"): Promise<Result> {
+  if (status !== "answered" && status !== "closed") return { ok: false, error: "Choose Answered or Closed." };
+  const actor = await staff();
+  const db = getDb();
+  const d = await routedDoubt(doubtId);
+  if (!d || !(await canUpdateDoubtStatus(db, actor, d))) return denied;
+  await db.update(t.doubts).set({ status, waitingSince: null }).where(eq(t.doubts.id, doubtId));
+  revalidatePath("/teach/doubts");
+  revalidatePath("/teach");
   return { ok: true };
 }
 

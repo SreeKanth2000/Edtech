@@ -233,22 +233,34 @@ export const canReadBatch = async (db: Db, a: Actor, b: { id: string; courseId: 
 
 // ───────────── Doubts ─────────────
 
-type DoubtLike = { studentId: string; courseId: string };
+type DoubtLike = { studentId: string; courseId: string; teacherId: string | null };
 
-/** doubts / doubt_replies / doubt_attachments select: the student, staff of the course, admin. */
+/** The teacher a doubt is routed to (the student's assigned teacher for the course), while they still teach it. */
+async function isDoubtTeacher(db: Db, a: Actor, d: DoubtLike) {
+  return a?.role === "teacher" && d.teacherId === a.id && (await teaches(db, a, d.courseId));
+}
+
+/**
+ * doubts / doubt_replies / doubt_attachments select: the student who asked,
+ * the teacher it's routed to, or an admin. Other teachers of the course don't see it.
+ */
 export async function canReadDoubt(db: Db, a: Actor, d: DoubtLike) {
-  return Boolean(a) && (a!.id === d.studentId || (await canManageCourse(db, a, d.courseId)));
+  return Boolean(a) && (a!.id === d.studentId || isAdmin(a) || (await isDoubtTeacher(db, a, d)));
 }
 /** doubts insert: a student, for themself, in a course they're enrolled in. */
 export async function canAskDoubt(db: Db, a: Actor, courseId: string) {
   return a?.role === "student" && (await isEnrolled(db, a, courseId));
 }
-/** doubt_replies insert: participants (the student or staff of the course). */
+/** doubt_replies insert: the asking student (follow-ups), the routed teacher, or an admin. */
 export const canReplyToDoubt = canReadDoubt;
-/** doubts update (status): staff of the course. */
-export const canUpdateDoubtStatus = (db: Db, a: Actor, d: DoubtLike) => canManageCourse(db, a, d.courseId);
-/** doubt_attachments insert: the doubt's own student. */
-export const canAttachToDoubt = (a: Actor, d: DoubtLike) => Boolean(a) && a!.id === d.studentId;
+/** doubts update (status Answered/Closed): the routed teacher or an admin. */
+export async function canUpdateDoubtStatus(db: Db, a: Actor, d: DoubtLike) {
+  return isAdmin(a) || (await isDoubtTeacher(db, a, d));
+}
+/** doubt_attachments insert: the asking student, or the routed teacher on a reply. */
+export async function canAttachToDoubt(db: Db, a: Actor, d: DoubtLike) {
+  return Boolean(a) && (a!.id === d.studentId || (await isDoubtTeacher(db, a, d)));
+}
 
 // ───────────── Submissions ─────────────
 
@@ -293,6 +305,8 @@ export async function canUseTeacherTools(db: Db, a: Actor, courseId: string) {
  *   submissions/<studentId>/… the student uploads; they or their teachers read
  *   doubts/<studentId>/…      same
  *   attempts/<studentId>/…    same
+ *   replies/<teacherId>/…     a teacher's files on doubt replies; staff read directly,
+ *                             students only through links made after canReadDoubt
  *   avatars/<profileId>/…     owner writes; anyone reads
  *   library/…                 admin only (teachers get page text via search)
  */
@@ -306,6 +320,8 @@ export async function canReadFile(db: Db, a: Actor, key: string) {
     case "doubts":
     case "attempts":
       return canViewStudent(db, a, owner);
+    case "replies":
+      return isStaff(a);
     case "avatars":
       return true;
     case "library":
@@ -324,6 +340,8 @@ export async function canWriteFile(db: Db, a: Actor, key: string) {
     case "doubts":
     case "attempts":
       return a.role === "student" && a.id === owner;
+    case "replies":
+      return isStaff(a) && a.id === owner;
     case "avatars":
       return a.id === owner;
     case "library":

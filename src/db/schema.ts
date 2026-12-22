@@ -546,9 +546,15 @@ export const enrolments = sqliteTable(
       .references(() => courses.id, { onDelete: "cascade" }),
     source: text("source", { enum: ENROL_SOURCES }).notNull(),
     expiresAt: ts("expires_at"),
+    /** The course teacher this student is assigned to (null = awaiting a teacher). Their doubts go to this teacher. */
+    teacherId: text("teacher_id").references(() => teachers.profileId, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("enrolments_student_course").on(t.studentId, t.courseId), index("enrolments_course_idx").on(t.courseId)],
+  (t) => [
+    uniqueIndex("enrolments_student_course").on(t.studentId, t.courseId),
+    index("enrolments_course_idx").on(t.courseId),
+    index("enrolments_teacher_idx").on(t.teacherId, t.courseId),
+  ],
 );
 
 export const lessonProgress = sqliteTable(
@@ -672,9 +678,17 @@ export const doubts = sqliteTable(
     question: text("question").notNull(),
     imagePath: text("image_path"),
     status: text("status", { enum: DOUBT_STATUSES }).notNull().default("open"),
+    /** The teacher the doubt is routed to: the student's assigned teacher for the course (null = awaiting one). */
+    teacherId: text("teacher_id").references(() => teachers.profileId, { onDelete: "set null" }),
+    /** When the student last asked or followed up without an answer since; null once answered or closed. */
+    waitingSince: ts("waiting_since"),
     createdAt: createdAt(),
   },
-  (t) => [index("doubts_course_idx").on(t.courseId, t.status, t.createdAt), index("doubts_student_idx").on(t.studentId)],
+  (t) => [
+    index("doubts_course_idx").on(t.courseId, t.status, t.createdAt),
+    index("doubts_student_idx").on(t.studentId),
+    index("doubts_teacher_idx").on(t.teacherId, t.status, t.waitingSince),
+  ],
 );
 
 export const doubtReplies = sqliteTable(
@@ -700,6 +714,8 @@ export const doubtAttachments = sqliteTable(
     doubtId: text("doubt_id")
       .notNull()
       .references(() => doubts.id, { onDelete: "cascade" }),
+    /** Set when the file belongs to a reply or follow-up rather than the question itself. */
+    replyId: text("reply_id").references(() => doubtReplies.id, { onDelete: "cascade" }),
     storagePath: text("storage_path").notNull().unique(),
     fileName: text("file_name").notNull(),
     contentType: text("content_type").notNull(),

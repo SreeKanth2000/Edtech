@@ -9,7 +9,7 @@ import { attachmentsFor } from "@/lib/doubt-attachments";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { teacherCourses } from "@/lib/data/courses";
-import { doubtsWithReplies } from "@/lib/data/doubts";
+import { doubtThreads, sortForTeacher } from "@/lib/data/doubts";
 
 export const metadata: Metadata = { title: "Teacher dashboard" };
 
@@ -40,11 +40,12 @@ export default async function TeacherDashboard() {
           .innerJoin(t.assignments, eq(t.assignments.id, t.submissions.assignmentId))
           .innerJoin(t.lessons, eq(t.lessons.id, t.assignments.lessonId))
           .where(and(isNull(t.submissions.gradedAt), inArray(t.lessons.courseId, myCourseIds))),
+        // Unanswered doubts from this teacher's own students.
         db
           .select({ n: count() })
           .from(t.doubts)
-          .where(and(eq(t.doubts.status, "open"), inArray(t.doubts.courseId, myCourseIds))),
-        doubtsWithReplies(db, and(eq(t.doubts.status, "open"), inArray(t.doubts.courseId, myCourseIds))!, 5),
+          .where(and(eq(t.doubts.status, "open"), eq(t.doubts.teacherId, user.id), inArray(t.doubts.courseId, myCourseIds))),
+        doubtThreads(db, and(eq(t.doubts.status, "open"), eq(t.doubts.teacherId, user.id), inArray(t.doubts.courseId, myCourseIds))!, 50),
         // Test and quiz attempts whose result isn't published yet.
         db
           .select({ id: t.assessmentAttempts.id })
@@ -55,10 +56,10 @@ export default async function TeacherDashboard() {
       ]);
   const toGrade = ungraded[0]?.n ?? 0;
   const openDoubts = openCount[0]?.n ?? 0;
-  const latestDoubts = allOpen;
+  // Oldest unanswered first: the ones that have waited longest.
+  const latestDoubts = sortForTeacher(allOpen).slice(0, 5);
   const doubtFiles = await attachmentsFor(db, latestDoubts.map((d) => d.id));
   const testsToMark = attempts.length;
-  const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
 
 
   return (
@@ -68,11 +69,11 @@ export default async function TeacherDashboard() {
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="My courses" value={courses.length} index={0} />
         <StatCard label="Submissions to grade" index={1} value={(toGrade ?? 0) + testsToMark} note={testsToMark > 0 ? `incl. ${testsToMark} test${testsToMark === 1 ? "" : "s"} to mark` : undefined} />
-        <StatCard label="Open doubts" value={openDoubts ?? 0} index={2} />
+        <StatCard label="Unanswered doubts" value={openDoubts ?? 0} index={2} note={openDoubts > 0 ? "From your students" : undefined} />
       </div>
 
       <div className="mt-10 mb-4 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xl font-semibold">Open doubts</h2>
+        <h2 className="text-xl font-semibold">Waiting for your answer</h2>
         {(openDoubts ?? 0) > 0 && (
           <Link href="/teach/doubts" className="text-sm font-semibold text-brand-strong hover:underline">
             Reply to doubts →
@@ -80,22 +81,21 @@ export default async function TeacherDashboard() {
         )}
       </div>
       {!latestDoubts || latestDoubts.length === 0 ? (
-        <EmptyState title="No open doubts" body="When students ask a question, it shows up here." />
+        <EmptyState title="All caught up" body="When one of your students asks a question, it shows up here." />
       ) : (
         <ul className="space-y-3">
           {latestDoubts.map((d) => {
-            const course = one(d.course as { title: string } | { title: string }[] | null);
-            const lesson = one(d.lesson as { title: string } | { title: string }[] | null);
-            const student = one(d.student as { profile: unknown } | { profile: unknown }[] | null);
-            const profile = one(student?.profile as { full_name: string } | { full_name: string }[] | null);
+            const last = d.messages.at(-1);
             return (
               <li key={d.id} className="rounded-2xl border border-line bg-surface p-5 space-y-2">
                 <p className="text-xs text-muted">
-                  {profile?.full_name || "Student"} · {course?.title ?? "Course"}
-                  {lesson ? ` › ${lesson.title}` : ""} · {new Date(d.created_at).toLocaleDateString()}
+                  {d.student.name} · {d.course.title}
+                  {d.lesson ? ` › ${d.lesson.title}` : ""} · waiting since{" "}
+                  {new Date(d.waiting_since ?? d.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}
                 </p>
                 <p className="font-medium whitespace-pre-wrap line-clamp-3">{d.question}</p>
-                <DoubtAttachments files={doubtFiles[d.id as string]} />
+                {last?.by === "student" && <p className="text-sm text-muted line-clamp-2">Follow-up: {last.body}</p>}
+                <DoubtAttachments files={doubtFiles.byDoubt[d.id]} />
                 <Link href="/teach/doubts" className="inline-block text-xs font-semibold text-brand-strong hover:underline">
                   Reply
                 </Link>

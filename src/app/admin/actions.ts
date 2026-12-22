@@ -1,11 +1,12 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
 import { ROLES, type Role } from "@/db/schema";
+import { assignWaitingStudents, ensureStudentTeacher, reassignStudentTeacher, releaseTeacher } from "@/lib/data/teacher-assignment";
 
 /*
  * Admin writes the browser used to make straight to Supabase. Each checks the
@@ -70,7 +71,11 @@ export async function assignTeacher(teacherId: string, courseId: string): Promis
     if (teacher?.role !== "teacher") return { ok: false, error: "That person isn't a teacher." };
     await db.insert(t.teachers).values({ profileId: teacherId }).onConflictDoNothing();
     await db.insert(t.courseTeachers).values({ teacherId, courseId }).onConflictDoNothing();
+    // Students who were waiting for a teacher in this course get one now.
+    await assignWaitingStudents(db, courseId);
     revalidatePath("/admin/teachers");
+    revalidatePath(`/admin/courses/${courseId}`);
+    revalidatePath("/admin");
     return { ok: true };
   });
 }
@@ -82,8 +87,11 @@ export async function setRole(userId: string, role: string): Promise<Result> {
     const me = await requireRole("admin");
     if (userId === me.id && role !== "admin") return { ok: false, error: "You can't remove your own admin role." };
     const db = getDb();
+    const before = await db.select({ role: t.profiles.role }).from(t.profiles).where(eq(t.profiles.id, userId)).get();
     await db.update(t.profiles).set({ role: role as Role }).where(eq(t.profiles.id, userId));
     if (role === "teacher") await db.insert(t.teachers).values({ profileId: userId }).onConflictDoNothing();
+    // Someone who stops teaching leaves their courses; their students move to the other teachers (or wait).
+    if (before?.role === "teacher" && role !== "teacher") await releaseTeacher(db, userId);
     revalidatePath("/admin/users");
     revalidatePath("/admin/teachers");
     return { ok: true };
@@ -100,3 +108,46 @@ export async function promoteToTeacher(email: string): Promise<Result & { name?:
   });
 }
 
+
+/**
+ * Enrols a student (found by email) in a course, e.g. after an offline payment,
+ * and assigns them a teacher of that course.
+ */
+export async function enrolStudent(courseId: string, email: string): Promise<Result & { waiting?: boolean }> {
+  return run(async () => {
+    const db = getDb();
+    const course = await db.select({ id: t.courses.id }).from(t.courses).where(eq(t.courses.id, courseId)).get();
+    if (!course) return { ok: false, error: "Course not found." };
+    const u = await db
+      .select({ id: t.user.id, role: t.profiles.role })
+      .from(t.user)
+      .innerJoin(t.profiles, eq(t.profiles.id, t.user.id))
+      .where(eq(sql`lower(${t.user.email})`, email.trim().toLowerCase()))
+      .get();
+    if (!u) return { ok: false, error: "No account with that email. Ask the student to sign up first." };
+    if (u.role !== "student") return { ok: false, error: "That account isn't a student." };
+    await db.insert(t.students).values({ profileId: u.id }).onConflictDoNothing();
+    const existing = await db
+      .select({ id: t.enrolments.id })
+      .from(t.enrolments)
+      .where(and(eq(t.enrolments.studentId, u.id), eq(t.enrolments.courseId, courseId)))
+      .get();
+    if (existing) return { ok: false, error: "That student is already enrolled in this course." };
+    await db.insert(t.enrolments).values({ studentId: u.id, courseId, source: "admin" });
+    const teacherId = await ensureStudentTeacher(db, u.id, courseId);
+    revalidatePath(`/admin/courses/${courseId}`);
+    revalidatePath("/admin");
+    return { ok: true, waiting: !teacherId };
+  });
+}
+
+/** Moves a student to another teacher of the course; their unclosed doubts go with them. */
+export async function reassignStudent(courseId: string, studentId: string, teacherId: string): Promise<Result> {
+  return run(async () => {
+    const res = await reassignStudentTeacher(getDb(), studentId, courseId, teacherId);
+    if (!res.ok) return res;
+    revalidatePath(`/admin/courses/${courseId}`);
+    revalidatePath("/admin");
+    return { ok: true };
+  });
+}

@@ -6,18 +6,26 @@ import { deleteObject, getObjectBytes, headObject, presignDownload } from "@/lib
 /*
  * Files students upload from their dashboard (doubt attachments, handwritten
  * test answers) live in the private Cloudflare R2 bucket under
- *   {area}/{student_id}/{upload_id}/{n}-{file name}     (area: doubts | attempts)
+ *   {area}/{user_id}/{upload_id}/{n}-{file name}     (area: doubts | attempts | replies)
+ * doubts and attempts are students' own folders; replies holds the files
+ * teachers attach to their answers on doubts.
  * The browser uploads with a short-lived signed URL from the server, the
  * server then checks each object before attaching it, and viewers get
  * short-lived signed links only after lib/permissions has allowed the row.
  */
 
-export type UploadArea = "doubts" | "tests";
+export type UploadArea = "doubts" | "tests" | "replies";
 
 export const UPLOAD_RULES: Record<UploadArea, { types: Record<string, string>; maxBytes: number; maxCount: number; prefix: string }> = {
   doubts: { types: DOUBT_FILE_TYPES, maxBytes: DOUBT_FILE_MAX_BYTES, maxCount: DOUBT_FILE_MAX_COUNT, prefix: "doubts" },
   tests: { types: ANSWER_FILE_TYPES, maxBytes: ANSWER_FILE_MAX_BYTES, maxCount: ANSWER_FILE_MAX_COUNT, prefix: "attempts" },
+  replies: { types: DOUBT_FILE_TYPES, maxBytes: DOUBT_FILE_MAX_BYTES, maxCount: DOUBT_FILE_MAX_COUNT, prefix: "replies" },
 };
+
+/** Who may upload to each area: students to their own folders, teachers and admins to replies. */
+export function canUploadTo(area: UploadArea, role: string) {
+  return area === "replies" ? role === "teacher" || role === "admin" : role === "student";
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,7 +36,7 @@ export function uploadFolder(userId: string, area: UploadArea, uploadId: string)
 export type StoredFile = { storage_path: string; file_name: string; content_type: string; size_bytes: number };
 
 /**
- * Checks that each uploaded object is in this student's folder for this
+ * Checks that each uploaded object is in this user's folder for this
  * upload, with an allowed type and size. Bad objects are deleted.
  */
 export async function verifyUploads(
