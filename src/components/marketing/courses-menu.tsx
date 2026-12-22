@@ -65,6 +65,8 @@ export function CoursesMenuTrigger({ className = "", children }: { className?: s
  * never jumps); a subject morphs into its page's title (React ViewTransition).
  * On phones it is a bottom sheet with the same stagger. Escape, an outside
  * click, the trigger again or navigating all close it, folding it back up.
+ * Scrolling the page (or the trigger leaving the screen) closes the card too;
+ * the sheet follows a downward swipe and closes past a threshold.
  */
 export function CoursesMenu({ programmes }: { programmes: MenuProgramme[] }) {
   const { open, trigger } = useMenuState();
@@ -137,6 +139,7 @@ export function CoursesMenu({ programmes }: { programmes: MenuProgramme[] }) {
   function playClose() {
     const el = card.current;
     const done = () => {
+      if (el) gsap.set(el, { clearProps: "y" });
       setMounted(false);
       setActive(null);
       lenis?.start();
@@ -179,6 +182,78 @@ export function CoursesMenu({ programmes }: { programmes: MenuProgramme[] }) {
       window.removeEventListener("pointerdown", onDown);
     };
   }, [open, trigger]);
+
+  // Desktop card: scrolling the page, or its trigger leaving the screen, folds it away.
+  useEffect(() => {
+    if (!open || !mounted || sheet.current) return;
+    const start = lenis ? lenis.scroll : window.scrollY;
+    const check = (y: number) => {
+      if (Math.abs(y - start) > 24) store.close();
+    };
+    const offLenis = lenis?.on("scroll", (l) => check(l.scroll));
+    const onNative = () => check(window.scrollY); // no Lenis (reduced motion, touch)
+    window.addEventListener("scroll", onNative, { passive: true });
+    let io: IntersectionObserver | undefined;
+    if (trigger && "IntersectionObserver" in window) {
+      io = new IntersectionObserver(([e]) => {
+        if (e && !e.isIntersecting) store.close();
+      });
+      io.observe(trigger);
+    }
+    return () => {
+      offLenis?.();
+      window.removeEventListener("scroll", onNative);
+      io?.disconnect();
+    };
+  }, [open, mounted, lenis, trigger]);
+
+  // Phone sheet: drag it down from the top to close; a short drag springs back.
+  useEffect(() => {
+    const el = card.current;
+    if (!open || !mounted || !sheet.current || !el) return;
+    let startY = 0;
+    let startT = 0;
+    let dy = 0;
+    let dragging = false;
+    const onStart = (e: TouchEvent) => {
+      dragging = el.scrollTop <= 0;
+      startY = e.touches[0].clientY;
+      startT = performance.now();
+      dy = 0;
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!dragging) return;
+      dy = e.touches[0].clientY - startY;
+      if (dy <= 0) {
+        // Swiping up: let the sheet's own list scroll.
+        gsap.set(el, { y: 0 });
+        return;
+      }
+      e.preventDefault();
+      gsap.set(el, { y: dy });
+      gsap.set(backdrop.current, { opacity: Math.max(0, 1 - dy / (el.offsetHeight || 1)) });
+    };
+    const onEnd = () => {
+      if (!dragging || dy <= 0) return;
+      dragging = false;
+      const fast = dy / Math.max(performance.now() - startT, 1) > 0.6;
+      if (dy > 90 || fast) store.close();
+      else {
+        gsap.to(el, { y: 0, duration: DUR.panel, ease: "back.out(1.6)" });
+        gsap.to(backdrop.current, { opacity: 1, duration: DUR.fast, ease: EASE.out });
+      }
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd);
+    el.addEventListener("touchcancel", onEnd);
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }, [open, mounted]);
 
   // Programme rows: the chosen one opens, the previous one closes in the same beat.
   const choose = (id: string) => {

@@ -6,9 +6,33 @@ import { gsap, hasFinePointer, SPRING, springValue, useGSAP, type SpringConfig }
 type Setter = (value: number) => void;
 import { bootFlags } from "./site-status";
 
-const RADIUS = 80; // px around the element where the pull starts
-const PULL = 0.3; // element follows 30% of the pointer offset
-const LABEL_EXTRA = 0.15; // its label moves 15% more
+const RADIUS = 28; // px around the element where the pull starts (only when the cursor is close)
+const PULL = 0.14; // element follows 14% of the pointer offset
+const LABEL_EXTRA = 0.08; // its label moves 8% more
+const MAX_SHIFT = 8; // px: the button never moves further than this
+const MAX_LABEL = 3; // px: nor its label
+const GAP_SHARE = 0.4; // and never more than 40% of the gap to a neighbouring element (room left for the spring-back wobble)
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+/** Free space around `rect` before it would touch the other children of its row (or the row's parent). */
+function roomAround(el: HTMLElement, rect: { left: number; top: number; right: number; bottom: number }) {
+  const room = { left: MAX_SHIFT, right: MAX_SHIFT, up: MAX_SHIFT, down: MAX_SHIFT };
+  const parent = el.parentElement;
+  if (!parent) return room;
+  for (const sib of Array.from(parent.children)) {
+    if (sib === el || !(sib instanceof HTMLElement)) continue;
+    const o = sib.getBoundingClientRect();
+    if (!o.width || !o.height) continue;
+    const sameRow = o.bottom > rect.top && o.top < rect.bottom;
+    const sameCol = o.right > rect.left && o.left < rect.right;
+    if (sameRow && o.right <= rect.left) room.left = Math.min(room.left, (rect.left - o.right) * GAP_SHARE);
+    if (sameRow && o.left >= rect.right) room.right = Math.min(room.right, (o.left - rect.right) * GAP_SHARE);
+    if (sameCol && o.bottom <= rect.top) room.up = Math.min(room.up, (rect.top - o.bottom) * GAP_SHARE);
+    if (sameCol && o.top >= rect.bottom) room.down = Math.min(room.down, (o.top - rect.bottom) * GAP_SHARE);
+  }
+  return room;
+}
 
 /**
  * Magnetic pull (spec §13). Wrap a button or link; mark its inner label with
@@ -65,10 +89,12 @@ export function Magnetic({ children, className = "" }: { children: React.ReactNo
         if (Math.hypot(outsideX, outsideY) > RADIUS) return release();
         engaged = true;
         spring = SPRING.snappy;
-        toX(dx * PULL);
-        toY(dy * PULL);
-        lX(dx * LABEL_EXTRA);
-        lY(dy * LABEL_EXTRA);
+        // Capped, and never into a neighbouring button (measured from the resting position).
+        const room = roomAround(el, { left, top, right: left + r.width, bottom: top + r.height });
+        toX(clamp(dx * PULL, -room.left, room.right));
+        toY(clamp(dy * PULL, -room.up, room.down));
+        lX(clamp(dx * LABEL_EXTRA, -MAX_LABEL, MAX_LABEL));
+        lY(clamp(dy * LABEL_EXTRA, -MAX_LABEL, MAX_LABEL));
       };
 
       window.addEventListener("pointermove", onMove, { passive: true });
