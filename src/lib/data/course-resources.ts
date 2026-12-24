@@ -1,6 +1,8 @@
 import "server-only";
 import { and, desc, eq, gt, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { visibleInCourse } from "@/lib/resources/visibility";
+import { canShareCourseResource, shareableBatchIds } from "@/lib/permissions";
+import type { Role } from "@/db/schema";
 import { t, type Db } from "@/db";
 import type { ResourceRow } from "@/components/resources/resource-table";
 import { getCatalogue } from "@/lib/programmes";
@@ -77,15 +79,15 @@ export async function listCourseResources(
   // Sharing, a few ids at a time (D1 caps bound parameters per statement).
   const S = t.courseResourceShares;
   const B = t.batches;
-  const shares: { resourceId: string; batchId: string; name: string; enabled: boolean }[] = [];
+  const shares: { resourceId: string; batchId: string; name: string; enabled: boolean; teacherId: string | null }[] = [];
   for (let i = 0; i < rows.length; i += 80) {
     const ids = rows.slice(i, i + 80).map((r) => r.id);
     shares.push(
       ...(await db
-        .select({ resourceId: S.resourceId, batchId: S.batchId, name: B.name, enabled: S.enabled })
+        .select({ resourceId: S.resourceId, batchId: S.batchId, name: B.name, enabled: S.enabled, teacherId: B.teacherId })
         .from(S)
         .innerJoin(B, eq(B.id, S.batchId))
-        .where(and(inArray(S.resourceId, ids), courseId ? eq(B.courseId, courseId) : undefined))
+        .where(inArray(S.resourceId, ids))
         .orderBy(B.name)),
     );
   }
@@ -93,7 +95,10 @@ export async function listCourseResources(
     ...r,
     uploader: r.uploader || null,
     canEdit: admin || (r.scope === "private" && uploadedBy === viewer.id),
-    shares: shares.filter((s) => s.resourceId === r.id).map(({ batchId, name, enabled }) => ({ batchId, name, enabled })),
+    // Every batch it's shared with, in any course (batch names carry the course); "mine" ones this viewer controls.
+    shares: shares
+      .filter((s) => s.resourceId === r.id)
+      .map(({ batchId, name, enabled, teacherId }) => ({ batchId, name, enabled, mine: admin || teacherId === viewer.id })),
   }));
 }
 
@@ -104,7 +109,55 @@ export async function shareableBatches(db: Db, courseId: string, viewer: { id: s
     .select({ id: B.id, name: B.name })
     .from(B)
     .where(viewer.role === "admin" ? eq(B.courseId, courseId) : and(eq(B.courseId, courseId), eq(B.teacherId, viewer.id)))
-    .orderBy(B.name);
+    .orderBy(B.number);
+}
+
+export type ShareTarget = {
+  courseId: string;
+  course: string;
+  batches: { id: string; name: string; shared: boolean; enabled: boolean }[];
+};
+
+/**
+ * Where a viewer may share a resource: each course it belongs to (its own, or
+ * one its library tags reach) that the viewer teaches (admins: every course),
+ * with the viewer's batches there. The course being worked in comes first.
+ */
+export async function shareTargets(db: Db, viewer: { id: string; role: string }, resourceId: string, firstCourseId?: string): Promise<ShareTarget[]> {
+  const actor = { id: viewer.id, role: viewer.role as Role };
+  const candidates =
+    viewer.role === "admin"
+      ? await db.select({ id: t.courses.id, title: t.courses.title }).from(t.courses)
+      : await db
+          .select({ id: t.courses.id, title: t.courses.title })
+          .from(t.courseTeachers)
+          .innerJoin(t.courses, eq(t.courses.id, t.courseTeachers.courseId))
+          .where(eq(t.courseTeachers.teacherId, viewer.id));
+  const shared = new Map(
+    (
+      await db
+        .select({ batchId: t.courseResourceShares.batchId, enabled: t.courseResourceShares.enabled })
+        .from(t.courseResourceShares)
+        .where(eq(t.courseResourceShares.resourceId, resourceId))
+    ).map((r) => [r.batchId, r.enabled]),
+  );
+  const out: ShareTarget[] = [];
+  for (const c of candidates) {
+    if (!(await canShareCourseResource(db, actor, resourceId, c.id))) continue;
+    const ids = await shareableBatchIds(db, actor, c.id);
+    if (ids.length === 0) continue;
+    const batches = await db
+      .select({ id: t.batches.id, name: t.batches.name })
+      .from(t.batches)
+      .where(inArray(t.batches.id, ids))
+      .orderBy(t.batches.number);
+    out.push({
+      courseId: c.id,
+      course: c.title,
+      batches: batches.map((b) => ({ ...b, shared: shared.has(b.id), enabled: shared.get(b.id) ?? false })),
+    });
+  }
+  return out.sort((a, b) => Number(b.courseId === firstCourseId) - Number(a.courseId === firstCourseId) || a.course.localeCompare(b.course));
 }
 
 /**
@@ -116,8 +169,19 @@ export async function studentCourseResources(db: Db, studentId: string, courseId
   const S = t.courseResourceShares;
   const E = t.enrolments;
   return db
-    .selectDistinct({ id: R.id, title: R.title, kind: R.kind, category: R.category, level: R.level, sizeBytes: R.sizeBytes, createdAt: R.createdAt })
+    .selectDistinct({
+      id: R.id,
+      title: R.title,
+      kind: R.kind,
+      category: R.category,
+      level: R.level,
+      sizeBytes: R.sizeBytes,
+      createdAt: R.createdAt,
+      // Its chapter here when it's this course's own file; otherwise the library's unit tag.
+      chapter: sql<string | null>`case when ${R.courseId} = ${courseId} then ${t.chapters.title} else ${R.unit} end`,
+    })
     .from(R)
+    .leftJoin(t.chapters, eq(t.chapters.id, R.chapterId))
     .innerJoin(S, and(eq(S.resourceId, R.id), eq(S.enabled, true)))
     .innerJoin(E, and(eq(E.batchId, S.batchId), eq(E.studentId, studentId), eq(E.courseId, courseId), or(isNull(E.expiresAt), gt(E.expiresAt, new Date()))))
     // The batch is in this course; the file may come from another course's library (tag match).

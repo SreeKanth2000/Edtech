@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { desc, eq } from "drizzle-orm";
+import { statusLabel } from "@/lib/labels";
 import { getDb, t } from "@/db";
 
 export const metadata: Metadata = { title: "Orders" };
@@ -68,7 +69,7 @@ export default async function AdminOrders() {
                   <td className="px-5 py-3 font-medium">₹{amount.toFixed(0)}</td>
                   <td className="px-5 py-3">
                     <span className={`text-xs font-semibold rounded-full px-2.5 py-0.5 ${STATUS_STYLES[o.status] ?? ""}`}>
-                      {o.status}
+                      {statusLabel(o.status)}
                     </span>
                   </td>
                   <td className="px-5 py-3 text-muted hidden lg:table-cell">

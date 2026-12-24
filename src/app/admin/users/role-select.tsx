@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { statusLabel } from "@/lib/labels";
 import { setRole } from "@/app/admin/actions";
 
 const ROLES = ["student", "teacher", "admin"];
@@ -29,7 +30,7 @@ export function RoleSelect({ userId, current }: { userId: string; current: strin
         className="rounded-lg border border-line bg-bg px-2 py-1 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-brand disabled:opacity-50"
       >
         {ROLES.map((r) => (
-          <option key={r} value={r}>{r}</option>
+          <option key={r} value={r}>{statusLabel(r)}</option>
         ))}
       </select>
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}

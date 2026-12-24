@@ -5,6 +5,8 @@ import { requireRole } from "@/lib/auth";
 import { getDb } from "@/db";
 import { teacherCourses } from "@/lib/data/courses";
 import { teacherCourseCounts } from "@/lib/data/roster";
+import { getCatalogue } from "@/lib/programmes";
+import { courseContext } from "@/lib/course-label";
 
 export const metadata: Metadata = { title: "My courses" };
 
@@ -18,7 +20,7 @@ const STATUS_STYLE: Record<string, string> = {
 export default async function TeacherCourses() {
   const user = await requireRole("teacher");
   const db = getDb();
-  const [courses, counts] = await Promise.all([teacherCourses(db, user.id), teacherCourseCounts(db, user.id)]);
+  const [courses, counts, cat] = await Promise.all([teacherCourses(db, user.id), teacherCourseCounts(db, user.id), getCatalogue()]);
 
   return (
     <>
@@ -39,9 +41,9 @@ export default async function TeacherCourses() {
                 <div className="min-w-0">
                   <p className="font-semibold truncate">{c!.title}</p>
                   <p className="text-sm text-muted">
-                    {c!.qualification_id ?? c!.subject}
+                    {courseContext(cat, c!) || c!.subject}
                     {" · "}
-                    {counts.students.get(c!.id) ?? 0} student{(counts.students.get(c!.id) ?? 0) === 1 ? "" : "s"}
+                    {counts.students.get(c!.id) ?? 0} of your student{(counts.students.get(c!.id) ?? 0) === 1 ? "" : "s"}
                     {(counts.doubts.get(c!.id) ?? 0) > 0 && (
                       <>
                         {" · "}

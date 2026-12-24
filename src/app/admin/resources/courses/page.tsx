@@ -8,7 +8,7 @@ import { ResourceSearch } from "@/components/resources/resource-search";
 import { ResourceTable } from "@/components/resources/resource-table";
 import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
-import { courseLevels, listCourseResources, shareableBatches } from "@/lib/data/course-resources";
+import { courseLevels, listCourseResources } from "@/lib/data/course-resources";
 import { isR2Configured } from "@/lib/r2";
 import { getCatalogue } from "@/lib/programmes";
 import { tagOptions } from "@/lib/resources/tag-options";
@@ -36,8 +36,6 @@ export default async function AdminCourseResources({ searchParams }: { searchPar
   const tags = tagOptions(catalogue);
 
   // Batches to share with, for every course on screen.
-  const courseIds = course ? [course.id] : [...new Set(rows.map((r) => r.courseId))];
-  const batchesByCourse = Object.fromEntries(await Promise.all(courseIds.map(async (id) => [id, await shareableBatches(db, id, viewer)] as const)));
 
   return (
     <>
@@ -83,7 +81,7 @@ export default async function AdminCourseResources({ searchParams }: { searchPar
       )}
       <ResourceFilterBar options={tags} />
       {rows.length ? (
-        <ResourceTable rows={rows} showCourse={!course} showOwner batchesByCourse={batchesByCourse} tags={tags} editTags shareCourseId={course?.id} />
+        <ResourceTable rows={rows} showCourse={!course} showOwner tags={tags} editTags shareCourseId={course?.id} />
       ) : Object.values(filters).some(Boolean) ? (
         <EmptyState title="Nothing matches these filters" body="Try another subject or level, or clear the filters." />
       ) : (

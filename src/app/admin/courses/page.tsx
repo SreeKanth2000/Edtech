@@ -5,6 +5,9 @@ import { requireRole } from "@/lib/auth";
 import { desc } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { CreateCourseForm } from "./create-course-form";
+import { getCatalogue } from "@/lib/programmes";
+import { courseContext } from "@/lib/course-label";
+import { statusLabel } from "@/lib/labels";
 
 export const metadata: Metadata = { title: "Courses" };
 
@@ -20,9 +23,10 @@ export default async function AdminCourses() {
   const db = await getDb();
 
   const courses = await db
-    .select({ id: t.courses.id, title: t.courses.title, qualificationId: t.courses.qualificationId, pricePaise: t.courses.pricePaise, status: t.courses.status })
+    .select({ id: t.courses.id, title: t.courses.title, offeringId: t.courses.offeringId, level: t.courses.level, pricePaise: t.courses.pricePaise, status: t.courses.status })
     .from(t.courses)
     .orderBy(desc(t.courses.createdAt));
+  const cat = await getCatalogue();
 
   return (
     <>
@@ -38,7 +42,7 @@ export default async function AdminCourses() {
           <thead className="border-b border-line bg-line/30">
             <tr>
               <th className="px-5 py-3 text-left font-semibold">Title</th>
-              <th className="px-5 py-3 text-left font-semibold hidden sm:table-cell">Qualification</th>
+              <th className="px-5 py-3 text-left font-semibold hidden sm:table-cell">Subject page</th>
               <th className="px-5 py-3 text-left font-semibold hidden md:table-cell">Price</th>
               <th className="px-5 py-3 text-left font-semibold">Status</th>
               <th className="px-5 py-3"></th>
@@ -50,13 +54,13 @@ export default async function AdminCourses() {
                 <td className="px-5 py-3 font-medium">
                   <Link href={`/admin/courses/${c.id}`} className="hover:underline">{c.title}</Link>
                 </td>
-                <td className="px-5 py-3 text-muted hidden sm:table-cell">{c.qualificationId ?? "—"}</td>
+                <td className="px-5 py-3 text-muted hidden sm:table-cell">{courseContext(cat, c) || "Not linked to a subject page"}</td>
                 <td className="px-5 py-3 text-muted hidden md:table-cell">
                   {c.pricePaise > 0 ? `₹${(c.pricePaise / 100).toFixed(0)}` : "Free"}
                 </td>
                 <td className="px-5 py-3">
                   <span className={`text-xs font-semibold rounded-full px-2.5 py-0.5 ${STATUS_STYLES[c.status] ?? ""}`}>
-                    {c.status}
+                    {statusLabel(c.status)}
                   </span>
                 </td>
                 <td className="px-5 py-3 text-right">

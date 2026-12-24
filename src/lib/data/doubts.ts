@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import { t } from "@/db";
@@ -18,6 +18,8 @@ export type DoubtThread = {
   waiting_since: string | null;
   course: { id: string; slug: string; title: string };
   lesson: { id: string; title: string } | null;
+  /** The student's batch in the course ("IB Economics HL – Batch 1"); null while they wait for one. */
+  batch: string | null;
   student: { id: string; name: string };
   /** The teacher it's routed to; null while the student awaits a teacher. */
   teacher: { id: string; name: string } | null;
@@ -51,12 +53,15 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
       student_name: studentProfile.fullName,
       teacher_id: D.teacherId,
       teacher_name: teacherProfile.fullName,
+      batch: t.batches.name,
     })
     .from(D)
     .innerJoin(t.courses, eq(t.courses.id, D.courseId))
     .leftJoin(t.lessons, eq(t.lessons.id, D.lessonId))
     .innerJoin(studentProfile, eq(studentProfile.id, D.studentId))
     .leftJoin(teacherProfile, eq(teacherProfile.id, D.teacherId))
+    .leftJoin(t.enrolments, and(eq(t.enrolments.studentId, D.studentId), eq(t.enrolments.courseId, D.courseId)))
+    .leftJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
     .where(where)
     .orderBy(desc(D.createdAt))
     .limit(limit);
@@ -84,6 +89,7 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
     waiting_since: r.waiting_since ? r.waiting_since.toISOString() : null,
     course: r.course,
     lesson: r.lesson_id ? { id: r.lesson_id, title: r.lesson_title ?? "" } : null,
+    batch: r.batch ?? null,
     student: { id: r.student_id, name: r.student_name || "Student" },
     teacher: r.teacher_id ? { id: r.teacher_id, name: r.teacher_name || "Your teacher" } : null,
     messages: replies

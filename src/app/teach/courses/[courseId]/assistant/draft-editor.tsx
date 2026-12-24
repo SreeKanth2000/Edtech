@@ -7,6 +7,7 @@ import { Button, inputClass } from "@/components/ui";
 import type { AiSource } from "@/db/schema";
 import type { DraftContent } from "@/lib/ai-course";
 import { deleteDraft, saveDraft, saveDraftToQuizBuilder, setDraftPublished } from "./actions";
+import { statusLabel } from "@/lib/labels";
 import { TOOL_INFO } from "./tools";
 
 export type DraftView = {
@@ -166,7 +167,7 @@ function Body({ content, set }: { content: DraftContent; set: (c: DraftContent) 
                     value={q.marks}
                     onChange={(e) => L.update(i, { marks: Math.max(1, Number(e.target.value) || 1) })}
                   />
-                  <span className="self-center text-xs text-muted">marks · {q.type.replace("_", " ")}</span>
+                  <span className="self-center text-xs text-muted">marks · {statusLabel(q.type)}</span>
                 </div>
                 <textarea aria-label="Question" className={area} value={q.prompt} onChange={(e) => L.update(i, { prompt: e.target.value })} />
                 {q.type === "mcq" &&
@@ -441,7 +442,7 @@ export function DraftEditor({
                   })
                 }
               >
-                Save as a draft {draft.tool}
+                Save as a draft {draft.tool === "test" ? "test" : "quiz"}
               </Button>
             </>
           ) : (

@@ -31,6 +31,7 @@ import { searchResourcePages, type ResourceHit } from "./find";
 import { isCategory } from "./categories";
 import { resourceMetadata, type TaggedResource } from "./metadata";
 import { isAdmin } from "@/lib/permissions";
+import { shareTargets, type ShareTarget } from "@/lib/data/course-resources";
 import { enqueue } from "@/lib/jobs/queue";
 
 /*
@@ -370,42 +371,77 @@ function revalidateShare(courseId: string) {
   revalidatePath("/learn/courses", "layout");
 }
 
-/**
- * Sets which of the actor's batches see this resource. Batches the actor
- * doesn't control (another teacher's) keep their sharing as it is. A batch
- * already shared keeps its on/off state.
- */
+/** Shares or unshares in one course: only the actor's batches change; a batch already shared keeps its on/off state. */
+async function applyBatches(courseId: string, id: string, batchIds: string[]) {
+  const { db, actor, allowed } = await shareContext(courseId, id);
+  const want = [...new Set(batchIds)];
+  if (want.some((b) => !allowed.includes(b))) throw new UserError("You can share only with your own batches.");
+  const S = t.courseResourceShares;
+  const remove = allowed.filter((b) => !want.includes(b));
+  if (remove.length) await db.delete(S).where(and(eq(S.resourceId, id), inArray(S.batchId, remove)));
+  if (want.length) {
+    await db
+      .insert(S)
+      .values(want.map((batchId) => ({ resourceId: id, batchId, enabled: true, sharedBy: actor.id })))
+      .onConflictDoNothing();
+  }
+  revalidateShare(courseId);
+}
+
+/** Sets which of the actor's batches in one course see this resource. */
 export async function setResourceBatches(courseId: string, id: string, batchIds: string[]): Promise<Result> {
   try {
-    const { db, actor, allowed } = await shareContext(courseId, id);
-    const want = [...new Set(batchIds)];
-    if (want.some((b) => !allowed.includes(b))) return { ok: false, error: "You can share only with your own batches." };
-    const S = t.courseResourceShares;
-    const remove = allowed.filter((b) => !want.includes(b));
-    if (remove.length) await db.delete(S).where(and(eq(S.resourceId, id), inArray(S.batchId, remove)));
-    if (want.length) {
-      await db
-        .insert(S)
-        .values(want.map((batchId) => ({ resourceId: id, batchId, enabled: true, sharedBy: actor.id })))
-        .onConflictDoNothing();
-    }
-    revalidateShare(courseId);
+    await applyBatches(courseId, id, batchIds);
     return { ok: true };
   } catch (err) {
     return fail(err);
   }
 }
 
-/** Switches the resource on or off for students in the actor's shared batches, without unsharing it. */
+/**
+ * The courses (and the actor's batches in each) this resource can be shared
+ * with, the course being worked in first. Used by the Share panel.
+ */
+export async function loadShareTargets(courseId: string, id: string): Promise<{ ok: true; targets: ShareTarget[] } | { ok: false; error: string }> {
+  try {
+    const { db, actor } = await shareContext(courseId, id);
+    return { ok: true, targets: await shareTargets(db, actor, id, courseId) };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Saves the Share panel: for each course listed, exactly these of the actor's batches see the resource. */
+export async function saveResourceShares(id: string, picks: { courseId: string; batchIds: string[] }[]): Promise<Result> {
+  try {
+    for (const p of picks) await applyBatches(p.courseId, id, p.batchIds);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/**
+ * Switches the resource on or off for students in every batch the actor
+ * shared it with (any course), without unsharing it.
+ */
 export async function setResourceSharingEnabled(courseId: string, id: string, enabled: boolean): Promise<Result> {
   try {
-    const { db, allowed } = await shareContext(courseId, id);
-    if (!allowed.length) return { ok: false, error: "You don't have a batch in this course yet." };
+    const { db, actor } = await shareContext(courseId, id);
     const S = t.courseResourceShares;
+    const B = t.batches;
+    const mine = (
+      await db
+        .select({ batchId: S.batchId })
+        .from(S)
+        .innerJoin(B, eq(B.id, S.batchId))
+        .where(and(eq(S.resourceId, id), isAdmin(actor) ? undefined : eq(B.teacherId, actor.id)))
+    ).map((r) => r.batchId);
+    if (!mine.length) return { ok: false, error: "It isn't shared with any of your batches yet." };
     await db
       .update(S)
       .set({ enabled })
-      .where(and(eq(S.resourceId, id), inArray(S.batchId, allowed)));
+      .where(and(eq(S.resourceId, id), inArray(S.batchId, mine)));
     revalidateShare(courseId);
     return { ok: true };
   } catch (err) {

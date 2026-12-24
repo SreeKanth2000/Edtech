@@ -5,6 +5,8 @@ import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
+import { getCatalogue } from "@/lib/programmes";
+import { courseContext } from "@/lib/course-label";
 import { teaches } from "@/lib/permissions";
 import { teacherRoster } from "@/lib/data/roster";
 import { mobileForInput, SYLLABUSES } from "@/lib/profile-fields";
@@ -38,7 +40,7 @@ export default async function TeacherCourse({
   // Only a teacher assigned to this course.
   if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
   const course = await db
-    .select({ title: t.courses.title, status: t.courses.status, qualification: t.courses.qualificationId, subject: t.courses.subject })
+    .select({ title: t.courses.title, status: t.courses.status, subject: t.courses.subject, offeringId: t.courses.offeringId, level: t.courses.level })
     .from(t.courses)
     .where(eq(t.courses.id, courseId))
     .get();
@@ -78,7 +80,7 @@ export default async function TeacherCourse({
         <Link href="/teach/courses" className="hover:text-ink">← My courses</Link>
       </nav>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <PageHeader title={course.title} description={[course.qualification, course.subject].filter(Boolean).join(" · ")} />
+        <PageHeader title={course.title} description={courseContext(await getCatalogue(), course) || course.subject} />
         <div className="flex shrink-0 items-center gap-3">
           <span className={`mt-2 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[course.status] ?? ""}`}>
             {course.status}
@@ -170,7 +172,7 @@ export default async function TeacherCourse({
                     on ? "border-brand-strong bg-brand-strong text-brand-ink" : "border-line bg-surface text-muted hover:border-brand-strong/40 hover:text-ink"
                   }`}
                 >
-                  {b.name} <span className={on ? "opacity-80" : "text-muted"}>· {b.students}</span>
+                  {b.name} <span className={on ? "opacity-80" : "text-muted"}>· {b.students} student{b.students === 1 ? "" : "s"}</span>
                 </Link>
               );
             })}
@@ -213,12 +215,12 @@ export default async function TeacherCourse({
                         <div className="h-1.5 w-20 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${s.name}'s progress`}>
                           <div className="h-full origin-left rounded-full bg-brand-strong" style={{ transform: `scaleX(${pct / 100})` }} />
                         </div>
-                        <span className="tabular-nums text-xs text-muted">{s.completed}/{lessons}</span>
+                        <span className="tabular-nums text-xs text-muted">{s.completed} of {lessons} lessons</span>
                       </div>
                     </td>
                     <td className="hidden px-5 py-3 tabular-nums sm:table-cell">
                       {s.quizPercent == null ? <span className="text-muted">—</span> : `${s.quizPercent}%`}
-                      {s.quizCount > 0 && <span className="ml-1 text-xs text-muted">({s.quizCount})</span>}
+                      {s.quizCount > 0 && <span className="ml-1 text-xs text-muted">over {s.quizCount} quiz{s.quizCount === 1 ? "" : "zes"}</span>}
                     </td>
                     <td className="px-5 py-3 text-center tabular-nums">
                       {s.waitingDoubts ? (

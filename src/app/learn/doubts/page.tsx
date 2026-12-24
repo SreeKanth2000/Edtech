@@ -12,7 +12,8 @@ import { AskDoubtForm } from "./ask-form";
 
 export const metadata: Metadata = { title: "Doubts" };
 
-export default async function DoubtsPage() {
+export default async function DoubtsPage({ searchParams }: { searchParams: Promise<{ course?: string; lesson?: string }> }) {
+  const { course: initialCourse, lesson: initialLesson } = await searchParams;
   const user = await requireRole("student");
   const db = getDb();
   const teacher = alias(t.profiles, "teacher");
@@ -65,7 +66,7 @@ export default async function DoubtsPage() {
         }
       />
 
-      <AskDoubtForm courses={courses} />
+      <AskDoubtForm courses={courses} initialCourseId={initialCourse} initialLessonId={initialLesson} />
 
       {doubts.length === 0 ? (
         <EmptyState

@@ -10,6 +10,8 @@ import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { CourseDetailsForm, CourseStatusButton, type ListingOption } from "./course-forms";
 import { getCatalogue } from "@/lib/programmes";
 import { AddBatchForm, BatchRow, BatchSelect, EnrolStudentForm } from "./student-forms";
+import { courseBatchBase } from "@/lib/data/batches";
+import { batchName } from "@/lib/batch-names";
 
 export const metadata: Metadata = { title: "Edit course" };
 
@@ -51,14 +53,17 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
       .where(and(eq(t.doubts.courseId, courseId), eq(t.doubts.status, "open")))
       .groupBy(t.doubts.studentId),
     db
-      .select({ id: t.batches.id, name: t.batches.name, teacherId: t.batches.teacherId, students: count(t.enrolments.id) })
+      .select({ id: t.batches.id, name: t.batches.name, number: t.batches.number, teacherId: t.batches.teacherId, students: count(t.enrolments.id) })
       .from(t.batches)
       .leftJoin(t.enrolments, eq(t.enrolments.batchId, t.batches.id))
       .where(eq(t.batches.courseId, courseId))
-      .groupBy(t.batches.id, t.batches.name, t.batches.teacherId)
-      .orderBy(asc(t.batches.name)),
+      .groupBy(t.batches.id, t.batches.name, t.batches.number, t.batches.teacherId)
+      .orderBy(asc(t.batches.number)),
   ]);
   const enrolled = students.length;
+  // The batch new students join: the latest one taught by a course teacher (as pickBatch).
+  const teacherIdSet = new Set(teacherRows.map((x) => x.id));
+  const currentBatchId = [...batchRows].reverse().find((b) => b.teacherId && teacherIdSet.has(b.teacherId))?.id ?? null;
   // Every programme · board · subject · level, for linking the course to its public subject page.
   const cat = await getCatalogue();
   const nameOf = <T extends { id: string; name: string }>(list: T[], id: string) => list.find((x) => x.id === id)?.name ?? id;
@@ -141,7 +146,7 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
               <ol className="space-y-1 text-sm">
                 {sections.map((s, i) => (
                   <li key={s.id}>
-                    {i + 1}. {s.title} <span className="text-xs text-muted">({s.lessons.length})</span>
+                    {i + 1}. {s.title} <span className="text-xs text-muted">· {s.lessons.length} lesson{s.lessons.length === 1 ? "" : "s"}</span>
                   </li>
                 ))}
               </ol>
@@ -158,21 +163,21 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
       <section className="mt-6 rounded-2xl border border-line bg-surface p-6 space-y-4">
         <div>
           <h2 className="font-semibold">
-            Batches <span className="text-xs font-normal text-muted">· {batchRows.length}</span>
+            Batches <span className="text-xs font-normal text-muted">· {batchRows.length} batch{batchRows.length === 1 ? "" : "es"}</span>
           </h2>
           <p className="text-sm text-muted">
-            Each batch has one teacher, who answers its students&apos; doubts and grades their work. New students join the smallest batch.
+            Each batch has one teacher, who answers its students&apos; doubts and grades their work. Names come from the course, and new students join the latest batch that has a teacher.
           </p>
         </div>
         {batchRows.length > 0 && (
           <ul className="divide-y divide-line">
             {batchRows.map((b) => (
-              <BatchRow key={`${b.id}:${b.name}:${b.teacherId}`} courseId={courseId} batch={b} teachers={courseTeachers} />
+              <BatchRow key={`${b.id}:${b.name}:${b.teacherId}`} courseId={courseId} batch={b} current={b.id === currentBatchId} teachers={courseTeachers} />
             ))}
           </ul>
         )}
         <div className="max-w-2xl">
-          <AddBatchForm courseId={courseId} teachers={courseTeachers} />
+          <AddBatchForm courseId={courseId} nextName={batchName(await courseBatchBase(db, courseId), (batchRows.at(-1)?.number ?? 0) + 1)} teachers={courseTeachers} />
         </div>
       </section>
 

@@ -45,7 +45,8 @@ vi.mock("@/lib/ai-course", async (importOriginal) => ({
 const P = await import("@/lib/permissions");
 const { searchCourse } = await import("@/lib/resources/search");
 const { listCourseResources, studentCourseResources } = await import("@/lib/data/course-resources");
-const { updateLibraryTags } = await import("@/lib/resources/actions");
+const { updateLibraryTags, loadShareTargets } = await import("@/lib/resources/actions");
+const { shareTargets } = await import("@/lib/data/course-resources");
 const { runAssistant } = await import("@/app/teach/courses/[courseId]/assistant/actions");
 const { resourceMetadata, tagsFromFileName } = await import("@/lib/resources/metadata");
 const { eq, and } = await import("drizzle-orm");
@@ -111,7 +112,10 @@ beforeAll(async () => {
     { courseId: "bm", teacherId: "t-bm" },
     { courseId: "igcse", teacherId: "t-ig" },
   ]);
-  await db.insert(t.batches).values({ id: "b-sl", courseId: "econ-sl", name: "SL A", teacherId: "t-sl" });
+  await db.insert(t.batches).values([
+    { id: "b-sl", courseId: "econ-sl", name: "IB Economics SL – Batch 1", number: 1, teacherId: "t-sl" },
+    { id: "b-hl", courseId: "econ-hl", name: "IB Economics HL – Batch 1", number: 1, teacherId: "t-hl" },
+  ]);
   await db.insert(t.enrolments).values({ studentId: "s-sl", courseId: "econ-sl", source: "admin", batchId: "b-sl" });
 
   await book("all", { programmeId: "ib", boardId: "ib", subjectId: "economics" }, "IB economics: price elasticity of demand for SL and HL.");
@@ -212,6 +216,20 @@ describe("sharing a tagged book with another course's students", () => {
     expect(await P.canStudentOpenResource(db, student, { id: "all", status: "ready" })).toBe(true);
     expect((await studentCourseResources(db, "s-sl", "econ-sl")).map((r) => r.id)).toEqual(["all"]);
     await db.delete(t.courseResourceShares);
+  });
+
+  it("the Share panel lists only courses the file belongs to and the viewer teaches, the current course first", async () => {
+    const view = (r: Awaited<ReturnType<typeof shareTargets>>) => r.map((c) => [c.courseId, c.batches.map((b) => b.name)]);
+    expect(view(await shareTargets(db, admin, "all", "econ-hl"))).toEqual([
+      ["econ-hl", ["IB Economics HL – Batch 1"]],
+      ["econ-sl", ["IB Economics SL – Batch 1"]],
+    ]);
+    expect(view(await shareTargets(db, admin, "hl", "econ-hl"))).toEqual([["econ-hl", ["IB Economics HL – Batch 1"]]]);
+    expect(view(await shareTargets(db, tSl, "all", "econ-sl"))).toEqual([["econ-sl", ["IB Economics SL – Batch 1"]]]);
+    expect(await shareTargets(db, tIg, "all")).toEqual([]); // IGCSE course: the IB book doesn't reach it
+    current = tSl;
+    expect((await loadShareTargets("econ-sl", "hl")).ok).toBe(false);
+    expect(await loadShareTargets("econ-sl", "all")).toMatchObject({ ok: true, targets: [{ courseId: "econ-sl" }] });
   });
 });
 

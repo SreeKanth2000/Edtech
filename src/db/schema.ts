@@ -859,7 +859,10 @@ export const batches = sqliteTable(
     courseId: text("course_id")
       .notNull()
       .references(() => courses.id, { onDelete: "cascade" }),
+    /** Built from the course (src/lib/batch-names.ts): "IB Economics HL – Batch 1". */
     name: text("name").notNull(),
+    /** 1, 2, 3… within the course; the highest taught one is the current batch new students join. */
+    number: integer("number").notNull().default(0),
     /** The teacher of this batch (one of the course's teachers); null until an admin or a new course teacher takes it. */
     teacherId: text("teacher_id").references(() => teachers.profileId, { onDelete: "set null" }),
     createdAt: createdAt(),

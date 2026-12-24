@@ -5,6 +5,9 @@ import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
+import { alias } from "drizzle-orm/sqlite-core";
+import { getCatalogue } from "@/lib/programmes";
+import { courseContext } from "@/lib/course-label";
 import { isEnrolled } from "@/lib/permissions";
 import { chaptersWithLessons } from "@/lib/data/courses";
 import { studentCourseResources } from "@/lib/data/course-resources";
@@ -39,13 +42,21 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const C = t.courses;
 
   const course = await db
-    .select({ id: C.id, title: C.title, subject: C.subject, qualification_id: C.qualificationId, description: C.description })
+    .select({ id: C.id, title: C.title, subject: C.subject, offeringId: C.offeringId, level: C.level, description: C.description })
     .from(C)
     .where(and(eq(C.slug, slug), eq(C.status, "published")))
     .get();
   if (!course) notFound();
   // Not enrolled (or expired) → 404, so nothing about the course leaks.
   if (!(await isEnrolled(db, { id: user.id, role: user.role }, course.id))) notFound();
+  const teacher = alias(t.profiles, "teacher");
+  const mine = await db
+    .select({ batch: t.batches.name, teacher: teacher.fullName })
+    .from(t.enrolments)
+    .innerJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
+    .leftJoin(teacher, eq(teacher.id, t.batches.teacherId))
+    .where(and(eq(t.enrolments.studentId, user.id), eq(t.enrolments.courseId, course.id)))
+    .get();
 
   const [chapters, progress] = await Promise.all([
     chaptersWithLessons(db, course.id),
@@ -92,13 +103,13 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
       <PageHeader
         title={course.title}
         morph={`course-${slug}`}
-        description={course.qualification_id ?? course.subject}
+        description={[courseContext(await getCatalogue(), course) || course.subject, mine?.batch, mine?.teacher ? `Teacher: ${mine.teacher}` : null].filter(Boolean).join(" · ")}
       />
 
       {/* Progress bar */}
       <div className="mb-8 rounded-2xl border border-line bg-surface p-5">
         <div className="mb-2 flex justify-between text-sm">
-          <span className="font-medium">{completedLessons} / {totalLessons} lessons complete</span>
+          <span className="font-medium">{completedLessons} of {totalLessons} lessons complete</span>
           <span className="font-semibold text-brand-strong">{pct}%</span>
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-line">
@@ -192,7 +203,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                     )}
                     {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{levelLabel(r.level)}</span>}
                     <span>
-                      {FILE_KIND[r.kind] ?? r.kind} · {fileSize(r.sizeBytes)}
+                      {r.chapter || "Whole course"} · {FILE_KIND[r.kind] ?? "File"} · {fileSize(r.sizeBytes)}
                     </span>
                   </p>
                 </div>
@@ -229,5 +240,5 @@ type PublishedGrade = { final_score: number; final_max: number; published_at: st
 /** The mark once the teacher has published it (RLS hides unpublished grades). */
 function resultLabel(grade: unknown): string {
   const g = (Array.isArray(grade) ? grade[0] : grade) as PublishedGrade | null | undefined;
-  return g?.published_at ? `${Number(g.final_score)} / ${Number(g.final_max)}` : "Submitted · results pending";
+  return g?.published_at ? `${Number(g.final_score)} of ${Number(g.final_max)} marks` : "Submitted · results pending";
 }

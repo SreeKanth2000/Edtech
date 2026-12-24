@@ -1,3 +1,4 @@
+import { kindLabel } from "@/lib/assessment-kinds";
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
@@ -69,7 +70,7 @@ export default async function AssessmentEditor({
       // Only this teacher's own students' attempts (their batches).
       .where(and(eq(T.assessmentAttempts.assessmentId, assessmentId), taughtBy(db, user.id, T.assessmentAttempts.studentId, T.assessments.courseId)))
       .orderBy(desc(T.assessmentAttempts.submittedAt)),
-    db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(eq(T.batches.courseId, courseId)).orderBy(asc(T.batches.name)),
+    db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(and(eq(T.batches.courseId, courseId), eq(T.batches.teacherId, user.id))).orderBy(asc(T.batches.number)),
   ]);
   const attempts = attemptRows.map((r) => ({
     id: r.id,
@@ -96,7 +97,7 @@ export default async function AssessmentEditor({
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <PageHeader
           title={a.title}
-          description={`${a.kind === "test" ? "Test" : "Quiz"} · ${chapter?.title ?? ""} · ${batch?.name ?? "All enrolled students"}`}
+          description={`${kindLabel(a.kind)} · ${chapter?.title ?? "Whole course"} · ${batch?.name ?? "All batches of this course"}`}
         />
         <StatusToggle courseId={courseId} assessmentId={assessmentId} status={a.status as "draft" | "published"} />
       </div>

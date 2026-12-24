@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, count, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { t } from "@/db";
 import { brand } from "@/config/brand";
 import { sendEmail } from "@/lib/email";
+import { batchBase, batchName } from "@/lib/batch-names";
 
 /*
  * Students are grouped into batches per course (a course is one programme +
@@ -13,10 +14,11 @@ import { sendEmail } from "@/lib/email";
  * doubts are routed there (doubts.teacher_id, kept in sync here) and only
  * that teacher sees the student's progress, grading and personal details.
  *
- * New enrolments join the course batch with the fewest students (ties: the
- * teacher with fewer students overall). A course with teachers but no batch
- * gets one for its least-busy teacher. A course with no teacher leaves the
- * student waiting and emails the admins.
+ * Batches are named after their course and numbered ("IB Economics HL –
+ * Batch 1"). New enrolments join the course's current batch: the
+ * highest-numbered one taught by a course teacher. A course with teachers but
+ * no taught batch gets a new one for its least-busy teacher. A course with no
+ * teacher leaves the student waiting and emails the admins.
  */
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -58,57 +60,90 @@ async function leastBusyTeacher(db: Db, courseId: string, except?: string) {
   return ids[0];
 }
 
-/** "Batch A", "Batch B", … the first letter name not used in this course. */
-async function nextBatchName(db: Db, courseId: string) {
-  const used = new Set((await db.select({ name: t.batches.name }).from(t.batches).where(eq(t.batches.courseId, courseId))).map((r) => r.name));
-  for (let i = 0; ; i++) {
-    const label = i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
-    if (!used.has(`Batch ${label}`)) return `Batch ${label}`;
-  }
+/** "IB Economics HL": the course part of its batch names (src/lib/batch-names.ts). */
+export async function courseBatchBase(db: Db, courseId: string): Promise<string> {
+  const course = await db
+    .select({ title: t.courses.title, level: t.courses.level, offeringId: t.courses.offeringId })
+    .from(t.courses)
+    .where(eq(t.courses.id, courseId))
+    .get();
+  if (!course) return "Course";
+  const o = course.offeringId
+    ? await db
+        .select({
+          programmeId: t.offerings.programmeId,
+          programmeName: t.programmes.name,
+          boardShortName: t.boards.shortName,
+          subjectName: t.subjects.name,
+          levels: t.offerings.levels,
+        })
+        .from(t.offerings)
+        .innerJoin(t.programmes, eq(t.programmes.id, t.offerings.programmeId))
+        .innerJoin(t.boards, eq(t.boards.id, t.offerings.boardId))
+        .innerJoin(t.subjects, eq(t.subjects.id, t.offerings.subjectId))
+        .where(eq(t.offerings.id, course.offeringId))
+        .get()
+    : undefined;
+  const programmeBoards = o
+    ? (
+        await db
+          .selectDistinct({ id: t.offerings.boardId })
+          .from(t.offerings)
+          .where(and(eq(t.offerings.programmeId, o.programmeId), eq(t.offerings.active, true)))
+      ).map((r) => r.id)
+    : [];
+  return batchBase({
+    title: course.title,
+    level: course.level,
+    offering: o ? { programmeName: o.programmeName, boardShortName: o.boardShortName, subjectName: o.subjectName, levels: o.levels, programmeBoards } : null,
+  });
+}
+
+/** The next free batch number and its full name. */
+async function nextBatch(db: Db, courseId: string) {
+  const row = await db.select({ n: max(t.batches.number) }).from(t.batches).where(eq(t.batches.courseId, courseId)).get();
+  const number = (row?.n ?? 0) + 1;
+  return { number, name: batchName(await courseBatchBase(db, courseId), number) };
 }
 
 /**
- * The batch a new student should join: among batches taught by a current
- * course teacher, the one with the fewest students (ties: less busy teacher,
- * then name). Creates one for the least-busy teacher if none exists. With no
- * teacher at all, the smallest teacherless batch, or null.
+ * Re-applies the naming rule to every batch of a course, e.g. after an admin
+ * changes its subject page link, level or title.
+ */
+export async function renameCourseBatches(db: Db, courseId: string) {
+  const base = await courseBatchBase(db, courseId);
+  const rows = await db.select({ id: t.batches.id, number: t.batches.number, name: t.batches.name }).from(t.batches).where(eq(t.batches.courseId, courseId));
+  // Two passes so a name never collides with one still waiting to change.
+  const changed = rows.filter((r) => r.name !== batchName(base, r.number));
+  for (const r of changed) await db.update(t.batches).set({ name: `${r.id}…` }).where(eq(t.batches.id, r.id));
+  for (const r of changed) await db.update(t.batches).set({ name: batchName(base, r.number) }).where(eq(t.batches.id, r.id));
+}
+
+/**
+ * The batch a new student should join: the course's current batch, i.e. the
+ * highest-numbered one taught by a current course teacher. Creates the next
+ * batch for the least-busy teacher if none is taught. With no teacher at all,
+ * the newest teacherless batch, or null.
  */
 export async function pickBatch(db: Db, courseId: string): Promise<string | null> {
   const teacherIds = await courseTeacherIds(db, courseId);
   const batches = await db
-    .select({ id: t.batches.id, name: t.batches.name, teacherId: t.batches.teacherId })
+    .select({ id: t.batches.id, teacherId: t.batches.teacherId })
     .from(t.batches)
-    .where(eq(t.batches.courseId, courseId));
-  const sizes = new Map(
-    (
-      await db
-        .select({ id: t.enrolments.batchId, n: count() })
-        .from(t.enrolments)
-        .where(and(eq(t.enrolments.courseId, courseId), isNotNull(t.enrolments.batchId)))
-        .groupBy(t.enrolments.batchId)
-    ).map((r) => [r.id as string, r.n]),
-  );
-  const size = (id: string) => sizes.get(id) ?? 0;
+    .where(eq(t.batches.courseId, courseId))
+    .orderBy(desc(t.batches.number));
 
-  const taught = batches.filter((b) => b.teacherId && teacherIds.includes(b.teacherId));
-  if (taught.length > 0) {
-    const load = await teacherLoads(db, teacherIds);
-    taught.sort(
-      (a, b) => size(a.id) - size(b.id) || (load.get(a.teacherId!) ?? 0) - (load.get(b.teacherId!) ?? 0) || a.name.localeCompare(b.name),
-    );
-    return taught[0].id;
-  }
+  const current = batches.find((b) => b.teacherId && teacherIds.includes(b.teacherId));
+  if (current) return current.id;
 
   const teacherId = await leastBusyTeacher(db, courseId);
   if (teacherId) {
     const id = crypto.randomUUID();
-    await db.insert(t.batches).values({ id, courseId, name: await nextBatchName(db, courseId), teacherId });
+    await db.insert(t.batches).values({ id, courseId, ...(await nextBatch(db, courseId)), teacherId });
     return id;
   }
 
-  if (batches.length === 0) return null;
-  batches.sort((a, b) => size(a.id) - size(b.id) || a.name.localeCompare(b.name));
-  return batches[0].id;
+  return batches[0]?.id ?? null;
 }
 
 /** The student's batch and its teacher in a course (both null if not placed). */
@@ -165,42 +200,21 @@ export async function moveStudent(db: Db, studentId: string, courseId: string, b
   return { ok: true };
 }
 
-/** Admin: a new batch in a course, optionally with its teacher (who must teach the course). */
-export async function createBatch(db: Db, courseId: string, name: string, teacherId: string | null): Promise<Result & { id?: string }> {
-  const n = name.trim();
-  if (!n) return { ok: false, error: "Give the batch a name." };
-  if (n.length > 80) return { ok: false, error: "Keep the name under 80 characters." };
+/**
+ * Admin: opens the course's next batch ("… – Batch 3"), optionally with its
+ * teacher (who must teach the course). With a teacher it becomes the current
+ * batch, so new students join it.
+ */
+export async function createBatch(db: Db, courseId: string, teacherId: string | null): Promise<Result & { id?: string; name?: string }> {
   if (teacherId && !(await courseTeacherIds(db, courseId)).includes(teacherId)) {
     return { ok: false, error: "That teacher isn't assigned to this course." };
   }
-  const clash = await db
-    .select({ id: t.batches.id })
-    .from(t.batches)
-    .where(and(eq(t.batches.courseId, courseId), eq(t.batches.name, n)))
-    .get();
-  if (clash) return { ok: false, error: "This course already has a batch with that name." };
   const id = crypto.randomUUID();
-  await db.insert(t.batches).values({ id, courseId, name: n, teacherId });
+  const next = await nextBatch(db, courseId);
+  await db.insert(t.batches).values({ id, courseId, ...next, teacherId });
   // A new taught batch can take students who were waiting for one.
   if (teacherId) await placeWaitingStudents(db, courseId);
-  return { ok: true, id };
-}
-
-/** Admin: renames a batch (names are unique within a course). */
-export async function renameBatch(db: Db, batchId: string, name: string): Promise<Result> {
-  const n = name.trim();
-  if (!n) return { ok: false, error: "Give the batch a name." };
-  if (n.length > 80) return { ok: false, error: "Keep the name under 80 characters." };
-  const batch = await db.select({ courseId: t.batches.courseId }).from(t.batches).where(eq(t.batches.id, batchId)).get();
-  if (!batch) return { ok: false, error: "Batch not found." };
-  const clash = await db
-    .select({ id: t.batches.id })
-    .from(t.batches)
-    .where(and(eq(t.batches.courseId, batch.courseId), eq(t.batches.name, n), ne(t.batches.id, batchId)))
-    .get();
-  if (clash) return { ok: false, error: "This course already has a batch with that name." };
-  await db.update(t.batches).set({ name: n }).where(eq(t.batches.id, batchId));
-  return { ok: true };
+  return { ok: true, id, name: next.name };
 }
 
 /** Admin: gives a batch to another of the course's teachers; its students' unclosed doubts follow. */

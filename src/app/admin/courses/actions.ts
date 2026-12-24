@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { QUALIFICATIONS } from "./qualifications";
 import { getCatalogue } from "@/lib/programmes";
+import { renameCourseBatches } from "@/lib/data/batches";
 
 export type CourseFormState = { error?: string; message?: string } | null;
 
@@ -65,6 +66,8 @@ export async function updateCourseDetails(courseId: string, _: CourseFormState, 
           pricePaise: d.price === "" ? 0 : Number(d.price) * 100,
         })
         .where(eq(t.courses.id, courseId));
+      // Batch names are built from the course's subject, level and title.
+      await renameCourseBatches(getDb(), courseId);
     } catch (error) {
       console.error(error);
       return { error: "Couldn't save the course. Please try again." };

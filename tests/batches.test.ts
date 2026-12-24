@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as t from "@/db/schema";
 import type { Db } from "@/db";
 import { freshDb } from "./helpers/db";
@@ -53,16 +53,15 @@ describe("placing students on enrolment", () => {
   it("a course with teachers but no batch gets one for the least-busy teacher", async () => {
     expect(await enrol("s1", "c")).toBe("tb");
     const batch = await db.select().from(t.batches).where(eq(t.batches.id, (await batchOf("s1", "c"))!)).get();
-    expect(batch).toMatchObject({ courseId: "c", name: "Batch A", teacherId: "tb" });
+    expect(batch).toMatchObject({ courseId: "c", name: "C – Batch 1", number: 1, teacherId: "tb" });
   });
-  it("later students join the smallest batch of the course", async () => {
-    const a = (await batchOf("s1", "c"))!;
-    const made = await B.createBatch(db, "c", "Evening", "ta");
-    expect(made.ok).toBe(true);
-    expect(await enrol("s2", "c")).toBe("ta"); // Evening is empty
+  it("later students join the course's current (latest taught) batch", async () => {
+    const made = await B.createBatch(db, "c", "ta");
+    expect(made).toMatchObject({ ok: true, name: "C – Batch 2" });
+    expect(await enrol("s2", "c")).toBe("ta");
     expect(await batchOf("s2", "c")).toBe(made.id);
-    expect(await enrol("s3", "c")).toBe("tb"); // 1 v 1: TB is less busy overall (TA has F)
-    expect(await batchOf("s3", "c")).toBe(a);
+    expect(await enrol("s3", "c")).toBe("ta"); // still Batch 2, not the older Batch 1
+    expect(await batchOf("s3", "c")).toBe(made.id);
   });
   it("placing again keeps the student's batch", async () => {
     const before = await batchOf("s3", "c");
@@ -78,9 +77,9 @@ describe("placing students on enrolment", () => {
 
 describe("myStudentIds", () => {
   it("lists only the students in the teacher's own batches", async () => {
-    expect((await B.myStudentIds(db, "ta", "c")).sort()).toEqual(["s2"]);
-    expect((await B.myStudentIds(db, "tb", "c")).sort()).toEqual(["s1", "s3"]);
-    expect((await B.myStudentIds(db, "ta")).sort()).toEqual(["s2", "s9"]);
+    expect((await B.myStudentIds(db, "ta", "c")).sort()).toEqual(["s2", "s3"]);
+    expect((await B.myStudentIds(db, "tb", "c")).sort()).toEqual(["s1"]);
+    expect((await B.myStudentIds(db, "ta")).sort()).toEqual(["s2", "s3", "s9"]);
     expect(await B.myStudentIds(db, "tc")).toEqual([]);
   });
 });
@@ -97,22 +96,16 @@ describe("admin batch management", () => {
     expect(await doubtTeacher("d-closed")).toBeNull(); // inserted closed, never routed
   });
   it("refuses a batch from another course or a student who isn't enrolled", async () => {
-    const other = await B.createBatch(db, "f", "Main F", "ta");
+    const other = await B.createBatch(db, "f", "ta");
     expect((await B.moveStudent(db, "s1", "c", other.id!)).ok).toBe(false);
     expect((await B.moveStudent(db, "s8", "c", (await batchOf("s2", "c"))!)).ok).toBe(false);
   });
-  it("creates batches only with a course teacher and a unique name", async () => {
-    expect((await B.createBatch(db, "c", "  ", "ta")).ok).toBe(false);
-    expect((await B.createBatch(db, "c", "Evening", "ta")).ok).toBe(false);
-    expect((await B.createBatch(db, "c", "Weekend", "tc")).ok).toBe(false); // TC doesn't teach C
-    expect((await B.createBatch(db, "c", "Weekend", null)).ok).toBe(true);
-  });
-  it("renames within the course's unique names", async () => {
-    const evening = (await batchOf("s2", "c"))!;
-    expect((await B.renameBatch(db, evening, "Batch A")).ok).toBe(false);
-    expect(await B.renameBatch(db, evening, "Evening group")).toEqual({ ok: true });
-    expect((await db.select({ name: t.batches.name }).from(t.batches).where(eq(t.batches.id, evening)).get())?.name).toBe("Evening group");
-    expect((await B.renameBatch(db, "nope", "X")).ok).toBe(false);
+  it("opens batches only with a course teacher, numbered on from the last", async () => {
+    expect((await B.createBatch(db, "c", "tc")).ok).toBe(false); // TC doesn't teach C
+    const spare = await B.createBatch(db, "c", null);
+    expect(spare).toMatchObject({ ok: true, name: "C – Batch 3" });
+    // A teacherless batch is never the current one.
+    expect(await B.pickBatch(db, "c")).toBe(await batchOf("s2", "c"));
   });
   it("a batch's new teacher takes over its students' open doubts", async () => {
     const evening = (await batchOf("s1", "c"))!;
@@ -157,8 +150,8 @@ describe("a teacher's course page (roster)", () => {
       { courseId: "g", teacherId: "ta" },
       { courseId: "g", teacherId: "tb" },
     ]);
-    const mine = await B.createBatch(db, "g", "A's", "ta");
-    const theirs = await B.createBatch(db, "g", "B's", "tb");
+    const mine = await B.createBatch(db, "g", "ta");
+    const theirs = await B.createBatch(db, "g", "tb");
     await db.insert(t.enrolments).values([
       { studentId: "s5", courseId: "g", source: "admin", batchId: mine.id },
       { studentId: "s6", courseId: "g", source: "admin", batchId: theirs.id },
@@ -167,7 +160,7 @@ describe("a teacher's course page (roster)", () => {
     await doubt("g2", "s6", "g");
 
     const ra = await teacherRoster(db, "ta", "g");
-    expect(ra.batches.map((b) => b.name)).toEqual(["A's"]);
+    expect(ra.batches.map((b) => b.name)).toEqual(["G – Batch 1"]);
     expect(ra.students.map((s) => s.id)).toEqual(["s5"]);
     expect(ra.students[0].waitingDoubts).toBe(1);
 
@@ -178,5 +171,44 @@ describe("a teacher's course page (roster)", () => {
     const counts = await teacherCourseCounts(db, "ta");
     expect(counts.students.get("g")).toBe(1);
     expect(counts.doubts.get("g")).toBe(1);
+  });
+});
+
+describe("batch names", () => {
+  const course = async (id: string, title: string, offeringId: string | null, level: string | null) => {
+    await db.insert(t.courses).values({ id, slug: id, title, subject: "Economics", status: "published", offeringId, level });
+    await db.insert(t.courseTeachers).values({ courseId: id, teacherId: "tb" });
+  };
+  it("names batches after the programme, board (when several), subject and level", async () => {
+    await course("n-ib", "Anything", "ib-economics", "hl");
+    await course("n-ig", "Anything", "igcse-economics-cie", "full");
+    await course("n-ap", "Anything", "ap-microeconomics", "full");
+    await course("n-al", "Anything", "a-level-economics-cie", "as");
+    await course("n-ol", "Anything", "o-level-economics-cie", "full");
+    const names: Record<string, string> = {};
+    for (const id of ["n-ib", "n-ig", "n-ap", "n-al", "n-ol"]) names[id] = (await B.createBatch(db, id, "tb")).name!;
+    expect(names).toEqual({
+      "n-ib": "IB Economics HL – Batch 1",
+      "n-ig": "IGCSE Cambridge Economics – Batch 1",
+      "n-ap": "AP Microeconomics – Batch 1",
+      "n-al": "AS & A Level Cambridge Economics AS Level – Batch 1",
+      "n-ol": "O Level Economics – Batch 1",
+    });
+  });
+  it("renames a course's batches when its subject page or level changes", async () => {
+    await db.update(t.courses).set({ level: "sl" }).where(eq(t.courses.id, "n-ib"));
+    await B.renameCourseBatches(db, "n-ib");
+    expect((await db.select({ name: t.batches.name }).from(t.batches).where(eq(t.batches.courseId, "n-ib"))).map((r) => r.name)).toEqual([
+      "IB Economics SL – Batch 1",
+    ]);
+  });
+  it("the migration's SQL rename gives the same names as the app", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sqlText = readFileSync("drizzle/migrations/0011_batch_numbers.sql", "utf8").split("--> statement-breakpoint")[2];
+    await db.update(t.batches).set({ name: sql`'old-' || id` });
+    await db.run(sql.raw(sqlText));
+    const rows = await db.select({ courseId: t.batches.courseId, number: t.batches.number, name: t.batches.name }).from(t.batches);
+    expect(rows.length).toBeGreaterThan(5);
+    for (const r of rows) expect(r.name).toBe(`${await B.courseBatchBase(db, r.courseId)} – Batch ${r.number}`);
   });
 });

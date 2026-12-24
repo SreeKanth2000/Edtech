@@ -8,7 +8,7 @@ import { freshDb } from "./helpers/db";
 /**
  * Proves every rule in src/lib/permissions.ts (the replacement for Supabase RLS).
  * Cast: an admin; teacher T1 teaches course C1, T2 teaches C2; student S1 is
- * enrolled in C1 (in T1's batch "Morning"), S2 in C2 (T2's batch), S3's C1
+ * enrolled in C1 (in T1's batch "C1 – Batch 1"), S2 in C2 (T2's batch), S3's C1
  * enrolment has expired, S4 is enrolled in nothing. D is a draft course nobody
  * teaches. A teacher's students are the students in their own batches.
  */
@@ -52,7 +52,7 @@ beforeAll(async () => {
     { courseId: "c2", teacherId: "t2" },
   ]);
   await db.insert(t.batches).values([
-    { id: "b1", courseId: "c1", name: "Morning", teacherId: "t1" },
+    { id: "b1", courseId: "c1", name: "C1 – Batch 1", number: 1, teacherId: "t1" },
     { id: "b2", courseId: "c2", name: "Main", teacherId: "t2" },
   ]);
   await db.insert(t.enrolments).values([
@@ -339,7 +339,7 @@ describe("files", () => {
 });
 
 describe("batches: a teacher sees only their own batches' students", () => {
-  // T4 also teaches C1 with their own batch "Evening" holding S5. T1 and T4
+  // T4 also teaches C1 with their own batch "C1 – Batch 2" holding S5. T1 and T4
   // share the course but not each other's students.
   const T4: Actor = { id: "t4", role: "teacher" };
   const S5: Actor = { id: "s5", role: "student" };
@@ -351,7 +351,7 @@ describe("batches: a teacher sees only their own batches' students", () => {
       else await db.insert(t.students).values({ profileId: id });
     }
     await db.insert(t.courseTeachers).values({ courseId: "c1", teacherId: "t4" });
-    await db.insert(t.batches).values({ id: "b4", courseId: "c1", name: "Evening", teacherId: "t4" });
+    await db.insert(t.batches).values({ id: "b4", courseId: "c1", name: "C1 – Batch 2", number: 2, teacherId: "t4" });
     await db.insert(t.enrolments).values({ studentId: "s5", courseId: "c1", source: "admin", batchId: "b4" });
   });
   it("teachesStudent follows the batch, not just the course", async () => {

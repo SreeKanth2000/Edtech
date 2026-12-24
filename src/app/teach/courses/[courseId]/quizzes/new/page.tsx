@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { PageHeader } from "@/components/app-shell";
 import { getDb, t as T } from "@/db";
 import { isAssessmentKind } from "@/lib/assessment-kinds";
@@ -25,7 +25,7 @@ export default async function NewQuizPage({
 
   const [sections, batches] = await Promise.all([
     db.select({ id: T.chapters.id, title: T.chapters.title }).from(T.chapters).where(eq(T.chapters.courseId, courseId)).orderBy(asc(T.chapters.position)),
-    db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(eq(T.batches.courseId, courseId)).orderBy(asc(T.batches.name)),
+    db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(and(eq(T.batches.courseId, courseId), eq(T.batches.teacherId, user.id))).orderBy(asc(T.batches.number)),
   ]);
 
   return (
@@ -43,6 +43,7 @@ export default async function NewQuizPage({
         batches={batches}
         initialChapterId={sections.some((s) => s.id === chapter) ? chapter! : (sections[0]?.id ?? "")}
         initialKind={isAssessmentKind(kind) ? kind : "quiz"}
+        initialBatchId={batches.length === 1 ? batches[0].id : ""}
       />
     </>
   );

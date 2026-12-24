@@ -92,7 +92,7 @@ export default async function LessonPage({
               href={`/learn/courses/${slug}/lessons/${prev.id}`}
               className="rounded-xl border border-line px-4 py-2 text-sm font-medium hover:bg-line/30"
             >
-              ← Previous
+              ← <span className="sr-only">Previous lesson: </span>{prev.title}
             </Link>
           )}
           {next && (
@@ -100,7 +100,7 @@ export default async function LessonPage({
               href={`/learn/courses/${slug}/lessons/${next.id}`}
               className="rounded-xl border border-line px-4 py-2 text-sm font-medium hover:bg-line/30"
             >
-              Next →
+              <span className="sr-only">Next lesson: </span>{next.title} →
             </Link>
           )}
         </div>

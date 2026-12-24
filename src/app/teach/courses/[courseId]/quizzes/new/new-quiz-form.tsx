@@ -13,12 +13,14 @@ export function NewQuizForm({
   batches,
   initialChapterId,
   initialKind,
+  initialBatchId,
 }: {
   courseId: string;
   sections: { id: string; title: string }[];
   batches: { id: string; name: string }[];
   initialChapterId: string;
   initialKind: AssessmentKind;
+  initialBatchId: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -26,7 +28,7 @@ export function NewQuizForm({
   const [kind, setKind] = useState<AssessmentKind>(initialKind);
   const [title, setTitle] = useState("");
   const [chapterId, setChapterId] = useState(initialChapterId);
-  const [batchId, setBatchId] = useState("");
+  const [batchId, setBatchId] = useState(initialBatchId);
 
   if (sections.length === 0) {
     return <p className="text-sm text-muted">Add a section to this course first: every quiz belongs to one.</p>;
@@ -75,7 +77,7 @@ export function NewQuizForm({
       </Field>
       <Field label="For">
         <select className={inputClass} value={batchId} onChange={(e) => setBatchId(e.target.value)}>
-          <option value="">All enrolled students</option>
+          <option value="">All batches of this course</option>
           {batches.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}

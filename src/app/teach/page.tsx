@@ -11,10 +11,12 @@ import { getDb, t } from "@/db";
 import { teacherCourses } from "@/lib/data/courses";
 import { taughtBy, teacherCourseCounts } from "@/lib/data/roster";
 import { doubtThreads, sortForTeacher } from "@/lib/data/doubts";
+import { getCatalogue } from "@/lib/programmes";
+import { courseContext } from "@/lib/course-label";
 
 export const metadata: Metadata = { title: "Teacher dashboard" };
 
-type TeacherCourse = { id: string; title: string; status: string; qualification_id: string | null; subject: string };
+type TeacherCourse = { id: string; title: string; status: string; subject: string; offeringId: string | null; level: string | null };
 
 const STATUS_STYLE: Record<string, string> = {
   draft: "bg-line text-muted",
@@ -29,6 +31,7 @@ export default async function TeacherDashboard() {
 
   // Everything is limited to this teacher's courses.
   const courses: TeacherCourse[] = await teacherCourses(db, user.id);
+  const cat = await getCatalogue();
   const myCourseIds = courses.map((c) => c.id);
   const none = myCourseIds.length === 0;
 
@@ -122,9 +125,9 @@ export default async function TeacherDashboard() {
                   {c.title}
                 </Link>
                 <p className="text-sm text-muted">
-                  {c.qualification_id ?? c.subject}
+                  {courseContext(cat, c) || c.subject}
                   {" · "}
-                  {counts?.students.get(c.id) ?? 0} student{(counts?.students.get(c.id) ?? 0) === 1 ? "" : "s"}
+                  {counts?.students.get(c.id) ?? 0} of your student{(counts?.students.get(c.id) ?? 0) === 1 ? "" : "s"}
                   {(counts?.doubts.get(c.id) ?? 0) > 0 && (
                     <>
                       {" · "}

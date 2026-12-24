@@ -6,7 +6,8 @@ import { ProgressRing } from "@/components/progress-ring";
 import { ButtonLink } from "@/components/ui";
 import { ProfileNudge } from "@/components/profile-nudge";
 import { requireRole } from "@/lib/auth";
-import { catalogueEntry } from "@/lib/content/catalogue";
+import { getCatalogue } from "@/lib/programmes";
+import { courseContext } from "@/lib/course-label";
 import { getMyDetails } from "@/lib/profile-details";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
@@ -14,8 +15,8 @@ import { ExploreCard } from "./explore/course-card";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-type EnrolledCourse = { id: string; slug: string; title: string; subject: string; class_level: number | null; qualification_id: string | null };
-type OpenCourse = { id: string; slug: string; title: string; summary: string; subject: string; qualification_id: string | null };
+type EnrolledCourse = { id: string; slug: string; title: string; subject: string; offeringId: string | null; level: string | null; batch: string | null };
+type OpenCourse = { id: string; slug: string; title: string; summary: string; subject: string; offeringId: string | null; level: string | null };
 
 /** "See more" and "Browse courses": the public courses pages, where a signed-in student enrols in one click. */
 const COURSES_PAGE = "/courses";
@@ -28,9 +29,10 @@ export default async function StudentDashboard() {
   // Only this student's own rows; published courses only (canReadCourse).
   const [courses, [completed], [open], published] = await Promise.all([
     db
-      .select({ id: C.id, slug: C.slug, title: C.title, subject: C.subject, class_level: C.classLevel, qualification_id: C.qualificationId })
+      .select({ id: C.id, slug: C.slug, title: C.title, subject: C.subject, offeringId: C.offeringId, level: C.level, batch: t.batches.name })
       .from(t.enrolments)
       .innerJoin(C, eq(C.id, t.enrolments.courseId))
+      .leftJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
       .where(eq(t.enrolments.studentId, user.id))
       .orderBy(desc(t.enrolments.createdAt)) as Promise<EnrolledCourse[]>,
     db
@@ -42,12 +44,13 @@ export default async function StudentDashboard() {
       .from(t.doubts)
       .where(and(eq(t.doubts.studentId, user.id), eq(t.doubts.status, "open"))),
     db
-      .select({ id: C.id, slug: C.slug, title: C.title, summary: C.summary, subject: C.subject, qualification_id: C.qualificationId })
+      .select({ id: C.id, slug: C.slug, title: C.title, summary: C.summary, subject: C.subject, offeringId: C.offeringId, level: C.level })
       .from(C)
       .where(eq(C.status, "published"))
       .orderBy(desc(C.createdAt))
       .limit(12),
   ]);
+  const cat = await getCatalogue();
   const completedCount = completed?.n ?? 0;
   const openDoubts = open?.n ?? 0;
 
@@ -111,14 +114,13 @@ export default async function StudentDashboard() {
                   className="lift group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-brand-strong capitalize">
-                      {[c.class_level ? `Class ${c.class_level}` : null, c.subject].filter(Boolean).join(" · ")}
-                    </p>
+                    <p className="text-xs font-semibold text-brand-strong">{courseContext(cat, c) || c.subject}</p>
                     <ViewTransition name={`course-${c.slug}`} share="morph" default="none">
                       <p className="mt-1 w-fit font-semibold">{c.title}</p>
                     </ViewTransition>
                     <p className="mt-2 text-xs text-muted">
-                      {p?.total ? `${p.done} of ${p.total} lessons` : "Lessons coming soon"}
+                      {p?.total ? `${p.done} of ${p.total} lessons done` : "Lessons coming soon"}
+                      {c.batch && <> · {c.batch}</>}
                       <span aria-hidden className="ml-1 inline-block transition-transform duration-[var(--dur-ui)] group-hover:translate-x-1">
                         →
                       </span>
@@ -142,7 +144,7 @@ export default async function StudentDashboard() {
           </div>
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {explore.map((c, i) => {
-              const label = (c.qualification_id ? catalogueEntry(c.qualification_id)?.shortName : undefined) ?? c.subject;
+              const label = courseContext(cat, c) || c.subject;
               return <ExploreCard key={c.id} course={{ ...c, summary: c.summary ?? "", label }} enrolled={mine.has(c.id)} index={i + 4} />;
             })}
           </ul>

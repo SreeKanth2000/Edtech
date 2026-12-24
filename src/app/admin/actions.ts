@@ -12,7 +12,6 @@ import {
   onTeacherAssigned,
   placeStudent,
   releaseTeacher,
-  renameBatch,
   setBatchTeacher,
 } from "@/lib/data/batches";
 
@@ -173,21 +172,13 @@ export async function moveStudentToBatch(courseId: string, studentId: string, ba
   });
 }
 
-/** A new batch in the course, taught by one of its teachers. */
-export async function addBatch(courseId: string, name: string, teacherId: string): Promise<Result> {
+/** Opens the course's next batch, taught by one of its teachers. */
+export async function addBatch(courseId: string, teacherId: string): Promise<Result> {
   return run(async () => {
-    const res = await createBatch(getDb(), courseId, name, teacherId || null);
+    const res = await createBatch(getDb(), courseId, teacherId || null);
     if (!res.ok) return res;
     revalidateCourse(courseId);
     return { ok: true };
-  });
-}
-
-export async function renameCourseBatch(courseId: string, batchId: string, name: string): Promise<Result> {
-  return run(async () => {
-    const res = await renameBatch(getDb(), batchId, name);
-    if (res.ok) revalidateCourse(courseId);
-    return res;
   });
 }
 

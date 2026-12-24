@@ -16,11 +16,13 @@ type Course = { id: string; title: string; teacher: string | null; lessons: { id
 
 const input = "rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
 
-export function AskDoubtForm({ courses }: { courses: Course[] }) {
+/** Pre-selects the course and lesson the student came from (?course=…&lesson=…), else their newest course. */
+export function AskDoubtForm({ courses, initialCourseId, initialLessonId }: { courses: Course[]; initialCourseId?: string; initialLessonId?: string }) {
+  const start = courses.find((c) => c.id === initialCourseId) ?? courses[0];
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [courseId, setCourseId] = useState(courses[0]?.id ?? "");
-  const [lessonId, setLessonId] = useState("");
+  const [courseId, setCourseId] = useState(start?.id ?? "");
+  const [lessonId, setLessonId] = useState(start?.lessons.some((l) => l.id === initialLessonId) ? initialLessonId! : "");
   const [question, setQuestion] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);

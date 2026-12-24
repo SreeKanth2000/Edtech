@@ -1,3 +1,4 @@
+import { kindLabel } from "@/lib/assessment-kinds";
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
@@ -89,7 +90,7 @@ export default async function MarkAttemptPage({
       </nav>
       <PageHeader
         title={`${profile?.full_name || "Student"} · ${a.title}`}
-        description={`${a.kind === "test" ? "Test" : "Quiz"} · ${batch?.name ?? "All enrolled students"} · submitted ${new Date(
+        description={`${kindLabel(a.kind)} · ${batch?.name ?? "All batches of this course"} · submitted ${new Date(
           t.submitted_at,
         ).toLocaleString()}${
           grade ? ` · ${published ? "published" : "marked (not published)"} ${(grade.published_at ?? grade.graded_at).toLocaleString()}` : ""

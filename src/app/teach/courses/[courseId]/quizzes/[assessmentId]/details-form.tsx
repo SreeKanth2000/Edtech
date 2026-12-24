@@ -89,7 +89,7 @@ export function DetailsForm({
       <div className="space-y-1">
         <label className="text-sm font-medium">Class / batch</label>
         <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className={`w-full ${input}`}>
-          <option value="">All enrolled students</option>
+          <option value="">All batches of this course</option>
           {batches.map((b) => (
             <option key={b.id} value={b.id}>{b.name}</option>
           ))}

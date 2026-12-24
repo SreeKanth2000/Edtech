@@ -74,7 +74,14 @@ export function DoubtThreadCard({
         <p className="min-w-0 text-xs text-muted">
           {viewer === "teacher" ? (
             <>
-              <span className="font-semibold text-ink">{d.student.name}</span> · {where}
+              <span className="font-semibold text-ink">{d.student.name}</span> ·{" "}
+              <Link
+                href={d.lesson ? `/teach/courses/${d.course.id}/lessons/${d.lesson.id}` : `/teach/courses/${d.course.id}`}
+                className="hover:text-ink hover:underline"
+              >
+                {where}
+              </Link>
+              {d.batch && <> · {d.batch}</>}
             </>
           ) : (
             <Link
@@ -84,6 +91,7 @@ export function DoubtThreadCard({
               {where}
             </Link>
           )}
+          {viewer === "student" && d.batch && <> · {d.batch}</>}
         </p>
         <DoubtStatusChip status={d.status} />
       </div>

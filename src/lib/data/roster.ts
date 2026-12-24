@@ -55,7 +55,7 @@ export async function teacherRoster(db: Db, teacherId: string, courseId: string)
       .leftJoin(E, eq(E.batchId, B.id))
       .where(mine)
       .groupBy(B.id, B.name)
-      .orderBy(asc(B.name)),
+      .orderBy(asc(B.number)),
     db
       .select({
         id: E.studentId,

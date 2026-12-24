@@ -68,7 +68,7 @@ export async function teacherCourseIds(db: Db, teacherId: string) {
 export async function teacherCourses(db: Db, teacherId: string) {
   const C = t.courses;
   return db
-    .select({ id: C.id, title: C.title, status: C.status, qualification_id: C.qualificationId, subject: C.subject, description: C.description })
+    .select({ id: C.id, title: C.title, status: C.status, qualification_id: C.qualificationId, subject: C.subject, offeringId: C.offeringId, level: C.level, description: C.description })
     .from(t.courseTeachers)
     .innerJoin(C, eq(C.id, t.courseTeachers.courseId))
     .where(eq(t.courseTeachers.teacherId, teacherId))

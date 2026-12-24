@@ -83,7 +83,7 @@ export default async function AssignmentsPage() {
                   <div className="text-right shrink-0">
                     {sub ? (
                       <span className="text-xs font-semibold text-brand-strong">
-                        Submitted{sub.marks != null ? ` · ${sub.marks}/${a.max_marks}` : ""}
+                        Submitted{sub.marks != null ? ` · ${sub.marks} of ${a.max_marks} marks` : ""}
                       </span>
                     ) : (
                       <span className={`text-xs font-semibold ${isOverdue ? "text-red-600" : "text-amber-600"}`}>

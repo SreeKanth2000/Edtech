@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, FormMessage, Input, Select } from "@/components/ui";
-import { addBatch, enrolStudent, moveStudentToBatch, renameCourseBatch, setCourseBatchTeacher } from "../../actions";
+import { addBatch, enrolStudent, moveStudentToBatch, setCourseBatchTeacher } from "../../actions";
 
 /** Enrols an existing student account (by email); they join a batch of the course automatically. */
 export function EnrolStudentForm({ courseId }: { courseId: string }) {
@@ -107,9 +107,8 @@ export function BatchSelect({ courseId, studentId, current, batches }: { courseI
   );
 }
 
-/** Creates a batch in the course, taught by one of its teachers. */
-export function AddBatchForm({ courseId, teachers }: { courseId: string; teachers: Option[] }) {
-  const [name, setName] = useState("");
+/** Opens the course's next batch ("… – Batch 3"), taught by one of its teachers. New students join it. */
+export function AddBatchForm({ courseId, nextName, teachers }: { courseId: string; nextName: string; teachers: Option[] }) {
   const [teacherId, setTeacherId] = useState(teachers[0]?.id ?? "");
   const { error, pending, run } = useAction();
 
@@ -118,26 +117,15 @@ export function AddBatchForm({ courseId, teachers }: { courseId: string; teacher
       className="space-y-2"
       onSubmit={(e) => {
         e.preventDefault();
-        run(async () => {
-          const res = await addBatch(courseId, name.trim(), teacherId);
-          if (res.ok) setName("");
-          return res;
-        });
+        run(() => addBatch(courseId, teacherId));
       }}
     >
-      <p className="text-sm font-medium">New batch</p>
+      <p className="text-sm font-medium">Open the next batch</p>
+      <p className="text-xs text-muted">
+        <span className="font-semibold text-ink">{nextName}</span>. New students join it from now on.
+      </p>
       <div className="flex flex-wrap gap-2">
-        <Input
-          aria-label="Batch name"
-          required
-          maxLength={60}
-          placeholder="e.g. Saturday morning"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          disabled={pending}
-          className="min-w-0 flex-1"
-        />
-        <Select aria-label="Batch teacher" value={teacherId} onChange={(e) => setTeacherId(e.target.value)} disabled={pending} className="w-auto">
+        <Select aria-label={`Teacher of ${nextName}`} value={teacherId} onChange={(e) => setTeacherId(e.target.value)} disabled={pending} className="w-auto">
           {teachers.length === 0 && <option value="">No teacher yet</option>}
           {teachers.map((t) => (
             <option key={t.id} value={t.id}>
@@ -145,8 +133,8 @@ export function AddBatchForm({ courseId, teachers }: { courseId: string; teacher
             </option>
           ))}
         </Select>
-        <Button type="submit" disabled={pending || !name.trim()}>
-          {pending ? "Adding…" : "Add batch"}
+        <Button type="submit" disabled={pending || !teacherId}>
+          {pending ? "Opening…" : "Open batch"}
         </Button>
       </div>
       {error && <p className="text-xs text-danger">{error}</p>}
@@ -154,38 +142,28 @@ export function AddBatchForm({ courseId, teachers }: { courseId: string; teacher
   );
 }
 
-/** One batch: rename it in place and choose its teacher. */
+/** One batch: its name (built from the course), whether new students join it, and its teacher. */
 export function BatchRow({
   courseId,
   batch,
+  current,
   teachers,
 }: {
   courseId: string;
   batch: { id: string; name: string; teacherId: string | null; students: number };
+  current: boolean;
   teachers: Option[];
 }) {
-  const [name, setName] = useState(batch.name);
   const [teacherId, setTeacherId] = useState(batch.teacherId ?? "");
   const { error, pending, run } = useAction();
-  const renamed = name.trim() && name.trim() !== batch.name;
 
   return (
     <li className="space-y-1 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <form
-          className="flex min-w-0 flex-1 gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (renamed) run(() => renameCourseBatch(courseId, batch.id, name.trim()), () => setName(batch.name));
-          }}
-        >
-          <Input aria-label={`Name of ${batch.name}`} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} disabled={pending} className="min-w-0 flex-1" />
-          {renamed && (
-            <Button type="submit" variant="secondary" disabled={pending}>
-              Rename
-            </Button>
-          )}
-        </form>
+        <p className="min-w-0 flex-1 text-sm font-medium">
+          {batch.name}
+          {current && <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand-strong">New students join</span>}
+        </p>
         <Select
           aria-label={`Teacher of ${batch.name}`}
           value={teacherId}

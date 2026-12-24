@@ -52,7 +52,7 @@ export default async function AdminTeachers() {
           <tbody className="divide-y divide-line">
             {users.map((u) => {
               const assigned = assignMap.get(u.id) ?? [];
-              const mine = assigned.map((cid) => ({ id: cid, title: courses.find((c) => c.id === cid)?.title ?? cid }));
+              const mine = assigned.map((cid) => ({ id: cid, title: courses.find((c) => c.id === cid)?.title ?? "Deleted course" }));
               return (
                 <tr key={u.id} className="hover:bg-line/20 align-top">
                   <td className="px-5 py-3 font-medium">{u.email ?? "—"}</td>

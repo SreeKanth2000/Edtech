@@ -1,6 +1,6 @@
 import { CATEGORY, isCategory } from "@/lib/resources/categories";
 import { ResourceRowActions } from "./row-actions";
-import { ShareControl, type BatchOption, type Share } from "./share-control";
+import { ShareControl, type Share } from "./share-control";
 import { TagEditor } from "./tag-editor";
 import { levelLabel, tagSummary, type TagOptions } from "@/lib/resources/tag-options";
 
@@ -51,7 +51,6 @@ const date = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month:
 export function ResourceTable({
   rows,
   showCourse = false,
-  batchesByCourse,
   showOwner = false,
   tags,
   editTags = false,
@@ -59,14 +58,12 @@ export function ResourceTable({
 }: {
   rows: ResourceRow[];
   showCourse?: boolean;
-  /** The batches the viewer may share each course's files with. */
-  batchesByCourse: Record<string, BatchOption[]>;
   /** Label private files with their teacher (admin views). */
   showOwner?: boolean;
   /** Catalogue names for the library tags; with `editTags`, admins can change them. */
   tags?: TagOptions;
   editTags?: boolean;
-  /** The course being viewed: sharing goes to its batches (a library book may come from another course). */
+  /** The course being viewed: listed first, opened, when sharing (a library book may come from another course). */
   shareCourseId?: string;
 }) {
   return (
@@ -107,8 +104,8 @@ export function ResourceTable({
                     {r.unit && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-muted">{r.unit}</span>}
                   </p>
                   <p className="text-xs text-muted">
-                    {KIND[r.kind] ?? r.kind} · {size(r.sizeBytes)}
-                    {r.chapterTitle ? ` · ${r.chapterTitle}` : ""}
+                    {KIND[r.kind] ?? "File"} · {size(r.sizeBytes)} · {r.chapterTitle || "Whole course"}
+                    {!showCourse && shareCourseId && r.courseId !== shareCourseId ? ` · from ${r.courseTitle}` : ""}
                   </p>
                 </td>
                 {showCourse && <td className="px-4 py-3 text-muted">{r.courseTitle}</td>}
@@ -130,7 +127,6 @@ export function ResourceTable({
                     id={r.id}
                     title={r.title}
                     shares={r.shares}
-                    batches={batchesByCourse[shareCourseId ?? r.courseId] ?? []}
                   />
                 </td>
                 <td className="px-4 py-3">

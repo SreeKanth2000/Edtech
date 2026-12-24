@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { KeyQuestion } from "@/components/answer-key";
+import { statusLabel } from "@/lib/labels";
 import {
   addQuestion,
   deleteQuestion,
@@ -114,7 +115,7 @@ function QuestionCard({
       <div className="flex flex-wrap justify-between gap-2">
         <p className="text-sm font-medium">{index + 1}. {q.prompt}</p>
         <span className="text-xs text-muted">
-          {TYPE_LABELS[q.type]} · {q.difficulty} · {q.marks} mark{q.marks === 1 ? "" : "s"}
+          {TYPE_LABELS[q.type]} · {statusLabel(q.difficulty)} · {q.marks} mark{q.marks === 1 ? "" : "s"}
         </span>
       </div>
       {q.type !== "short_answer" ? (
@@ -204,7 +205,7 @@ function QuestionForm({
         </select>
         <select value={difficulty} onChange={(e) => setDifficulty(e.target.value as QuestionInput["difficulty"])} className={input}>
           {["easy", "medium", "hard"].map((d) => (
-            <option key={d} value={d}>{d}</option>
+            <option key={d} value={d}>{statusLabel(d)}</option>
           ))}
         </select>
         <label className="flex items-center gap-2 text-sm">

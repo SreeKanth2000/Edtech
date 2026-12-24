@@ -78,8 +78,8 @@ beforeAll(async () => {
     { courseId: "other", teacherId: "tx" },
   ]);
   await db.insert(t.batches).values([
-    { id: "b1", courseId: "c", name: "Morning", teacherId: "ta" },
-    { id: "b2", courseId: "c", name: "Evening", teacherId: "tb" },
+    { id: "b1", courseId: "c", name: "C – Batch 1", number: 1, teacherId: "ta" },
+    { id: "b2", courseId: "c", name: "C – Batch 2", number: 2, teacherId: "tb" },
   ]);
   await db.insert(t.enrolments).values([
     { studentId: "s1", courseId: "c", source: "admin", batchId: "b1" },
@@ -157,7 +157,7 @@ describe("sharing with students", () => {
     expect((await P.shareableBatchIds(db, admin, "c")).sort()).toEqual(["b1", "b2"]);
     expect(await P.shareableBatchIds(db, tx, "c")).toEqual([]);
     expect(await P.shareableBatchIds(db, s1, "c")).toEqual([]);
-    expect((await shareableBatches(db, "c", tb)).map((b) => b.name)).toEqual(["Evening"]);
+    expect((await shareableBatches(db, "c", tb)).map((b) => b.name)).toEqual(["C – Batch 2"]);
   });
 
   it("a teacher shares a library file with their batch; only that batch's students see it", async () => {
@@ -209,7 +209,22 @@ describe("sharing with students", () => {
     current = admin;
     await actions.setResourceBatches("c", "pb", ["b2"]);
     const pb = (await listCourseResources(db, "c", admin)).find((r) => r.id === "pb")!;
-    expect(pb.shares).toEqual([{ batchId: "b2", name: "Evening", enabled: true }]);
+    expect(pb.shares).toEqual([{ batchId: "b2", name: "C – Batch 2", enabled: true, mine: true }]);
+    const asTa = (await listCourseResources(db, "c", ta)).find((r) => r.id === "lib")!;
+    expect(asTa.shares).toEqual([]);
+  });
+
+  it("saving the Share panel changes only the viewer's own batches, per course", async () => {
+    current = admin;
+    await actions.setResourceBatches("c", "lib", ["b2"]);
+    current = ta;
+    expect(await actions.loadShareTargets("c", "lib")).toMatchObject({ ok: true, targets: [{ courseId: "c", batches: [{ id: "b1", name: "C – Batch 1", shared: false }] }] });
+    expect(await actions.saveResourceShares("lib", [{ courseId: "c", batchIds: ["b1"] }])).toEqual({ ok: true });
+    expect((await shares("lib")).map((s) => s.batchId)).toEqual(["b1", "b2"]);
+    expect((await actions.saveResourceShares("lib", [{ courseId: "c", batchIds: ["b2"] }])).ok).toBe(false); // not ta's batch
+    expect((await actions.saveResourceShares("lib", [{ courseId: "other", batchIds: [] }])).ok).toBe(false); // ta doesn't teach it
+    current = tx;
+    expect((await actions.loadShareTargets("c", "lib")).ok).toBe(false);
   });
 
   it("re-saving the same batches keeps a switched-off share off", async () => {

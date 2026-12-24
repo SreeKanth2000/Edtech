@@ -78,10 +78,10 @@ export function DoubtsPanel({
           <p className="text-xs text-muted">
             {new Date(d.created_at).toLocaleDateString()} ·{" "}
             <span className={d.status === "open" ? "font-semibold text-ink" : "text-brand-strong"}>
-              {d.status === "open" ? "Waiting" : d.status === "answered" ? "Answered" : "Closed"}
+              {d.status === "open" ? "Waiting for your teacher" : d.status === "answered" ? "Answered" : "Closed"}
             </span>
             {" · "}
-            <Link href="/learn/doubts" className="text-brand-strong hover:underline">
+            <Link href={`/learn/doubts?course=${courseId}&lesson=${lessonId}`} className="text-brand-strong hover:underline">
               Open thread
             </Link>
           </p>

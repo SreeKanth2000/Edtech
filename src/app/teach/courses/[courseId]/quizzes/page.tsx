@@ -7,6 +7,7 @@ import { count, desc, eq } from "drizzle-orm";
 import { getDb, t as T } from "@/db";
 import { teaches } from "@/lib/permissions";
 import { kindLabel } from "@/lib/assessment-kinds";
+import { statusLabel } from "@/lib/labels";
 import { AiDrafts, AiGenerate, loadAiSection } from "../assistant/ai-section";
 
 export const metadata: Metadata = { title: "Quizzes" };
@@ -112,11 +113,11 @@ export default async function QuizzesPage({
                       </Link>
                       <span className="ml-2 rounded-full bg-line/70 px-2 py-0.5 text-xs text-muted">{kindLabel(a.kind)}</span>
                     </td>
-                    <td className="px-5 py-3 text-muted hidden sm:table-cell">{chapter?.title ?? "—"}</td>
-                    <td className="px-5 py-3 text-muted hidden md:table-cell">{batch?.name ?? "All students"}</td>
+                    <td className="px-5 py-3 text-muted hidden sm:table-cell">{chapter?.title ?? "Whole course"}</td>
+                    <td className="px-5 py-3 text-muted hidden md:table-cell">{batch?.name ?? "All batches of this course"}</td>
                     <td className="px-5 py-3">
                       <span className={`text-xs font-semibold rounded-full px-2.5 py-0.5 ${a.status === "published" ? "bg-brand/10 text-brand-strong" : "bg-zinc-100 text-zinc-600"}`}>
-                        {a.status}
+                        {statusLabel(a.status)}
                       </span>
                     </td>
                     <td className="px-5 py-3 text-muted hidden md:table-cell">{qCount}</td>
