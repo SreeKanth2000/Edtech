@@ -20,6 +20,24 @@ describe("past-paper file names", () => {
     expect(paperInfo("Economics paper 1 HL May 2022.pdf")).toMatchObject({ kind: "question_paper", paperKey: "p1_2022_may_hl" });
     expect(paperInfo("Economics Course Companion.pdf").kind).toBeNull();
   });
+
+  it("reads school-style names and pairs their question papers and mark schemes", () => {
+    const qp = paperInfo("2024 May TZ1 - Economics HL and SL Paper 2 - Question paper.pdf");
+    const ms = paperInfo("2024-may-tz1-economics-hl-and-sl-paper-2-markscheme.pdf");
+    expect(qp).toMatchObject({ kind: "question_paper", session: "May 2024", paper: "Paper 2", level: null });
+    expect(ms.kind).toBe("mark_scheme");
+    expect(ms.paperKey).toBe(qp.paperKey);
+    // HL and SL versions, and the two time zones, stay apart.
+    expect(paperInfo("2024 Nov TZ1 - Economics HL Paper 1 - Question paper.pdf").paperKey).not.toBe(paperInfo("2024 Nov TZ1 - Economics SL Paper 1 - Question paper.pdf").paperKey);
+    expect(paperInfo("2024 Nov TZ1 - BM HL Paper 2 - Markscheme.pdf").paperKey).not.toBe(paperInfo("2024 Nov TZ2 - BM HL Paper 2 - Markscheme.pdf").paperKey);
+    // Inserts are resources, not papers.
+    expect(paperInfo("2024 May - BM HL and SL Paper 1 - Pre-released statement.pdf").kind).toBeNull();
+    expect(paperInfo("2020 Feb-Mar 0450-22 - IGCSE Business Studies Paper 2 - Case study.pdf").kind).toBeNull();
+    // Cambridge: same key as the board's own file names; Paper 1 of 0455 is multiple choice.
+    const cie = paperInfo("2023 May-June 0455-11 - IGCSE Economics Paper 1 - Question paper.pdf");
+    expect(cie).toMatchObject({ kind: "mcq_paper", code: "0455", session: "June 2023", paperKey: paperInfo("0455_s23_ms_11.pdf").paperKey });
+    expect(paperInfo("2024 May-June 9708-22 - A Level Economics Paper 2 - Markscheme.pdf")).toMatchObject({ kind: "mark_scheme", paperKey: "9708_s24_22" });
+  });
 });
 
 const QP = `© UCLES 2023 0455/12/M/J/23

@@ -33,6 +33,11 @@ export function paperInfo(fileName: string): PaperInfo {
   const lower = name.toLowerCase();
   const level = /\bhl\b/i.test(name) ? "hl" : /\bsl\b/i.test(name) ? "sl" : null;
 
+  // Named papers: "2024 May TZ1 - Economics HL and SL Paper 2 - Question paper",
+  // "2023 May-June 0455-11 - IGCSE Economics Paper 1 - Question paper" (also with - and _ as spaces).
+  const named = schoolNamed(name);
+  if (named) return named;
+
   // Cambridge: 0455_s23_qp_12
   const cie = name.match(/\b(\d{4})_([msw])(\d{2})_(qp|ms)_(\d)(\d)?\b/i);
   if (cie) {
@@ -79,6 +84,46 @@ export function paperInfo(fileName: string): PaperInfo {
   const session = year ? `${month ?? ""} ${year}`.trim() : null;
   const paperKey = kind && kind !== "topic_mcq" && paperNo && year ? [code ?? "", `p${paperNo}`, year, month ?? "", level ?? ""].filter(Boolean).join("_").toLowerCase() : null;
   return { kind, code, session, paper: paperNo ? `Paper ${paperNo}` : null, level, paperKey };
+}
+
+const NAMED_SESSION: Record<string, { label: string; series: string }> = {
+  "feb mar": { label: "March", series: "m" },
+  "may june": { label: "June", series: "s" },
+  "oct nov": { label: "November", series: "w" },
+  may: { label: "May", series: "may" },
+  june: { label: "June", series: "s" },
+  nov: { label: "November", series: "nov" },
+  november: { label: "November", series: "nov" },
+};
+/** Multiple-choice papers by syllabus code: Cambridge IGCSE Economics Paper 1, A Level Economics Papers 1 and 3. */
+const MCQ_PAPERS: Record<string, string[]> = { "0455": ["1"], "9708": ["1", "3"], "2281": ["1"] };
+
+/**
+ * "YYYY <session> [TZn] [code-pv] - <subject and level> Paper N - <part>". IB papers key on subject,
+ * paper, session, time zone and level; Cambridge papers on code, series and paper+variant, as above.
+ * Inserts (case studies, pre-released statements) are read as resources, not question papers.
+ */
+function schoolNamed(raw: string): PaperInfo | null {
+  const s = raw.toLowerCase().replace(/[-_\s]+/g, " ").trim();
+  const m = s.match(/^(\d{4}) (feb mar|may june|oct nov|may|june|nov|november)(?: (tz\d))?(?: (\d{4}) (\d)(\d))? (.+?) paper (\d) (question paper|markscheme|mark scheme|pre released statement|case study|insert)$/);
+  if (!m) return null;
+  const [, year, sessionWord, tz, code, paper, variant, subjectWords, paperNo, part] = m;
+  const session = NAMED_SESSION[sessionWord];
+  const level = /\bhl and sl\b|\bhlsl\b/.test(subjectWords) ? null : /\bhl\b/.test(subjectWords) ? "hl" : /\bsl\b/.test(subjectWords) ? "sl" : null;
+  const isMs = part === "markscheme" || part === "mark scheme";
+  const isQp = part === "question paper";
+  const kind: PaperKind | null = isMs ? "mark_scheme" : isQp ? (code && MCQ_PAPERS[code]?.includes(paper) ? "mcq_paper" : "question_paper") : null;
+  const base = { kind, session: `${session.label} ${year}`, level };
+  if (code) {
+    return { ...base, code, paper: `Paper ${paper}`, paperKey: kind ? `${code}_${session.series}${year.slice(2)}_${paper}${variant}` : null };
+  }
+  const subject = subjectWords.replace(/\b(hl and sl|hlsl|hl|sl|ib)\b/g, "").replace(/\s+/g, " ").trim();
+  return {
+    ...base,
+    code: null,
+    paper: `Paper ${paperNo}`,
+    paperKey: kind ? ["ib", subject.replace(/ /g, "-"), `p${paperNo}`, year, session.series, tz ?? "", level ?? "hlsl"].filter(Boolean).join("_") : null,
+  };
 }
 
 /** A clear title for a past-paper file: "Cambridge 0455 · June 2023 · Paper 1 (variant 2) · Mark scheme". */
