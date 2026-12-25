@@ -49,8 +49,12 @@ export async function signInWithPassword(_: FormState, form: FormData): Promise<
   try {
     const res = await getAuth().api.signInEmail({ body: parsed.data, headers: await headers() });
     userId = res.user.id;
-  } catch {
-    return { error: "Email or password is incorrect." };
+  } catch (err) {
+    // A wrong email or password is a 401; anything else (the database refusing writes, say) is ours.
+    const status = (err as { statusCode?: number } | null)?.statusCode;
+    if (status === 401 || (err as { status?: string } | null)?.status === "UNAUTHORIZED") return { error: "Email or password is incorrect." };
+    console.error("signIn failed", err);
+    return { error: "We couldn't sign you in just now. Please try again in a few minutes." };
   }
   return redirectAfterLogin(userId, form.get("next"));
 }
