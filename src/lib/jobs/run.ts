@@ -35,7 +35,7 @@ export async function runJob(job: Job): Promise<void> {
     }
     case "bank.update": {
       const rest = await runBankStep(getDb(), job.importId, job.ids);
-      if (rest.length) await enqueue({ type: "bank.update", importId: job.importId, ids: rest });
+      if (rest?.length) await enqueue({ type: "bank.update", importId: job.importId, ids: rest });
       return;
     }
     default: {

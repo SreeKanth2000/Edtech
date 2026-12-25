@@ -134,3 +134,19 @@ describe("suggested answers", () => {
     expect(await questionsOf("lone")).toHaveLength(1);
   });
 });
+
+describe("an Update question bank run", () => {
+  it("runs each step once, even when the queue delivers it twice", async () => {
+    const { runBankStep } = await import("@/lib/bank/run");
+    const ids = ["x1", "x2", "x3"];
+    const run = await db.insert(t.bankImports).values({ files: ids.length }).returning({ id: t.bankImports.id }).get();
+    const rest = await runBankStep(db, run.id, ids);
+    expect(rest).toEqual(["x3"]);
+    // The same message again: nothing more is read and the run isn't split.
+    expect(await runBankStep(db, run.id, ids)).toBeNull();
+    expect(await runBankStep(db, run.id, rest!)).toEqual([]);
+    const after = await db.select().from(t.bankImports).where(eq(t.bankImports.id, run.id)).get();
+    expect(after).toMatchObject({ filesDone: 3, status: "done" });
+    expect(await runBankStep(db, run.id, rest!)).toBeNull();
+  });
+});

@@ -198,7 +198,14 @@ export async function importFile(db: Db, resourceId: string): Promise<FileResult
         const schemes = await db
           .select()
           .from(t.courseResources)
-          .where(and(eq(t.courseResources.status, "ready"), or(eq(t.courseResources.paperKind, "mark_scheme"), isNull(t.courseResources.paperKind))));
+          .where(
+            and(
+              eq(t.courseResources.status, "ready"),
+              // Same subject only: keeps this quick with thousands of files.
+              r.subjectId ? eq(t.courseResources.subjectId, r.subjectId) : undefined,
+              or(eq(t.courseResources.paperKind, "mark_scheme"), isNull(t.courseResources.paperKind)),
+            ),
+          );
         for (const ms of schemes) if (kindOf(ms) === "mark_scheme" && infoOf(ms).paperKey === info.paperKey) answers += await applyMarkScheme(db, ms, info.paperKey);
       }
     } else if (kind === "topic_mcq") {
