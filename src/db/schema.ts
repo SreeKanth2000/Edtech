@@ -1063,6 +1063,12 @@ export const COURSE_RESOURCE_KINDS = ["pdf", "docx", "pptx", "txt"] as const;
 /** What a course resource is, for labels and filtering. */
 export const RESOURCE_SCOPES = ["library", "private"] as const;
 export const COURSE_RESOURCE_CATEGORIES = ["textbook", "study_guide", "revision", "workbook", "exam_practice", "answers", "other"] as const;
+/**
+ * Files the question bank reads: a past paper's questions, its mark scheme,
+ * an official MCQ paper, or a topic-wise MCQ file (usually with an answer list).
+ */
+export const PAPER_KINDS = ["question_paper", "mark_scheme", "mcq_paper", "topic_mcq"] as const;
+export type PaperKind = (typeof PAPER_KINDS)[number];
 export const AI_TOOLS = ["ask", "quiz", "test", "slides", "flashcards", "notes", "lesson_plan"] as const;
 export const AI_DRAFT_STATUSES = ["draft", "published"] as const;
 
@@ -1111,6 +1117,12 @@ export const courseResources = sqliteTable(
     uploadedBy: text("uploaded_by").references(() => profiles.id, { onDelete: "set null" }),
     /** When the page text was last written to the AI Search folder. */
     indexedAt: ts("indexed_at"),
+    /** Set for past papers, mark schemes and MCQ files: the question bank reads these. */
+    paperKind: text("paper_kind", { enum: PAPER_KINDS }),
+    /** When the question bank last read this file; null = not yet. */
+    bankedAt: ts("banked_at"),
+    /** Questions (or answers, for a mark scheme) the bank took from it. */
+    bankCount: integer("bank_count").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1209,3 +1221,81 @@ export const aiUsage = sqliteTable(
   },
   (t) => [index("ai_usage_teacher_idx").on(t.teacherId, t.createdAt), index("ai_usage_created_idx").on(t.createdAt)],
 );
+
+// ───────────────────────────── Question bank (Paper maker) ─────────────────────────────
+
+export const PAPER_QUESTION_TYPES = ["mcq", "short", "long", "data_response"] as const;
+export type PaperQuestionType = (typeof PAPER_QUESTION_TYPES)[number];
+/**
+ * Where an answer came from: the official mark scheme, an answer list printed
+ * in the file, a suggestion the import made for a teacher to check (shown
+ * with *), or none yet.
+ */
+export const ANSWER_STATUSES = ["official", "printed", "suggested", "none"] as const;
+export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
+
+/**
+ * One question split out of a past paper, MCQ paper or topic-wise MCQ file,
+ * with its answer when one is known. Built by the question-bank import
+ * (no AI); searched with paper_questions_fts.
+ */
+export const paperQuestions = sqliteTable(
+  "paper_questions",
+  {
+    id: id(),
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => courseResources.id, { onDelete: "cascade" }),
+    programmeId: text("programme_id"),
+    boardId: text("board_id"),
+    subjectId: text("subject_id"),
+    level: text("level"),
+    /** "Paper 1"; null for topic-wise files. */
+    paper: text("paper"),
+    /** "June 2023"; null when the file doesn't say. */
+    session: text("session"),
+    /** Pairs a question paper with its mark scheme: "0455_s23_12". */
+    paperKey: text("paper_key"),
+    /** "3(b)(ii)" as printed. */
+    number: text("number").notNull(),
+    position: integer("position").notNull().default(0),
+    topic: text("topic"),
+    marks: integer("marks").notNull().default(1),
+    type: text("type", { enum: PAPER_QUESTION_TYPES }).notNull(),
+    prompt: text("prompt").notNull(),
+    options: json<string[]>("options").notNull().default([]),
+    /** MCQ: index of the right option. */
+    correct: integer("correct"),
+    /** Written questions: the mark-scheme extract. */
+    answer: text("answer"),
+    answerStatus: text("answer_status", { enum: ANSWER_STATUSES }).notNull().default("none"),
+    /** The reason for an MCQ answer (mark-scheme guidance or printed explanation). */
+    explanation: text("explanation"),
+    /** The mark scheme (or the file itself) the answer came from. */
+    answerResourceId: text("answer_resource_id").references(() => courseResources.id, { onDelete: "set null" }),
+    page: integer("page").notNull().default(1),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("paper_questions_subject_idx").on(t.subjectId, t.programmeId, t.level, t.paper),
+    index("paper_questions_resource_idx").on(t.resourceId, t.position),
+    index("paper_questions_key_idx").on(t.paperKey, t.number),
+    check("pq_marks", sql`marks > 0`),
+  ],
+);
+
+export const BANK_IMPORT_STATUSES = ["queued", "running", "done", "failed"] as const;
+
+/** One "Update question bank" run, for the admin page. */
+export const bankImports = sqliteTable("bank_imports", {
+  id: id(),
+  requestedBy: text("requested_by").references(() => profiles.id, { onDelete: "set null" }),
+  status: text("status", { enum: BANK_IMPORT_STATUSES }).notNull().default("queued"),
+  files: integer("files").notNull().default(0),
+  filesDone: integer("files_done").notNull().default(0),
+  questions: integer("questions").notNull().default(0),
+  answers: integer("answers").notNull().default(0),
+  message: text("message"),
+  createdAt: createdAt(),
+  finishedAt: ts("finished_at"),
+});

@@ -35,7 +35,7 @@ export default async function NewQuizPage({
       </nav>
       <PageHeader
         title="New quiz"
-        description="Start an empty quiz, test or assessment and write the questions yourself. To have questions written from your resources, use Generate with AI on the Quizzes page."
+        description="Start an empty quiz, test or assessment and write the questions yourself. To use real past-paper questions, open Paper maker on the Quizzes page."
       />
       <NewQuizForm
         courseId={courseId}

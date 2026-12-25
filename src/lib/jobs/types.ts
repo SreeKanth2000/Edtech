@@ -4,4 +4,6 @@ export type Job =
   | { type: "payment.webhook"; eventId: string }
   | { type: "maintenance.hourly" }
   /** Rewrite a course resource's R2 metadata after its library tags change, a batch of pages at a time. */
-  | { type: "resource.retag"; resourceId: string; fromPage: number };
+  | { type: "resource.retag"; resourceId: string; fromPage: number }
+  /** "Update question bank": read the next few files into the bank, then hand on the rest. */
+  | { type: "bank.update"; importId: string; ids: string[] };

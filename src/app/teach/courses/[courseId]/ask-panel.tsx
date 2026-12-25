@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
  * from the bottom on phones); Escape, the close button or the backdrop
  * closes it. Opens by itself when an answer was just written (?ask=).
  */
-export function AskPanel({ defaultOpen, children }: { defaultOpen: boolean; children: React.ReactNode }) {
+export function AskPanel({ defaultOpen, ai = true, children }: { defaultOpen: boolean; ai?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   const [mounted, setMounted] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ export function AskPanel({ defaultOpen, children }: { defaultOpen: boolean; chil
               <div className="flex items-center justify-between border-b border-line px-5 py-4">
                 <div>
                   <h2 className="font-semibold">Ask</h2>
-                  <p className="text-xs text-muted">Answers come only from this course&apos;s resources, with sources.</p>
+                  <p className="text-xs text-muted">{ai ? "Answers come only from this course's resources, with sources." : "Finds the passages in this course's files that match your question, with file and page. No AI."}</p>
                 </div>
                 <button type="button" onClick={close} aria-label="Close" className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-line/60 hover:text-ink">
                   <svg aria-hidden viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">

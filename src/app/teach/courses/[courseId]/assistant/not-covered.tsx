@@ -96,7 +96,7 @@ export function NotCoveredCard({
               Upload to My resources
             </Link>
           </div>
-          {!miss.usedRequest && <p className="mt-3 text-xs text-muted">This didn&rsquo;t use any of your AI requests.</p>}
+          {!miss.usedRequest && miss.ai !== false && <p className="mt-3 text-xs text-muted">This didn&rsquo;t use any of your AI requests.</p>}
         </div>
       </div>
     </section>

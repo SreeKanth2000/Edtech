@@ -5,6 +5,7 @@ import { deliverEmail } from "@/lib/email";
 import { processRazorpayEvent } from "@/lib/payments/razorpay";
 import type { Job } from "./types";
 import { retagResource } from "@/lib/resources/retag";
+import { runBankStep } from "@/lib/bank/run";
 import { enqueue } from "./queue";
 
 /** Runs one job. Throwing makes the queue retry it (with backoff, then the dead-letter queue). */
@@ -30,6 +31,11 @@ export async function runJob(job: Job): Promise<void> {
     case "resource.retag": {
       const next = await retagResource(getDb(), job.resourceId, job.fromPage);
       if (next !== null) await enqueue({ type: "resource.retag", resourceId: job.resourceId, fromPage: next });
+      return;
+    }
+    case "bank.update": {
+      const rest = await runBankStep(getDb(), job.importId, job.ids);
+      if (rest.length) await enqueue({ type: "bank.update", importId: job.importId, ids: rest });
       return;
     }
     default: {

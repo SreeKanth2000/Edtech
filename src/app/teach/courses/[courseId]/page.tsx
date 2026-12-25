@@ -11,7 +11,8 @@ import { teaches } from "@/lib/permissions";
 import { teacherRoster } from "@/lib/data/roster";
 import { mobileForInput, SYLLABUSES } from "@/lib/profile-fields";
 import { AssistantForm } from "./assistant/assistant-form";
-import { loadAiSection } from "./assistant/ai-section";
+import { generateLabel, loadAiSection } from "./assistant/ai-section";
+import { isAiGeneration } from "@/lib/ai-mode";
 import { DraftEditor } from "./assistant/draft-editor";
 import { AskPanel } from "./ask-panel";
 
@@ -60,15 +61,17 @@ export default async function TeacherCourse({
   const avgProgress = shown.length && lessons ? Math.round((100 * shown.reduce((n, s) => n + s.completed, 0)) / (shown.length * lessons)) : null;
   const base = `/teach/courses/${courseId}`;
 
-  // Every feature lives in exactly one of these; the AI ones each have "Generate with AI".
+  // Every feature lives in exactly one of these; each tool has "Generate with AI" (or, without AI, "Build from your files").
+  const ai = isAiGeneration();
+  const gen = generateLabel(ai);
   const actions = [
     { href: `${base}/content`, label: "Content", note: "Chapters, lessons and publishing" },
-    { href: `${base}/quizzes`, label: "Quizzes", note: "Quizzes, tests and assessments · Generate with AI" },
-    { href: `${base}/slides`, label: "Slides", note: "Lesson decks, PowerPoint export · Generate with AI" },
-    { href: `${base}/flashcards`, label: "Flashcards", note: "Revision sets for students · Generate with AI" },
-    { href: `${base}/notes`, label: "Notes", note: "Study notes for the course · Generate with AI" },
-    { href: `${base}/lesson-plans`, label: "Lesson planner", note: "Objectives, activities, homework · Generate with AI" },
-    { href: `${base}/resources`, label: "Resources", note: "Library books and your own files the AI works from" },
+    { href: `${base}/quizzes`, label: "Quizzes", note: ai ? "Quizzes, tests and assessments · Generate with AI" : "Quizzes, tests and assessments · Paper maker" },
+    { href: `${base}/slides`, label: "Slides", note: `Lesson decks, PowerPoint export · ${gen}` },
+    { href: `${base}/flashcards`, label: "Flashcards", note: `Revision sets for students · ${gen}` },
+    { href: `${base}/notes`, label: "Notes", note: `Study notes for the course · ${gen}` },
+    { href: `${base}/lesson-plans`, label: "Lesson planner", note: `Objectives, activities, homework · ${gen}` },
+    { href: `${base}/resources`, label: "Resources", note: ai ? "Library books and your own files the AI works from" : "Library books, past papers and your own files" },
     { href: `/teach/grading?course=${courseId}`, label: "Grading", note: toGrade ? `${toGrade} waiting from your students` : "Nothing waiting" },
     { href: `/teach/doubts?course=${courseId}`, label: "Doubts", note: waiting ? `${waiting} waiting for your answer` : "All answered" },
   ];
@@ -85,7 +88,7 @@ export default async function TeacherCourse({
           <span className={`mt-2 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLE[course.status] ?? ""}`}>
             {course.status}
           </span>
-          <AskPanel defaultOpen={Boolean(asks.view)}>
+          <AskPanel defaultOpen={Boolean(asks.view)} ai={asks.ai}>
             <AssistantForm
               courseId={courseId}
               chapters={asks.ctx.chapters}

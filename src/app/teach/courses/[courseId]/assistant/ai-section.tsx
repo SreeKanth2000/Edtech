@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/app-shell";
 import { t, type Db } from "@/db";
 import type { AiTool, DraftContent } from "@/lib/ai-course";
 import { isAiConfigured } from "@/lib/ai";
+import { isAiGeneration } from "@/lib/ai-mode";
 import { aiAllowance } from "@/lib/ai-usage";
 import { visibleInCourse } from "@/lib/resources/visibility";
 import { AssistantForm } from "./assistant-form";
@@ -63,8 +64,12 @@ export async function loadAiSection(
       }
     : null;
   const author = open ? (drafts.find((d) => d.id === open.id)?.author ?? null) : null;
-  return { ctx, hasResources: (ready?.n ?? 0) > 0, allowance, drafts, view, author, aiReady: isAiConfigured() };
+  const ai = isAiGeneration();
+  return { ctx, hasResources: (ready?.n ?? 0) > 0, allowance, drafts, view, author, ai, aiReady: ai ? isAiConfigured() : true };
 }
+
+/** The button that opens a section's generator: "Generate with AI", or without AI "Build from your files". */
+export const generateLabel = (ai: boolean) => (ai ? "Generate with AI" : "Build from your files");
 
 export type AiSectionData = Awaited<ReturnType<typeof loadAiSection>>;
 
@@ -82,14 +87,22 @@ export function AiGenerate({
   returnTo: string;
   defaultOpen?: boolean;
 }) {
-  const { ctx, allowance, aiReady, hasResources } = data;
+  const { ctx, allowance, aiReady, ai } = data;
+  // Without AI, quizzes and tests come from the question bank, so files aren't needed for them.
+  const hasResources = data.hasResources || (!ai && tools.every((x) => x === "quiz" || x === "test"));
   return (
-    <GeneratePanel defaultOpen={defaultOpen}>
+    <GeneratePanel defaultOpen={defaultOpen} label={generateLabel(ai)}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted">Written only from this course&apos;s resources, with sources. Saved as a draft for you to check.</p>
-        <p className="rounded-full bg-line/60 px-3 py-1 text-xs font-semibold text-muted" title="Requests in the last 24 hours">
-          {allowance.left} of {allowance.limit} AI requests left today
+        <p className="text-sm text-muted">
+          {ai
+            ? "Written only from this course's resources, with sources. Saved as a draft for you to check."
+            : "Put together from this course's files and the question bank, with file and page for every part. No AI. Saved as a draft for you to check and edit."}
         </p>
+        {ai && (
+          <p className="rounded-full bg-line/60 px-3 py-1 text-xs font-semibold text-muted" title="Requests in the last 24 hours">
+            {allowance.left} of {allowance.limit} AI requests left today
+          </p>
+        )}
       </div>
       {!aiReady && (
         <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">AI generation isn&apos;t set up yet (no Claude API key on the server).</p>
@@ -110,7 +123,7 @@ export function AiGenerate({
         papers={ctx.papers.map((p) => ({ name: p.name, format: p.format }))}
         aiReady={aiReady}
         hasResources={hasResources}
-        left={allowance.left}
+        left={ai ? allowance.left : 1}
         tools={tools}
         returnTo={returnTo}
       />

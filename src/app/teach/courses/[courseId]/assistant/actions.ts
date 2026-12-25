@@ -11,10 +11,13 @@ import { canEditAiDraft } from "@/lib/permissions";
 import { aiSearchBinding, searchCourse } from "@/lib/resources/search";
 import { errorMessage, teacherForCourse, UserError } from "@/lib/teaching/access";
 import { courseAiContext } from "./context";
+import { isAiGeneration } from "@/lib/ai-mode";
+import { bankScope } from "@/lib/bank/scope";
+import { offlineTool } from "@/lib/bank/offline";
 import { cleanContent } from "./content";
 
 /** What the "not covered" card shows: what was asked, where it looked, and the AI's note (if it got that far). */
-export type NotCovered = { query: string; missing: string; chapter: string | null; searched: { library: number; mine: number }; usedRequest: boolean };
+export type NotCovered = { query: string; missing: string; chapter: string | null; searched: { library: number; mine: number }; usedRequest: boolean; ai?: boolean };
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; notCovered?: NotCovered };
 
@@ -45,10 +48,13 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
   try {
     const { user, db } = await teacherForCourse(courseId);
     if (!TOOLS.includes(input.tool)) return { ok: false, error: "Choose a tool." };
-    if (!isAiConfigured()) throw new AiNotConfiguredError();
-    const allowance = await aiAllowance(db, user.id);
-    if (allowance.left === 0) {
-      return { ok: false, error: `You've used your ${allowance.limit} AI requests for the last 24 hours. Please try again later.` };
+    const ai = isAiGeneration();
+    if (ai) {
+      if (!isAiConfigured()) throw new AiNotConfiguredError();
+      const allowance = await aiAllowance(db, user.id);
+      if (allowance.left === 0) {
+        return { ok: false, error: `You've used your ${allowance.limit} AI requests for the last 24 hours. Please try again later.` };
+      }
     }
 
     const ctx = await courseAiContext(db, courseId);
@@ -91,10 +97,44 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           chapter: chapterTitle,
           searched: { library: counts.find((c) => c.scope === "library")?.n ?? 0, mine: counts.find((c) => c.scope === "private")?.n ?? 0 },
           usedRequest,
+          ai: isAiGeneration(),
         },
       };
     };
     lastNotCovered = notCoveredResult;
+    // Without AI: build from the course's files and the question bank (nothing logged as AI usage).
+    if (!ai) {
+      const scope = await bankScope(db, user.id, courseId);
+      const result = await offlineTool(db, {
+        tool: input.tool,
+        question,
+        topic,
+        count,
+        minutes,
+        passages,
+        paper,
+        bank: scope.subjectId
+          ? { subjectId: scope.subjectId, programmeId: scope.programmeId, boardId: scope.boardId, level: scope.level, paper: paper?.name ?? null, viewerId: user.id }
+          : null,
+      });
+      if (!result) return notCoveredResult("", false);
+      const [draft] = await db
+        .insert(t.aiDrafts)
+        .values({
+          courseId,
+          chapterId: input.chapterId || null,
+          createdBy: user.id,
+          tool: input.tool,
+          title: result.title.slice(0, 200),
+          options: { question, topic, difficulty, count, level, minutes, paper: paper?.name ?? null, offline: true },
+          content: result.content,
+          sources: result.sources,
+        })
+        .returning({ id: t.aiDrafts.id });
+      revalidateCourse(courseId);
+      return { ok: true, draftId: draft.id };
+    }
+
     // Nothing matched: say so without calling the AI (no request used).
     if (passages.length === 0) return notCoveredResult("", false);
 

@@ -117,3 +117,46 @@ npx tsx --env-file=.env.local scripts/import-resources.mts "C:\path\to\folder" -
 For production, run it with `R2_BUCKET=high-achivers-production` and `--env production`.
 Re-running replaces a book rather than duplicating it. If AI Search is set up,
 start a sync afterwards (AI Search → the instance → Sync) so it picks up the new pages.
+
+### Any other course: `--course`
+
+Add `--course <slug>` (the course's web address name, from Admin → Courses) to
+put every PDF in a folder into that course's library, tagged with its
+programme, board and subject:
+
+```
+npx tsx --env-file=.env.local scripts/import-resources.mts "C:\path\to\folder" --env staging --course igcse-economics --dry-run
+npx tsx --env-file=.env.local scripts/import-resources.mts "C:\path\to\folder" --env staging --course igcse-economics
+```
+
+## Question bank (Paper maker)
+
+The bank is built from past papers, mark schemes and MCQ files in the library,
+with no AI. Name the files so their type and pairs are clear:
+
+| File | Read as |
+|---|---|
+| `0455_s23_qp_12.pdf` / `0455_s23_ms_12.pdf` | Cambridge question paper / its mark scheme (paired automatically) |
+| `4EC1_01_que_20230601.pdf` / `4EC1_01_msc_20230824.pdf` | Edexcel question paper / mark scheme |
+| `Economics paper 1 HL May 2022.pdf` / `… markscheme May 2022.pdf` | Other boards: paper, level and session from the words |
+| `Inflation topic MCQs.pdf` | Topic-wise MCQs with the answer list printed at the end |
+
+After uploading (in the browser, or with the script above), open
+**Admin → Question bank** and click **Update question bank**. It reads new and
+changed files in the background, a few at a time, and the page shows progress.
+A file whose name doesn't say its type can be set in the table there.
+
+MCQs with no answer list or mark scheme get a suggested answer from the
+course notes, shown with * for teachers to check; adding the real mark scheme
+and clicking Update question bank replaces it. Written questions without a mark
+scheme show "No answer yet". Scanned PDFs (no text layer) can't be read.
+
+## AI on or off
+
+`AI_GENERATION` (a Worker variable, default off) decides how the teacher tools work:
+
+- **off**: Quizzes use the Paper maker; Slides, Flashcards, Notes, Lesson
+  planner and Ask build from the course files and the question bank. No Claude
+  API key or credits needed.
+- **true**: the same sections also offer "Generate with AI" (needs `AI_API_KEY` and credits).
+

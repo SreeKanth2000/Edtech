@@ -9,6 +9,7 @@ import { teaches } from "@/lib/permissions";
 import { kindLabel } from "@/lib/assessment-kinds";
 import { statusLabel } from "@/lib/labels";
 import { AiDrafts, AiGenerate, loadAiSection } from "../assistant/ai-section";
+import { isAiGeneration } from "@/lib/ai-mode";
 
 export const metadata: Metadata = { title: "Quizzes" };
 
@@ -55,6 +56,7 @@ export default async function QuizzesPage({
       .groupBy(T.assessmentAttempts.assessmentId),
     loadAiSection(db, user.id, courseId, ["quiz", "test"], draft, { unsavedOnly: true }),
   ]);
+  const aiOn = isAiGeneration();
   const qBy = new Map(qCounts.map((r) => [r.id, r.n]));
   const aBy = new Map(aCounts.map((r) => [r.id, r.n]));
   const assessments = rows.map((r) => ({
@@ -75,17 +77,25 @@ export default async function QuizzesPage({
       </nav>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader title="Quizzes" description="Quizzes, tests and assessments for this course: build, publish, then grade the attempts." />
-        <Link
-          href={`${base}/quizzes/new`}
-          className="mt-2 inline-flex h-11 items-center rounded-xl border border-line bg-surface px-4 text-sm font-semibold transition-[translate,border-color] duration-[var(--dur-ui)] ease-out hover:-translate-y-px hover:border-brand-strong/40"
-        >
-          New quiz
-        </Link>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Link
+            href={`${base}/quizzes/new`}
+            className="inline-flex h-11 items-center rounded-xl border border-line bg-surface px-4 text-sm font-semibold transition-[translate,border-color] duration-[var(--dur-ui)] ease-out hover:-translate-y-px hover:border-brand-strong/40"
+          >
+            New quiz
+          </Link>
+          <Link
+            href={`${base}/quizzes/maker`}
+            className="inline-flex h-11 items-center rounded-xl bg-brand-strong px-4 text-sm font-semibold text-white shadow-[0_6px_16px_-8px_rgb(26_95_214/0.7)] transition-[translate,box-shadow] duration-[var(--dur-ui)] ease-out hover:-translate-y-px active:scale-[0.97]"
+          >
+            Paper maker
+          </Link>
+        </div>
       </div>
-      <AiGenerate courseId={courseId} data={ai} tools={["quiz", "test"]} returnTo={`${base}/quizzes`} defaultOpen={generate === "1"} />
+      {aiOn && <AiGenerate courseId={courseId} data={ai} tools={["quiz", "test"]} returnTo={`${base}/quizzes`} defaultOpen={generate === "1"} />}
 
       {!assessments || assessments.length === 0 ? (
-        <EmptyState title="No quizzes yet" body="Write one with New quiz, or use Generate with AI and save the draft into the builder. Each stays a draft until you publish it." />
+        <EmptyState title="No quizzes yet" body={aiOn ? "Write one with New quiz, build one from past papers with Paper maker, or use Generate with AI. Each stays a draft until you publish it." : "Build one from past-paper questions with Paper maker, or write one with New quiz. Each stays a draft until you publish it."} />
       ) : (
         <div className="rounded-2xl border border-line bg-surface overflow-x-auto">
           <table className="w-full text-sm">
@@ -132,7 +142,7 @@ export default async function QuizzesPage({
 
       {(ai.drafts.length > 0 || ai.view) && (
         <section className="mt-10" aria-labelledby="ai-drafts-h">
-          <h2 id="ai-drafts-h" className="mb-1 text-xl font-semibold">AI drafts to review</h2>
+          <h2 id="ai-drafts-h" className="mb-1 text-xl font-semibold">{aiOn ? "AI drafts to review" : "Drafts to review"}</h2>
           <p className="mb-4 text-sm text-muted">Check and edit a draft, then save it into the builder: it joins the list above.</p>
           <AiDrafts courseId={courseId} data={ai} path={`${base}/quizzes`} heading="Drafts" empty={{ title: "", body: "" }} />
         </section>

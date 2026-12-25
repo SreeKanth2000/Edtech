@@ -6,7 +6,7 @@ import { getDb, t } from "@/db";
 import type { AiTool } from "@/lib/ai-course";
 import { requireRole } from "@/lib/auth";
 import { canUseAiAssistant } from "@/lib/permissions";
-import { AiDrafts, AiGenerate, loadAiSection } from "./ai-section";
+import { AiDrafts, AiGenerate, generateLabel, loadAiSection } from "./ai-section";
 import { sectionPath } from "./tools";
 
 type Copy = { title: string; description: string; empty: { title: string; body: string } };
@@ -36,7 +36,7 @@ export function toolPage(tool: AiTool, copy: Copy) {
         </nav>
         <PageHeader title={copy.title} description={copy.description} />
         <AiGenerate courseId={courseId} data={data} tools={[tool]} returnTo={path} defaultOpen={generate === "1" || data.drafts.length === 0} />
-        <AiDrafts courseId={courseId} data={data} path={path} heading={copy.title} empty={copy.empty} />
+        <AiDrafts courseId={courseId} data={data} path={path} heading={copy.title} empty={{ ...copy.empty, body: copy.empty.body.replace("Generate with AI", generateLabel(data.ai)) }} />
       </>
     );
   };
