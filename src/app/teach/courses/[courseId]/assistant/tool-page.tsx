@@ -1,26 +1,28 @@
 import Link from "@/components/app-link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { PageHeader } from "@/components/app-shell";
 import { getDb, t } from "@/db";
 import type { AiTool } from "@/lib/ai-course";
 import { requireRole } from "@/lib/auth";
 import { canUseAiAssistant } from "@/lib/permissions";
-import { AiDrafts, AiGenerate, generateLabel, loadAiSection } from "./ai-section";
+import { AiDrafts, loadAiSection } from "./ai-section";
+import { ChatCta, chatHref } from "../chat/link";
 import { sectionPath } from "./tools";
 
-type Copy = { title: string; description: string; empty: { title: string; body: string } };
+type Copy = { title: string; description: string; what: string; empty: { title: string; body: string } };
 
-/** A course section built on one AI tool: Generate with AI, then the drafts and their editor. */
+/** A course section built on one AI tool: its drafts and their editor (new ones are made in the course chat). */
 export function toolPage(tool: AiTool, copy: Copy) {
   return async function ToolPage({
     params,
     searchParams,
   }: {
     params: Promise<{ courseId: string }>;
-    searchParams: Promise<{ draft?: string; generate?: string }>;
+    searchParams: Promise<{ draft?: string; generate?: string; chapter?: string }>;
   }) {
-    const [{ courseId }, { draft, generate }] = await Promise.all([params, searchParams]);
+    const [{ courseId }, { draft, generate, chapter }] = await Promise.all([params, searchParams]);
+    if (generate === "1" && tool !== "ask") redirect(chatHref(courseId, tool, { chapter }));
     const user = await requireRole("teacher");
     const db = getDb();
     if (!(await canUseAiAssistant(db, { id: user.id, role: user.role }, courseId))) notFound();
@@ -35,8 +37,8 @@ export function toolPage(tool: AiTool, copy: Copy) {
           <Link href={`/teach/courses/${courseId}`} className="hover:text-ink">← {course?.title ?? "Course"}</Link>
         </nav>
         <PageHeader title={copy.title} description={copy.description} />
-        <AiGenerate courseId={courseId} data={data} tools={[tool]} returnTo={path} defaultOpen={generate === "1" || data.drafts.length === 0} />
-        <AiDrafts courseId={courseId} data={data} path={path} heading={copy.title} empty={{ ...copy.empty, body: copy.empty.body.replace("Generate with AI", generateLabel(data.ai)) }} />
+        {tool !== "ask" && <ChatCta courseId={courseId} tool={tool} what={copy.what} />}
+        <AiDrafts courseId={courseId} data={data} path={path} heading={copy.title} empty={copy.empty} />
       </>
     );
   };

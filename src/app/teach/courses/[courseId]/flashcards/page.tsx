@@ -6,5 +6,6 @@ export const metadata: Metadata = { title: "Flashcards" };
 export default toolPage("flashcards", {
   title: "Flashcards",
   description: "Term and answer sets for revision. Publish a set to show it to your students.",
-  empty: { title: "No flashcard sets yet", body: "Use Generate with AI to make a set from this course's resources, then check and publish it." },
+  what: "a flashcard set",
+  empty: { title: "No flashcard sets yet", body: "Ask the course chat, e.g. \"Flashcards for this chapter\", then check and publish the set here." },
 });

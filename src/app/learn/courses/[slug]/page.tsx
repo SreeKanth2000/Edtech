@@ -3,7 +3,7 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getCatalogue } from "@/lib/programmes";
@@ -88,11 +88,19 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const [assessments, attempts, study, resources] = await Promise.all([
     studentAssessments(db, user.id, course.id),
     studentAttemptsWithPublishedGrades(db, user.id),
-    // Notes and flashcards the course's teachers published (drafts stay hidden).
+    // Notes and flashcards the course's teachers published (drafts stay hidden), for everyone or this student's batch.
     db
       .select({ id: t.aiDrafts.id, title: t.aiDrafts.title, tool: t.aiDrafts.tool })
       .from(t.aiDrafts)
-      .where(and(eq(t.aiDrafts.courseId, course.id), eq(t.aiDrafts.status, "published"), inArray(t.aiDrafts.tool, ["notes", "flashcards"])))
+      .leftJoin(t.enrolments, and(eq(t.enrolments.courseId, t.aiDrafts.courseId), eq(t.enrolments.studentId, user.id)))
+      .where(
+        and(
+          eq(t.aiDrafts.courseId, course.id),
+          eq(t.aiDrafts.status, "published"),
+          inArray(t.aiDrafts.tool, ["notes", "flashcards"]),
+          or(isNull(t.aiDrafts.batchId), eq(t.aiDrafts.batchId, t.enrolments.batchId)),
+        ),
+      )
       .orderBy(desc(t.aiDrafts.publishedAt)),
     // Files a teacher or admin shared with this student's batch (and hasn't switched off).
     studentCourseResources(db, user.id, course.id),

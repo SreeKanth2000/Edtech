@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
+import { chatHref } from "../chat/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
@@ -49,7 +50,7 @@ export default async function CourseBuilder({ params }: { params: Promise<{ cour
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
               <h2 className="font-semibold">{ch.title}</h2>
               <Link
-                href={`/teach/courses/${courseId}/quizzes?generate=1&chapter=${ch.id}`}
+                href={chatHref(courseId, "test", { chapter: ch.id })}
                 className="text-xs font-semibold text-brand-strong hover:underline"
               >
                 Generate assessment

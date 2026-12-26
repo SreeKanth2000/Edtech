@@ -1087,7 +1087,11 @@ export const COURSE_RESOURCE_CATEGORIES = ["textbook", "study_guide", "revision"
 export const PAPER_KINDS = ["question_paper", "mark_scheme", "mcq_paper", "topic_mcq"] as const;
 export type PaperKind = (typeof PAPER_KINDS)[number];
 export const AI_TOOLS = ["ask", "quiz", "test", "slides", "flashcards", "notes", "lesson_plan"] as const;
-export const AI_DRAFT_STATUSES = ["draft", "published"] as const;
+/**
+ * chat: made in the course chat, not saved yet; draft: saved to its section; approved: reviewed by the
+ * teacher (quizzes and tests are in the quiz builder); published: shared with students.
+ */
+export const AI_DRAFT_STATUSES = ["chat", "draft", "approved", "published"] as const;
 
 /**
  * Files teachers and admins upload for one course (optionally one chapter).
@@ -1230,6 +1234,8 @@ export const aiDrafts = sqliteTable(
     publishedAt: ts("published_at"),
     /** The quiz-builder assessment a quiz or test was saved as. */
     assessmentId: text("assessment_id").references(() => assessments.id, { onDelete: "set null" }),
+    /** Published notes and flashcards: only this batch sees them (null: everyone enrolled). */
+    batchId: text("batch_id").references(() => batches.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1265,6 +1271,32 @@ export const aiUsage = sqliteTable(
  * request limits per teacher, and the last time Claude refused a request for lack of credits.
  */
 /** AI results by request (model + prompt), so the same request is never paid for twice. Kept 30 days. */
+export const CHAT_ROLES = ["teacher", "assistant"] as const;
+/** text: a plain message; follow_up: a question back; draft: a result card; notice: not covered / no AI; error. */
+export const CHAT_KINDS = ["text", "follow_up", "draft", "notice", "error"] as const;
+
+/** The teacher's chat on a course page: each teacher has their own history per course. */
+export const courseChatMessages = sqliteTable(
+  "course_chat_messages",
+  {
+    id: id(),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    teacherId: text("teacher_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    role: text("role", { enum: CHAT_ROLES }).notNull(),
+    kind: text("kind", { enum: CHAT_KINDS }).notNull(),
+    text: text("text").notNull().default(""),
+    draftId: text("draft_id").references(() => aiDrafts.id, { onDelete: "set null" }),
+    /** What was understood (intent, scope), for follow-ups and Regenerate. */
+    data: json<Record<string, unknown>>("data").notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index("course_chat_messages_idx").on(t.courseId, t.teacherId, t.createdAt)],
+);
+
 export const aiCache = sqliteTable(
   "ai_cache",
   {

@@ -740,3 +740,151 @@ html.has-custom-cursor .custom-cursor {
     animation: none !important;
   }
 }
+
+/* ── Course chat workspace ─────────────────────────────────────────────── */
+/* Page entrance (once per visit): the course title wipes up into place. */
+@keyframes chat-title-in {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(0.35em);
+  }
+}
+.chat-title-in {
+  animation: chat-title-in var(--dur-reveal) var(--ease-story) both;
+}
+/* Results and assistant replies unfold from their top edge like paper (stagger with --i). */
+@keyframes chat-unfold {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateX(-12deg) translateY(10px) scale(0.98);
+  }
+}
+.chat-unfold {
+  transform-origin: 50% 0;
+  animation: chat-unfold var(--dur-panel) var(--ease-story) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+/* The teacher's own message slides in from the composer side. */
+@keyframes chat-send {
+  from {
+    opacity: 0;
+    transform: translate(12px, 6px) scale(0.97);
+  }
+}
+.chat-send {
+  transform-origin: 100% 100%;
+  animation: chat-send var(--dur-ui) var(--ease-out) both;
+}
+/* Suggestion chips slide in one after another (style="--i: n"). */
+@keyframes chat-chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.chat-chip-in {
+  animation: chat-chip-in var(--dur-ui) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+.chat-press {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-micro) ease,
+    border-color var(--dur-micro) ease;
+}
+.chat-press:active {
+  transform: scale(0.97);
+}
+/* While a result is being made: an indeterminate bar (constant motion, so linear). */
+.chat-progress {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(26 95 214 / 0.1);
+}
+.chat-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--color-brand-strong), transparent);
+  animation: chat-progress 1.2s linear infinite;
+}
+@keyframes chat-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+/* The map marks the unit or lesson a result used. */
+.map-dot {
+  transition:
+    transform var(--dur-ui) var(--ease-pop),
+    opacity var(--dur-ui) var(--ease-out);
+}
+/* Flashcards flip over in 3D. */
+.flip {
+  perspective: 900px;
+}
+.flip-inner {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform var(--dur-panel) var(--ease-in-out);
+}
+.flip-inner > * {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+}
+.flip-back {
+  transform: rotateY(180deg);
+}
+.flip[data-flipped="true"] .flip-inner {
+  transform: rotateY(180deg);
+}
+/* Calm version: everything fades instead of moving; cards cross-fade instead of turning. */
+@media (prefers-reduced-motion: reduce) {
+  .chat-title-in,
+  .chat-unfold,
+  .chat-send,
+  .chat-chip-in {
+    animation-name: chat-fade !important;
+    animation-duration: 200ms !important;
+    animation-delay: 0ms !important;
+  }
+  .chat-press:active {
+    transform: none;
+  }
+  .chat-progress::after {
+    animation: none !important;
+    width: 100%;
+    opacity: 0.35;
+  }
+  .flip-inner,
+  .flip[data-flipped="true"] .flip-inner {
+    transform: none;
+  }
+  .flip-inner > * {
+    backface-visibility: visible;
+    transition: opacity 200ms ease !important;
+  }
+  .flip-back {
+    transform: none;
+    opacity: 0;
+  }
+  .flip[data-flipped="true"] .flip-front {
+    opacity: 0;
+  }
+  .flip[data-flipped="true"] .flip-back {
+    opacity: 1;
+  }
+}
+@keyframes chat-fade {
+  from {
+    opacity: 0;
+  }
+}

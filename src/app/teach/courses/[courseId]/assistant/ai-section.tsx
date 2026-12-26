@@ -1,7 +1,7 @@
 import "server-only";
 import { sourcesForViewer } from "@/lib/resources/source-view";
 import Link from "@/components/app-link";
-import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { EmptyState } from "@/components/app-shell";
 import { t, type Db } from "@/db";
 import type { AiTool, DraftContent } from "@/lib/ai-course";
@@ -9,10 +9,8 @@ import { isAiConfigured } from "@/lib/ai";
 import { isAiGeneration } from "@/lib/ai-mode";
 import { aiUsageNow, checkAiGate, getAiSettings, teacherMonthlyLimit } from "@/lib/ai-budget";
 import { visibleInCourse } from "@/lib/resources/visibility";
-import { AssistantForm } from "./assistant-form";
 import { courseAiContext } from "./context";
 import { DraftEditor, type DraftView } from "./draft-editor";
-import { GeneratePanel } from "./generate-panel";
 import { TOOL_INFO } from "./tools";
 
 const when = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
@@ -32,7 +30,8 @@ export async function loadAiSection(
   opts: { unsavedOnly?: boolean; limit?: number } = {},
 ) {
   const D = t.aiDrafts;
-  const where = and(eq(D.courseId, courseId), inArray(D.tool, tools), opts.unsavedOnly ? isNull(D.assessmentId) : undefined);
+  // Chat results the teacher hasn't kept stay in the chat.
+  const where = and(eq(D.courseId, courseId), inArray(D.tool, tools), ne(D.status, "chat"), opts.unsavedOnly ? isNull(D.assessmentId) : undefined);
   const [ctx, [ready], allowance, drafts] = await Promise.all([
     courseAiContext(db, courseId, teacherId),
     db
@@ -75,86 +74,7 @@ export async function loadAiSection(
 }
 
 /** The button that opens a section's generator: "Generate with AI", or without AI "Build from your files". */
-export const generateLabel = (ai: boolean) => (ai ? "Generate with AI" : "Build from your files");
-
 export type AiSectionData = Awaited<ReturnType<typeof loadAiSection>>;
-
-/** The "Generate with AI" button and form for a section's tools. */
-export function AiGenerate({
-  courseId,
-  data,
-  tools,
-  returnTo,
-  defaultOpen,
-  chapterId,
-}: {
-  courseId: string;
-  data: AiSectionData;
-  tools: AiTool[];
-  returnTo: string;
-  defaultOpen?: boolean;
-  /** Pre-selects this chapter in the form. */
-  chapterId?: string;
-}) {
-  const { ctx, allowance, aiReady, ai } = data;
-  // Without AI, quizzes and tests come from the question bank, so files aren't needed for them.
-  const hasResources = data.hasResources || tools.every((x) => x === "quiz" || x === "test");
-  const paused = ai && (!aiReady || !allowance.gate.ok);
-  return (
-    <GeneratePanel defaultOpen={defaultOpen} label={generateLabel(ai)}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted">
-          {ai
-            ? tools.some((x) => x === "quiz" || x === "test")
-              ? "Past-paper questions from the question bank first; the AI writes the rest from this course's resources, with sources. Saved as a draft for you to check."
-              : "Written only from this course's resources, with sources. Saved as a draft for you to check."
-            : "Put together from this course's files and the question bank, with file and page for every part. No AI. Saved as a draft for you to check and edit."}
-        </p>
-        {ai && !paused && (
-          <p className="rounded-full bg-line/60 px-3 py-1 text-xs font-semibold text-muted" title={`${allowance.dayLeft} left in the last 24 hours`}>
-            {allowance.monthLeft} of {allowance.monthLimit} AI requests left this month
-          </p>
-        )}
-      </div>
-      {paused && (
-        <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
-          {!aiReady
-            ? "AI isn't set up yet (no Claude API key on the server)."
-            : !allowance.gate.ok && allowance.gate.reason === "credits"
-              ? "AI is paused: the AI account is out of credits."
-              : !allowance.gate.ok && allowance.gate.reason === "budget"
-                ? "AI is paused: this month's AI budget is used up."
-                : "You've reached your AI request limit for now."}{" "}
-          You can still generate: drafts are built from the question bank and your course files, without AI.
-        </p>
-      )}
-      {!hasResources && (
-        <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
-          The assistant needs material to work from.{" "}
-          <Link href={`/teach/courses/${courseId}/resources`} className="font-semibold underline">
-            Upload a textbook, notes or slides
-          </Link>{" "}
-          first.
-        </p>
-      )}
-      <AssistantForm
-        courseId={courseId}
-        chapters={ctx.chapters}
-        lessons={ctx.lessons}
-        books={ctx.books}
-        subject={ctx.subject}
-        levels={ctx.levels}
-        papers={ctx.papers.map((p) => ({ name: p.name, format: p.format }))}
-        aiReady
-        hasResources={hasResources}
-        left={1}
-        tools={tools}
-        returnTo={returnTo}
-        initialChapterId={chapterId}
-      />
-    </GeneratePanel>
-  );
-}
 
 /** A section's drafts: the list beside the open draft's editor. */
 export function AiDrafts({

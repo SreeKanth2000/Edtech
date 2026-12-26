@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { count, desc, eq } from "drizzle-orm";
@@ -8,15 +8,15 @@ import { getDb, t as T } from "@/db";
 import { teaches } from "@/lib/permissions";
 import { kindLabel } from "@/lib/assessment-kinds";
 import { statusLabel } from "@/lib/labels";
-import { AiDrafts, AiGenerate, loadAiSection } from "../assistant/ai-section";
-import { isAiGeneration } from "@/lib/ai-mode";
+import { AiDrafts, loadAiSection } from "../assistant/ai-section";
+import { ChatCta, chatHref } from "../chat/link";
 
 export const metadata: Metadata = { title: "Quizzes" };
 
 /**
- * Quizzes, tests and assessments: one builder, one grading flow. "Generate
- * with AI" writes quiz or test drafts from the course resources; a draft
- * becomes a quiz here when the teacher saves it into the builder.
+ * Quizzes, tests and assessments: one builder, one grading flow. New quiz and
+ * test drafts are made in the course chat; a draft becomes a quiz here when
+ * the teacher approves it (or saves it into the builder).
  */
 export default async function QuizzesPage({
   params,
@@ -26,6 +26,8 @@ export default async function QuizzesPage({
   searchParams: Promise<{ draft?: string; generate?: string; chapter?: string }>;
 }) {
   const [{ courseId }, { draft, generate, chapter }] = await Promise.all([params, searchParams]);
+  // The old "Generate" links (e.g. a unit's "Generate assessment") open the course chat.
+  if (generate === "1") redirect(chatHref(courseId, "test", { chapter }));
   const user = await requireRole("teacher");
   const db = getDb();
   // Only a teacher assigned to this course.
@@ -56,7 +58,6 @@ export default async function QuizzesPage({
       .groupBy(T.assessmentAttempts.assessmentId),
     loadAiSection(db, user.id, courseId, ["quiz", "test"], draft, { unsavedOnly: true }),
   ]);
-  const aiOn = isAiGeneration();
   const qBy = new Map(qCounts.map((r) => [r.id, r.n]));
   const aBy = new Map(aCounts.map((r) => [r.id, r.n]));
   const assessments = rows.map((r) => ({
@@ -78,10 +79,10 @@ export default async function QuizzesPage({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader title="Quizzes" description="Quizzes, tests and assessments for this course: build, publish, then grade the attempts." />
       </div>
-      <AiGenerate courseId={courseId} data={ai} tools={["quiz", "test"]} returnTo={`${base}/quizzes`} defaultOpen={generate === "1"} chapterId={chapter} />
+      <ChatCta courseId={courseId} tool="quiz" what="a quiz or assessment" />
 
       {!assessments || assessments.length === 0 ? (
-        <EmptyState title="No quizzes yet" body={`Use ${aiOn ? "Generate with AI" : "Build from your files"} above, or "Generate assessment" on a unit in Content. Each stays a draft until you publish it.`} />
+        <EmptyState title="No quizzes yet" body={`Ask the course chat, e.g. "Assessment of 5 questions on elasticity", or use "Generate assessment" on a unit in Content. Each stays a draft until you publish it.`} />
       ) : (
         <div className="rounded-2xl border border-line bg-surface overflow-x-auto">
           <table className="w-full text-sm">
@@ -128,7 +129,7 @@ export default async function QuizzesPage({
 
       {(ai.drafts.length > 0 || ai.view) && (
         <section className="mt-10" aria-labelledby="ai-drafts-h">
-          <h2 id="ai-drafts-h" className="mb-1 text-xl font-semibold">{aiOn ? "AI drafts to review" : "Drafts to review"}</h2>
+          <h2 id="ai-drafts-h" className="mb-1 text-xl font-semibold">{ai.ai ? "AI drafts to review" : "Drafts to review"}</h2>
           <p className="mb-4 text-sm text-muted">Check and edit a draft, then save it into the builder: it joins the list above.</p>
           <AiDrafts courseId={courseId} data={ai} path={`${base}/quizzes`} heading="Drafts" empty={{ title: "", body: "" }} />
         </section>

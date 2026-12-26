@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { visibleInCourse } from "@/lib/resources/visibility";
 import type { Db } from "@/db";
 import * as t from "@/db/schema";
@@ -452,10 +452,35 @@ export const canUseAiAssistant = (db: Db, a: Actor, courseId: string) => teaches
 export async function canEditAiDraft(db: Db, a: Actor, d: { courseId: string }) {
   return canManageCourse(db, a, d.courseId);
 }
-/** ai_drafts a student may see: published notes and flashcards of a course they're enrolled in. */
-export async function canReadPublishedAiDraft(db: Db, a: Actor, d: { courseId: string; tool: string; status: string }) {
+/**
+ * ai_drafts a student may see: published notes and flashcards of a course they're enrolled in,
+ * and, when shared with one batch, only if they're in it.
+ */
+export async function canReadPublishedAiDraft(db: Db, a: Actor, d: { courseId: string; tool: string; status: string; batchId?: string | null }) {
   if (await canManageCourse(db, a, d.courseId)) return true;
-  return d.status === "published" && (d.tool === "notes" || d.tool === "flashcards") && (await isEnrolled(db, a, d.courseId));
+  if (d.status !== "published" || (d.tool !== "notes" && d.tool !== "flashcards") || !(await isEnrolled(db, a, d.courseId))) return false;
+  return !d.batchId || (await inBatch(db, a, d.batchId));
+}
+
+/**
+ * Sharing an AI draft (or the quiz made from it) with students: a teacher shares with their own
+ * batches of the course; null (everyone enrolled) is for admins, or a teacher who is the course's
+ * only teacher. Admins share with any batch of the course.
+ */
+export async function canShareDraftWithBatch(db: Db, a: Actor, x: { courseId: string; batchId: string | null }) {
+  if (!(await canManageCourse(db, a, x.courseId))) return false;
+  if (x.batchId === null) {
+    if (isAdmin(a)) return true;
+    const others = await db
+      .select({ id: t.courseTeachers.teacherId })
+      .from(t.courseTeachers)
+      .where(and(eq(t.courseTeachers.courseId, x.courseId), ne(t.courseTeachers.teacherId, a!.id)))
+      .get();
+    return !others;
+  }
+  const b = await db.select({ courseId: t.batches.courseId, teacherId: t.batches.teacherId }).from(t.batches).where(eq(t.batches.id, x.batchId)).get();
+  if (!b || b.courseId !== x.courseId) return false;
+  return isAdmin(a) || b.teacherId === a!.id;
 }
 /** ai_usage: the admin's monthly view only. */
 export const canViewAiUsage = (a: Actor) => isAdmin(a);

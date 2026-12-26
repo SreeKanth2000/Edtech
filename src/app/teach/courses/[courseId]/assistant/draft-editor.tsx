@@ -14,7 +14,7 @@ export type DraftView = {
   id: string;
   tool: keyof typeof TOOL_INFO;
   title: string;
-  status: "draft" | "published";
+  status: "chat" | "draft" | "approved" | "published";
   content: DraftContent;
   sources: AiSource[];
   assessmentId: string | null;

@@ -195,7 +195,7 @@ function citableBlocks(text: string): Anthropic.TextBlockParam[] {
 }
 
 export async function askCourse(
-  input: { question: string; passages: Passage[]; ctx: CourseContext; level: string; audience?: "teacher" | "student" },
+  input: { question: string; passages: Passage[]; ctx: CourseContext; level: string; audience?: "teacher" | "student"; fresh?: boolean },
   onUsage?: (u: AiUsage) => void,
 ): Promise<ToolResult> {
   const question = input.question.trim();
@@ -224,7 +224,7 @@ export async function askCourse(
 
   // The same question on the same passages is answered from the cache, not paid for again.
   const key = await aiCacheKey({ ask: 1, model, maxTokens, system, messages });
-  const hit = await aiCacheGet<ToolResult>(key);
+  const hit = input.fresh ? null : await aiCacheGet<ToolResult>(key);
   if (hit) {
     onUsage?.({ inputTokens: 0, outputTokens: 0, cached: true, model });
     return hit;
@@ -274,7 +274,8 @@ export async function askCourse(
 
 // ---------- Structured tools ----------
 
-type GenInput = { passages: Passage[]; ctx: CourseContext; opts: ToolOptions };
+/** `fresh`: skip the result cache (Regenerate). */
+type GenInput = { passages: Passage[]; ctx: CourseContext; opts: ToolOptions; fresh?: boolean };
 
 /** The resources searched don't cover the request; `missing` is the AI's note on what was missing, if any. */
 export class NotCoveredError extends AiError {
@@ -306,6 +307,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
     case "quiz": {
       const options = Math.min(Math.max(Math.round(input.opts.optionCount ?? 4), 2), 6);
       const r = await generate({
+        fresh: input.fresh,
         system,
         onUsage,
         maxTokens: toolMaxTokens("quiz", count),
@@ -336,6 +338,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
           ? `Model it on the syllabus paper "${paper.name}" (${paper.format}; ${paper.duration}${paper.marks && !input.opts.totalMarks ? `; ${paper.marks} marks in the full paper` : ""}), scaled to about ${count} questions.`
           : `Write about ${count} exam-style questions, mixing short-answer, data-response and essay questions.`) + total;
       const r = await generate({
+        fresh: input.fresh,
         system,
         onUsage,
         model: toolModel("test"),
@@ -378,6 +381,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
     }
     case "slides": {
       const r = await generate({
+        fresh: input.fresh,
         system,
         onUsage,
         maxTokens: toolMaxTokens("slides", count),
@@ -393,6 +397,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
     }
     case "flashcards": {
       const r = await generate({
+        fresh: input.fresh,
         system,
         onUsage,
         maxTokens: toolMaxTokens("flashcards", count),
@@ -405,6 +410,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
     }
     case "notes": {
       const r = await generate({
+        fresh: input.fresh,
         system,
         onUsage,
         maxTokens: toolMaxTokens("notes", count),
@@ -418,6 +424,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
     case "lesson_plan": {
       const minutes = Math.min(Math.max(Math.round(input.opts.minutes ?? 60), 20), 180);
       const r = await generate({
+        fresh: input.fresh,
         system,
         onUsage,
         maxTokens: toolMaxTokens("lesson_plan", 1),

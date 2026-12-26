@@ -46,6 +46,10 @@ export type RunInput = {
   totalMarks?: number | null;
   /** Quizzes: options per question, 2–6 (default 4). */
   optionCount?: number | null;
+  /** Made in the course chat: saved as an unsaved "chat" result until the teacher keeps it. */
+  fromChat?: boolean;
+  /** Regenerate: write a new one instead of returning the cached result. */
+  fresh?: boolean;
 };
 
 /** Drafts show on several pages of the course (Quizzes, Slides, Notes, the Ask panel…): refresh them all. */
@@ -167,6 +171,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           options: { question, topic, difficulty, count, level, minutes, paper: paper?.name || null, totalMarks, optionCount, bookTitle, lessonId: lesson?.id ?? null, ...extra },
           content: result.content,
           sources: result.sources,
+          ...(input.fromChat ? { status: "chat" as const } : {}),
         })
         .returning({ id: t.aiDrafts.id });
       revalidateCourse(courseId);
@@ -210,10 +215,10 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     try {
       result =
         input.tool === "ask"
-          ? await askCourse({ question, passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, level }, onUsage)
+          ? await askCourse({ question, passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, level, fresh: input.fresh }, onUsage)
           : await generateCourseTool(
               input.tool,
-              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid, totalMarks: aiTotalMarks, optionCount, examples } },
+              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid, totalMarks: aiTotalMarks, optionCount, examples }, fresh: input.fresh },
               onUsage,
             );
     } catch (err) {
