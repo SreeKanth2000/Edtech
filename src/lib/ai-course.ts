@@ -1,7 +1,7 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { AiError, aiClient, aiErrorFrom, aiModel, generate, type AiUsage } from "@/lib/ai";
+import { AiError, aiClient, aiErrorFrom, aiModelFor, generate as baseGenerate, type AiUsage } from "@/lib/ai";
 import type { AiSource } from "@/db/schema";
 import { quoteIsInText } from "@/lib/teaching/lesson-text";
 import type { Passage } from "@/lib/resources/search";
@@ -62,7 +62,18 @@ export type ToolOptions = {
   minutes?: number;
   /** Test: the syllabus paper to model, when the course is linked to one. */
   paper?: { name: string; format: string; duration: string; marks: number | null } | null;
+  /** Quiz and test: questions already taken from the question bank, not to be repeated. */
+  avoid?: string[];
 };
+
+/** Teaching material is written with the generation model. */
+const generate: typeof baseGenerate = (opts) => baseGenerate({ model: aiModelFor("generate"), ...opts });
+
+/** "Don't repeat these" for the questions the bank already supplied. */
+function avoidLine(avoid: string[] | undefined): string {
+  if (!avoid?.length) return "";
+  return `\n\nThese questions are already in the paper (from past papers); write new ones that don't repeat them:\n${avoid.map((q, i) => `${i + 1}. ${q.slice(0, 200)}`).join("\n")}`;
+}
 
 export type CourseContext = { courseTitle: string; programme: string | null };
 
@@ -144,7 +155,7 @@ export async function askCourse(
     return { title, content: { tool: "ask", question, covered: false, note: NOT_COVERED, answer: [] }, sources: [] };
   }
   const client = aiClient();
-  const model = aiModel();
+  const model = aiModelFor("ask");
   const results: Anthropic.SearchResultBlockParam[] = input.passages.map((p, i) => ({
     type: "search_result",
     source: `resource:${p.resourceId}#${p.page}:${i}`,
@@ -226,7 +237,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
         system,
         onUsage,
         maxTokens: 12000,
-        prompt: `${head}\n\nWrite ${count} multiple-choice questions. ${difficultyLine(input.opts.difficulty)} Each has exactly 4 options, one correct answer (0-based "correct"), and an explanation of why it is right, from the passages.`,
+        prompt: `${head}\n\nWrite ${count} multiple-choice questions. ${difficultyLine(input.opts.difficulty)} Each has exactly 4 options, one correct answer (0-based "correct"), and an explanation of why it is right, from the passages.${avoidLine(input.opts.avoid)}`,
         schema: z.object({
           ...Envelope,
           questions: z.array(
@@ -255,7 +266,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
         onUsage,
         effort: "medium",
         maxTokens: 16000,
-        prompt: `${head}\n\nWrite an exam-style test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)} Number the questions like a real paper (1, 2(a), 2(b)…). Give each question its marks and a mark scheme listing the points or levels that earn the marks. For multiple-choice questions give 4 options and the 0-based "correct" option; otherwise "options" is empty and "correct" is null.`,
+        prompt: `${head}\n\nWrite an exam-style test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)} Number the questions like a real paper (1, 2(a), 2(b)…). Give each question its marks and a mark scheme listing the points or levels that earn the marks. For multiple-choice questions give 4 options and the 0-based "correct" option; otherwise "options" is empty and "correct" is null.${avoidLine(input.opts.avoid)}`,
         schema: z.object({
           ...Envelope,
           paperName: z.string(),

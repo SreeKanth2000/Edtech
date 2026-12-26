@@ -94,9 +94,9 @@ export default async function TeacherCourse({
               chapters={asks.ctx.chapters}
               levels={asks.ctx.levels}
               papers={[]}
-              aiReady={asks.aiReady}
+              aiReady
               hasResources={asks.hasResources}
-              left={asks.allowance.left}
+              left={1}
               tools={["ask"]}
               returnTo={base}
               compact

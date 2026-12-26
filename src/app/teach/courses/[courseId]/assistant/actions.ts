@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { and, count as countRows, eq } from "drizzle-orm";
 import { t, type Db } from "@/db";
-import { askCourse, generateCourseTool, NotCoveredError, type AiDifficulty, type AiTool, type DraftContent } from "@/lib/ai-course";
+import { askCourse, generateCourseTool, NotCoveredError, type AiDifficulty, type AiTool, type DraftContent, type ToolResult } from "@/lib/ai-course";
 import { visibleInCourse } from "@/lib/resources/visibility";
-import { aiModel, isAiConfigured, AiNotConfiguredError, type AiUsage } from "@/lib/ai";
-import { aiAllowance, logAiUsage } from "@/lib/ai-usage";
+import { aiModelFor, isAiConfigured, AiCreditError, type AiUsage } from "@/lib/ai";
+import { logAiUsage } from "@/lib/ai-usage";
+import { checkAiGate, clearCreditError, CREDITS_MESSAGE, recordCreditError } from "@/lib/ai-budget";
 import { canEditAiDraft } from "@/lib/permissions";
 import { aiSearchBinding, searchCourse } from "@/lib/resources/search";
 import { errorMessage, teacherForCourse, UserError } from "@/lib/teaching/access";
@@ -15,6 +16,7 @@ import { isAiGeneration } from "@/lib/ai-mode";
 import { bankScope } from "@/lib/bank/scope";
 import { offlineTool } from "@/lib/bank/offline";
 import { cleanContent } from "./content";
+import { mergeQuestions, trimQuestions } from "@/lib/ai-hybrid";
 
 /** What the "not covered" card shows: what was asked, where it looked, and the AI's note (if it got that far). */
 export type NotCovered = { query: string; missing: string; chapter: string | null; searched: { library: number; mine: number }; usedRequest: boolean; ai?: boolean };
@@ -41,19 +43,27 @@ const revalidateCourse = (courseId: string) => revalidatePath(`/teach/courses/${
 
 /**
  * Runs one assistant tool on this course's resources and saves the result as
- * a draft only the course's teachers can see.
+ * a draft only the course's teachers can see. Nothing reaches students until
+ * the teacher publishes it (notes, flashcards) or saves it to a quiz.
+ *
+ * With AI on it's a hybrid: quizzes and tests take past-paper questions from the
+ * question bank first and ask Claude only for the rest; the other tools have
+ * Claude write from the course's files. When AI can't be used (no credits, the
+ * month's budget or the teacher's limit used up), it builds without AI and the
+ * teacher is told why (`notice`).
  */
-export async function runAssistant(courseId: string, input: RunInput): Promise<Result<{ draftId: string }>> {
+export async function runAssistant(courseId: string, input: RunInput): Promise<Result<{ draftId: string; notice?: string }>> {
   let lastNotCovered: ((missing: string) => Promise<{ ok: false; error: string; notCovered: NotCovered }>) | null = null;
   try {
     const { user, db } = await teacherForCourse(courseId);
     if (!TOOLS.includes(input.tool)) return { ok: false, error: "Choose a tool." };
-    const ai = isAiGeneration();
+    let ai = isAiGeneration();
+    let notice: string | undefined;
     if (ai) {
-      if (!isAiConfigured()) throw new AiNotConfiguredError();
-      const allowance = await aiAllowance(db, user.id);
-      if (allowance.left === 0) {
-        return { ok: false, error: `You've used your ${allowance.limit} AI requests for the last 24 hours. Please try again later.` };
+      const gate = isAiConfigured() ? await checkAiGate(db, user.id) : ({ ok: false, message: "AI isn't set up yet, so this was built from the question bank and your course files, without AI." } as const);
+      if (!gate.ok) {
+        ai = false;
+        notice = gate.message;
       }
     }
 
@@ -103,13 +113,13 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     };
     lastNotCovered = notCoveredResult;
     // Without AI: build from the course's files and the question bank (nothing logged as AI usage).
-    if (!ai) {
-      const scope = await bankScope(db, user.id, courseId);
-      const result = await offlineTool(db, {
-        tool: input.tool,
+    const scope = await bankScope(db, user.id, courseId);
+    const offline = (tool: AiTool, n = count) =>
+      offlineTool(db, {
+        tool,
         question,
         topic,
-        count,
+        count: n,
         minutes,
         passages,
         paper,
@@ -117,7 +127,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           ? { subjectId: scope.subjectId, programmeId: scope.programmeId, boardId: scope.boardId, level: scope.level, paper: paper?.name ?? null, viewerId: user.id }
           : null,
       });
-      if (!result) return notCoveredResult("", false);
+    const save = async (result: ToolResult, extra: Record<string, unknown>) => {
       const [draft] = await db
         .insert(t.aiDrafts)
         .values({
@@ -126,20 +136,43 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           createdBy: user.id,
           tool: input.tool,
           title: result.title.slice(0, 200),
-          options: { question, topic, difficulty, count, level, minutes, paper: paper?.name ?? null, offline: true },
+          options: { question, topic, difficulty, count, level, minutes, paper: paper?.name ?? null, ...extra },
           content: result.content,
           sources: result.sources,
         })
         .returning({ id: t.aiDrafts.id });
       revalidateCourse(courseId);
-      return { ok: true, draftId: draft.id };
+      return draft.id;
+    };
+    const withoutAi = async (why?: string) => {
+      const result = await offline(input.tool);
+      if (!result) return notCoveredResult("", false);
+      return { ok: true as const, draftId: await save(result, { offline: true, notice: why ?? null }), ...(why ? { notice: why } : {}) };
+    };
+    if (!ai) return withoutAi(notice);
+
+    // Quizzes and tests: past-paper questions first; Claude writes only what's missing.
+    let fromBank: ToolResult | null = null;
+    let wanted = count;
+    if (input.tool === "quiz" || input.tool === "test") {
+      fromBank = await offline(input.tool);
+      const qs = fromBank && (fromBank.content.tool === "quiz" || fromBank.content.tool === "test") ? fromBank.content.questions : [];
+      if (fromBank && qs.length >= count) {
+        trimQuestions(fromBank, count);
+        const allBank = `All ${count} questions came from the question bank, so no AI request was used.`;
+        return { ok: true, draftId: await save(fromBank, { offline: true, fromBank: count, notice: allBank }), notice: allBank };
+      }
+      wanted = count - qs.length;
+      if (!qs.length) fromBank = null;
     }
 
     // Nothing matched: say so without calling the AI (no request used).
-    if (passages.length === 0) return notCoveredResult("", false);
+    if (passages.length === 0) return fromBank ? { ok: true, draftId: await save(fromBank, { offline: true }) } : notCoveredResult("", false);
 
     let usage: AiUsage | null = null;
     const onUsage = (u: AiUsage) => (usage = u);
+    const model = aiModelFor(input.tool === "ask" ? "ask" : "generate");
+    const avoid = fromBank && (fromBank.content.tool === "quiz" || fromBank.content.tool === "test") ? fromBank.content.questions.map((q) => q.prompt) : undefined;
     let result;
     try {
       result =
@@ -147,9 +180,17 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           ? await askCourse({ question, passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, level }, onUsage)
           : await generateCourseTool(
               input.tool,
-              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count, level, minutes, paper } },
+              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid } },
               onUsage,
             );
+    } catch (err) {
+      // Out of credits: tell the admins, and give the teacher a draft without AI instead of an error.
+      if (err instanceof AiCreditError) {
+        await recordCreditError(db, err.message);
+        if (fromBank) return { ok: true, draftId: await save(fromBank, { offline: true, notice: CREDITS_MESSAGE }), notice: CREDITS_MESSAGE };
+        return withoutAi(CREDITS_MESSAGE);
+      }
+      throw err;
     } finally {
       const u = usage as AiUsage | null;
       // Logged even when it fails (a failed call still counts toward the limit if the API was reached).
@@ -158,7 +199,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           teacherId: user.id,
           courseId,
           tool: input.tool,
-          model: u?.model ?? aiModel(),
+          model: u?.model ?? model,
           inputTokens: u?.inputTokens ?? 0,
           outputTokens: u?.outputTokens ?? 0,
           ok: u !== null && result !== undefined,
@@ -166,24 +207,16 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
       }
     }
 
+    await clearCreditError(db);
     // An Ask the resources can't answer isn't worth keeping as a draft.
     if (result.content.tool === "ask" && !result.content.covered) return notCoveredResult("");
 
-    const [draft] = await db
-      .insert(t.aiDrafts)
-      .values({
-        courseId,
-        chapterId: input.chapterId || null,
-        createdBy: user.id,
-        tool: input.tool,
-        title: result.title.slice(0, 200),
-        options: { question, topic, difficulty, count, level, minutes, paper: paper?.name ?? null },
-        content: result.content,
-        sources: result.sources,
-      })
-      .returning({ id: t.aiDrafts.id });
-    revalidateCourse(courseId);
-    return { ok: true, draftId: draft.id };
+    if (fromBank) {
+      const bankCount = (fromBank.content as { questions: unknown[] }).questions.length;
+      const mixed = `${bankCount} question${bankCount === 1 ? "" : "s"} came from the question bank; the AI wrote the rest. Check every question before you save it to a quiz.`;
+      return { ok: true, draftId: await save(mergeQuestions(fromBank, result), { fromBank: bankCount, notice: mixed }), notice: mixed };
+    }
+    return { ok: true, draftId: await save(result, {}) };
   } catch (err) {
     if (err instanceof NotCoveredError && lastNotCovered) return lastNotCovered(err.missing);
     return { ok: false, error: errorMessage(err) };
@@ -310,3 +343,4 @@ export async function saveDraftToQuizBuilder(courseId: string, draftId: string, 
     return { ok: false, error: errorMessage(err) };
   }
 }
+

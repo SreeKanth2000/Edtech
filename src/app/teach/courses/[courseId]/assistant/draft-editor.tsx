@@ -21,6 +21,8 @@ export type DraftView = {
   chapterId: string | null;
   createdBy: string | null;
   createdAt: string;
+  /** How it was built, when that matters: "built without AI because…", "3 questions came from the bank…". */
+  notice: string | null;
 };
 
 const area = `${inputClass} min-h-20 py-2.5 text-sm`;
@@ -350,6 +352,7 @@ export function DraftEditor({
             </span>
             {author && <span className="font-normal normal-case tracking-normal">by {author}</span>}
           </p>
+          {draft.notice && <p className="mb-2 rounded-xl bg-accent/25 px-3 py-2 text-sm text-ink">{draft.notice}</p>}
           {editable ? (
             <input
               aria-label="Title"

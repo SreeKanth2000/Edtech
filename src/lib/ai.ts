@@ -16,7 +16,7 @@ import {
  * Every AI call in the app goes through this module, using the Claude API.
  *
  * Configuration (read only here, at request time, so builds pass without it):
- *   AI_API_KEY  – Claude API key. Without it every generator throws
+ *   ANTHROPIC_API_KEY (or the older AI_API_KEY) – Claude API key. Without it every generator throws
  *                 AiNotConfiguredError and the UI shows "AI generation isn't set up yet".
  *   AI_MODEL    – optional; defaults to claude-opus-5-5. A faster model such as
  *                 claude-haiku-5-5 helps if requests time out on the host.
@@ -49,12 +49,20 @@ export class AiError extends Error {
   }
 }
 
+/** The Claude account can't pay for the request (no credits, billing problem). */
+export class AiCreditError extends AiError {
+  constructor(message = "The AI account has run out of credits. Add credits in the Claude Console under Plans & Billing.") {
+    super(message);
+    this.name = "AiCreditError";
+  }
+}
+
 /** What users see while AI isn't set up. */
 export const AI_NOT_SET_UP_MESSAGE = "AI generation isn't set up yet.";
 
 /** The only place the API key is read. Not required at build time. */
 function apiKey(): string | null {
-  return process.env.AI_API_KEY?.trim() || null;
+  return process.env.ANTHROPIC_API_KEY?.trim() || process.env.AI_API_KEY?.trim() || null;
 }
 
 /** True once AI_API_KEY is set. Pages use this to show the "not set up yet" state. */
@@ -68,6 +76,15 @@ const DEFAULT_MODEL = "claude-opus-5-5";
 
 export function aiModel(): string {
   return process.env.AI_MODEL?.trim() || DEFAULT_MODEL;
+}
+
+/**
+ * The course assistant's models: one that writes teaching material, a quicker one for Ask.
+ * AI_MODEL_GENERATE / AI_MODEL_ASK override them.
+ */
+export function aiModelFor(purpose: "generate" | "ask"): string {
+  if (purpose === "ask") return process.env.AI_MODEL_ASK?.trim() || "claude-haiku-5-5";
+  return process.env.AI_MODEL_GENERATE?.trim() || "claude-sonnet-5-6";
 }
 
 /** Cloudflare AI Gateway base URL for Anthropic, when one is configured. */
@@ -100,8 +117,8 @@ export function aiErrorFrom(err: unknown): unknown {
   if (err instanceof Anthropic.PermissionDeniedError) return new AiError("This AI key isn't allowed to use that model.");
   if (err instanceof Anthropic.RateLimitError) return new AiError("The AI service is busy or the usage limit was reached. Please try again in a minute.");
   if (err instanceof Anthropic.APIConnectionTimeoutError) return new AiError("The AI took too long to answer. Try asking for less at once.");
-  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) {
-    return new AiError("The AI account has run out of credits. Add credits in the Claude Console under Plans & Billing.");
+  if (err instanceof Anthropic.APIError && (err.status === 402 || /credit balance|billing|payment required/i.test(err.message))) {
+    return new AiCreditError();
   }
   if (err instanceof Anthropic.BadRequestError && /image|pdf|document/i.test(err.message)) {
     return new AiError("The AI couldn't read one of the uploaded files. Mark this attempt by hand.");
@@ -125,9 +142,11 @@ export async function generate<S extends z.ZodType>(opts: {
   effort?: "low" | "medium" | "high";
   maxTokens?: number;
   onUsage?: (u: AiUsage) => void;
+  /** Defaults to AI_MODEL. */
+  model?: string;
 }): Promise<z.infer<S>> {
   const client = aiClient();
-  const model = aiModel();
+  const model = opts.model ?? aiModel();
   let response;
   try {
     response = await client.messages.parse({

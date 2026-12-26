@@ -6,7 +6,7 @@ import { t, type Db } from "@/db";
 import type { AiTool, DraftContent } from "@/lib/ai-course";
 import { isAiConfigured } from "@/lib/ai";
 import { isAiGeneration } from "@/lib/ai-mode";
-import { aiAllowance } from "@/lib/ai-usage";
+import { aiUsageNow, checkAiGate, getAiSettings, teacherMonthlyLimit } from "@/lib/ai-budget";
 import { visibleInCourse } from "@/lib/resources/visibility";
 import { AssistantForm } from "./assistant-form";
 import { courseAiContext } from "./context";
@@ -39,7 +39,11 @@ export async function loadAiSection(
       .from(t.courseResources)
       // Exactly what the assistant can search: the course's (and tagged) library books plus this teacher's own files.
       .where(and(eq(t.courseResources.status, "ready"), visibleInCourse("course_resources", courseId, { id: teacherId, admin: false }))),
-    aiAllowance(db, teacherId),
+    (async () => {
+      const settings = await getAiSettings(db);
+      const [use, monthLimit, gate] = await Promise.all([aiUsageNow(db, teacherId), teacherMonthlyLimit(db, teacherId, settings), checkAiGate(db, teacherId)]);
+      return { monthLeft: Math.max(0, monthLimit - use.teacherMonth), monthLimit, dayLeft: Math.max(0, settings.teacherDailyRequests - use.teacherDay), gate };
+    })(),
     db
       .select({ id: D.id, tool: D.tool, title: D.title, status: D.status, createdAt: D.createdAt, author: t.profiles.fullName })
       .from(D)
@@ -61,6 +65,7 @@ export async function loadAiSection(
         chapterId: open.chapterId,
         createdBy: open.createdBy,
         createdAt: open.createdAt.toISOString(),
+        notice: typeof (open.options as { notice?: unknown } | null)?.notice === "string" ? (open.options as { notice: string }).notice : null,
       }
     : null;
   const author = open ? (drafts.find((d) => d.id === open.id)?.author ?? null) : null;
@@ -89,23 +94,35 @@ export function AiGenerate({
 }) {
   const { ctx, allowance, aiReady, ai } = data;
   // Without AI, quizzes and tests come from the question bank, so files aren't needed for them.
-  const hasResources = data.hasResources || (!ai && tools.every((x) => x === "quiz" || x === "test"));
+  const hasResources = data.hasResources || tools.every((x) => x === "quiz" || x === "test");
+  const paused = ai && (!aiReady || !allowance.gate.ok);
   return (
     <GeneratePanel defaultOpen={defaultOpen} label={generateLabel(ai)}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted">
           {ai
-            ? "Written only from this course's resources, with sources. Saved as a draft for you to check."
+            ? tools.some((x) => x === "quiz" || x === "test")
+              ? "Past-paper questions from the question bank first; the AI writes the rest from this course's resources, with sources. Saved as a draft for you to check."
+              : "Written only from this course's resources, with sources. Saved as a draft for you to check."
             : "Put together from this course's files and the question bank, with file and page for every part. No AI. Saved as a draft for you to check and edit."}
         </p>
-        {ai && (
-          <p className="rounded-full bg-line/60 px-3 py-1 text-xs font-semibold text-muted" title="Requests in the last 24 hours">
-            {allowance.left} of {allowance.limit} AI requests left today
+        {ai && !paused && (
+          <p className="rounded-full bg-line/60 px-3 py-1 text-xs font-semibold text-muted" title={`${allowance.dayLeft} left in the last 24 hours`}>
+            {allowance.monthLeft} of {allowance.monthLimit} AI requests left this month
           </p>
         )}
       </div>
-      {!aiReady && (
-        <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">AI generation isn&apos;t set up yet (no Claude API key on the server).</p>
+      {paused && (
+        <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+          {!aiReady
+            ? "AI isn't set up yet (no Claude API key on the server)."
+            : !allowance.gate.ok && allowance.gate.reason === "credits"
+              ? "AI is paused: the AI account is out of credits."
+              : !allowance.gate.ok && allowance.gate.reason === "budget"
+                ? "AI is paused: this month's AI budget is used up."
+                : "You've reached your AI request limit for now."}{" "}
+          You can still generate: drafts are built from the question bank and your course files, without AI.
+        </p>
       )}
       {!hasResources && (
         <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
@@ -121,9 +138,9 @@ export function AiGenerate({
         chapters={ctx.chapters}
         levels={ctx.levels}
         papers={ctx.papers.map((p) => ({ name: p.name, format: p.format }))}
-        aiReady={aiReady}
+        aiReady
         hasResources={hasResources}
-        left={ai ? allowance.left : 1}
+        left={1}
         tools={tools}
         returnTo={returnTo}
       />

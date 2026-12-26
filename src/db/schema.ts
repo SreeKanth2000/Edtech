@@ -1222,6 +1222,36 @@ export const aiUsage = sqliteTable(
   (t) => [index("ai_usage_teacher_idx").on(t.teacherId, t.createdAt), index("ai_usage_created_idx").on(t.createdAt)],
 );
 
+/**
+ * The AI budget (one row, id "default"): a monthly token budget for the whole school, default
+ * request limits per teacher, and the last time Claude refused a request for lack of credits.
+ */
+export const aiSettings = sqliteTable("ai_settings", {
+  id: text("id").primaryKey(),
+  /** Input + output tokens all teachers may use in a calendar month (India time). 0 = no AI this month. */
+  monthlyTokenBudget: integer("monthly_token_budget").notNull().default(2_000_000),
+  /** AI requests one teacher may make in a month, unless they have their own limit. */
+  teacherMonthlyRequests: integer("teacher_monthly_requests").notNull().default(300),
+  /** AI requests one teacher may make in any 24 hours. */
+  teacherDailyRequests: integer("teacher_daily_requests").notNull().default(40),
+  /** Set when Claude says the account has no credits; cleared by the next request that works. */
+  creditErrorAt: ts("credit_error_at"),
+  creditErrorMessage: text("credit_error_message"),
+  /** When admins were last emailed about it (at most every 6 hours). */
+  alertedAt: ts("alerted_at"),
+  updatedBy: text("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).default(nowMs).notNull(),
+});
+
+/** A teacher's own monthly AI request limit, in place of the default. */
+export const aiTeacherLimits = sqliteTable("ai_teacher_limits", {
+  teacherId: text("teacher_id")
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  monthlyRequests: integer("monthly_requests").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).default(nowMs).notNull(),
+});
+
 // ───────────────────────────── Question bank (Paper maker) ─────────────────────────────
 
 export const PAPER_QUESTION_TYPES = ["mcq", "short", "long", "data_response"] as const;

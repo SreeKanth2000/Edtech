@@ -183,7 +183,7 @@ describe("the AI only sees the requested course", () => {
     expect(JSON.stringify(results)).not.toContain("secret answer key");
     expect(r.content).toMatchObject({ tool: "ask", covered: true, answer: [{ text: "It measures responsiveness to price.", sources: [0] }] });
     expect(r.sources[0]).toMatchObject({ resourceId: "ra", page: 1 });
-    expect(usage).toEqual([{ inputTokens: 300, outputTokens: 40, model: "claude-opus-5-5" }]);
+    expect(usage).toEqual([{ inputTokens: 300, outputTokens: 40, model: "claude-haiku-5-5" }]);
   });
 
   it("an Ask answer with no citations isn't shown", async () => {

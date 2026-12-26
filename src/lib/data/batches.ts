@@ -298,7 +298,7 @@ export async function myStudentIds(db: Db, teacherId: string, courseId?: string)
   return rows.map((r) => r.id);
 }
 
-async function emailAdmins(db: Db, key: string, subject: string, text: string) {
+export async function emailAdmins(db: Db, key: string, subject: string, text: string) {
   try {
     const admins = await db
       .select({ email: t.user.email })

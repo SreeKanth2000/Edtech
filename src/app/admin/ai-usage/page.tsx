@@ -3,7 +3,10 @@ import Link from "@/components/app-link";
 import { and, count, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { getDb, t } from "@/db";
-import { aiDailyLimit } from "@/lib/ai-usage";
+import { getAiSettings } from "@/lib/ai-budget";
+import { isAiConfigured } from "@/lib/ai";
+import { isAiGeneration } from "@/lib/ai-mode";
+import { BudgetForm, TeacherLimitForm } from "./budget-forms";
 import { requireRole } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "AI usage" };
@@ -50,6 +53,11 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
     input: sum(U.inputTokens),
     output: sum(U.outputTokens),
   };
+  const [settings, teachers, ownLimits] = await Promise.all([
+    getAiSettings(db),
+    db.select({ id: t.profiles.id, name: t.profiles.fullName }).from(t.profiles).where(eq(t.profiles.role, "teacher")).orderBy(t.profiles.fullName),
+    db.select().from(t.aiTeacherLimits),
+  ]);
   const [overall, byCourse, byTeacher, byTool] = await Promise.all([
     db.select(totals).from(U).where(inMonth).get(),
     db
@@ -100,10 +108,18 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
     </section>
   );
 
+  const used = n(overall?.input) + n(overall?.output);
+  const pct = settings.monthlyTokenBudget > 0 ? Math.min(100, Math.round((used / settings.monthlyTokenBudget) * 100)) : 100;
+  const requestsBy = new Map(byTeacher.map((r) => [r.id, r.requests]));
+  const aiOn = isAiGeneration() && isAiConfigured();
+
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <PageHeader title="AI usage" description={`Course assistant requests and tokens. Each teacher can make ${aiDailyLimit()} requests in any 24 hours.`} />
+        <PageHeader
+          title="AI usage"
+          description="The course assistant's Claude requests and tokens, the school's monthly budget and each teacher's limit. When AI can't be used, teachers still get drafts built from the question bank and course files."
+        />
         <nav className="mt-2 flex items-center gap-1 text-sm" aria-label="Month">
           <Link href={`/admin/ai-usage?month=${key(prev)}`} className="rounded-lg px-2 py-1 text-muted hover:bg-line hover:text-ink" aria-label="Previous month">
             ←
@@ -118,6 +134,65 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
           )}
         </nav>
       </div>
+
+      {!aiOn ? (
+        <p className="mb-6 rounded-2xl bg-line/50 px-4 py-3 text-sm">
+          AI generation is off on this server{isAiGeneration() ? " (no Claude API key)" : ""}. Teachers get drafts from the question bank and course files.
+        </p>
+      ) : settings.creditErrorAt ? (
+        <p role="alert" className="mb-6 rounded-2xl bg-coral/15 px-4 py-3 text-sm text-ink">
+          <strong>The AI account is out of credits</strong> (since {settings.creditErrorAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}). Teachers are getting drafts without AI. Add credits in the Claude Console under Plans &amp; Billing; the site tries AI again within 30 minutes.
+        </p>
+      ) : null}
+
+      {isCurrent && (
+        <section className="rise-in mb-8 rounded-3xl border border-line bg-surface p-5 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-xl font-semibold">Monthly AI budget</h2>
+            <p className="text-sm text-muted tabular-nums">
+              {fmt(used)} of {fmt(settings.monthlyTokenBudget)} tokens used ({pct}%)
+            </p>
+          </div>
+          <div className="mb-5 h-2.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Monthly AI budget used" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className={`h-full rounded-full ${pct >= 90 ? "bg-coral" : "bg-brand"}`} style={{ width: `${pct}%` }} />
+          </div>
+          <BudgetForm monthlyTokenBudget={settings.monthlyTokenBudget} teacherMonthlyRequests={settings.teacherMonthlyRequests} teacherDailyRequests={settings.teacherDailyRequests} />
+          <p className="mt-3 text-xs text-muted">Tokens are what Claude charges for (input + output). The Claude Console shows the cost in dollars. When the budget is used up, the assistant builds without AI until next month.</p>
+        </section>
+      )}
+
+      {isCurrent && teachers.length > 0 && (
+        <section className="rise-in mb-8">
+          <h2 className="mb-3 font-display text-xl font-semibold">Teacher limits</h2>
+          <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
+                  <th className="px-4 py-3 font-semibold">Teacher</th>
+                  <th className="px-4 py-3 text-right font-semibold">Requests this month</th>
+                  <th className="px-4 py-3 text-right font-semibold">Monthly limit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {teachers.map((tc) => {
+                  const own = ownLimits.find((l) => l.teacherId === tc.id)?.monthlyRequests ?? null;
+                  return (
+                    <tr key={tc.id} className="border-b border-line transition-colors last:border-0 hover:bg-line/20">
+                      <td className="px-4 py-2.5 font-medium">{tc.name || "Unnamed teacher"}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums">
+                        {fmt(requestsBy.get(tc.id) ?? 0)} of {fmt(own ?? settings.teacherMonthlyRequests)}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <TeacherLimitForm teacherId={tc.id} teacherName={tc.name || "this teacher"} own={own} fallback={settings.teacherMonthlyRequests} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <div className="mb-8 grid gap-3 sm:grid-cols-3">
         <StatCard index={0} label="Requests" value={fmt(overall?.requests ?? 0)} note={n(overall?.failed) ? `${fmt(n(overall?.failed))} failed` : "None failed"} />
