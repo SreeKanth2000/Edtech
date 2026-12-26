@@ -19,10 +19,10 @@ import {
  * Configuration (read only here, at request time, so builds pass without it):
  *   ANTHROPIC_API_KEY (or the older AI_API_KEY) – Claude API key. Without it every generator throws
  *                 AiNotConfiguredError and the UI shows "AI generation isn't set up yet".
- *   AI_MODEL    – optional; defaults to claude-haiku-5-5, the cheapest model, used for
- *                 everything except board-format written tests.
- *   AI_MODEL_TEST – optional; defaults to claude-sonnet-5-6, used ONLY for written
- *                 tests in a board's exam format (the teacher clicks Generate).
+ *   AI_MODEL    – optional; defaults to claude-haiku-5-5, the cheapest model, used for everything.
+ *   AI_MODEL_TEST – optional; the model for written tests in a board's exam format.
+ *                 Defaults to Haiku too; set claude-sonnet-5-6 for stronger (about
+ *                 20× dearer) tests.
  *
  * Cost control: every call has a tight output limit, Haiku runs without thinking,
  * the instructions are marked for prompt caching, and each result is cached so the
@@ -86,13 +86,12 @@ export function aiModel(): string {
 }
 
 /**
- * The course assistant's models. Haiku for Ask, doubts and every generated draft;
- * Sonnet only for written tests in a board's exam format.
+ * The course assistant's models: Haiku for everything, written tests included.
  * AI_MODEL_ASK / AI_MODEL_GENERATE / AI_MODEL_TEST override them.
  */
 export function aiModelFor(purpose: "generate" | "ask" | "test"): string {
   if (purpose === "ask") return process.env.AI_MODEL_ASK?.trim() || DEFAULT_MODEL;
-  if (purpose === "test") return process.env.AI_MODEL_TEST?.trim() || "claude-sonnet-5-6";
+  if (purpose === "test") return process.env.AI_MODEL_TEST?.trim() || DEFAULT_MODEL;
   return process.env.AI_MODEL_GENERATE?.trim() || aiModel();
 }
 

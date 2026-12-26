@@ -5,7 +5,7 @@ import type { Db } from "@/db";
 import { freshDb } from "./helpers/db";
 
 /*
- * AI cost control: Haiku for everything except board-format written tests (Sonnet),
+ * AI cost control: Haiku for everything (written tests can be switched to Sonnet),
  * tight output limits, a dollar budget in total and per day checked against each
  * request's worst case, every request logged with its cost, cached results free and
  * not counted, and a plain message (and admin alert) when credits run out.
@@ -47,9 +47,11 @@ beforeEach(async () => {
 });
 
 describe("models and output limits", () => {
-  it("uses Haiku for everything but written tests, and Sonnet only for tests", () => {
-    for (const tool of ["ask", "quiz", "slides", "flashcards", "notes", "lesson_plan"] as const) expect(toolModel(tool)).toBe("claude-haiku-5-5");
+  it("uses Haiku for everything, written tests included, unless AI_MODEL_TEST says otherwise", () => {
+    for (const tool of ["ask", "quiz", "test", "slides", "flashcards", "notes", "lesson_plan"] as const) expect(toolModel(tool)).toBe("claude-haiku-5-5");
+    process.env.AI_MODEL_TEST = "claude-sonnet-5-6";
     expect(toolModel("test")).toBe("claude-sonnet-5-6");
+    delete process.env.AI_MODEL_TEST;
     expect(aiModelFor("generate")).toBe("claude-haiku-5-5");
   });
 

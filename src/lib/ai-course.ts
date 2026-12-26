@@ -82,10 +82,10 @@ export function examplesBlock(examples: ToolOptions["examples"]): string {
   return `\n\nReal past-paper questions from this board and paper, with their mark schemes:\n\n${list}\n\nWrite the test in exactly this exam's format: the same structure and numbering (parts and sub-parts), the same mark allocations for each kind of question, the same command words (e.g. Define, Explain, Analyse, Evaluate, Discuss, Calculate) and a mark scheme in the same style (points or level descriptors, as these use). Do not copy or lightly reword these questions: write new ones on the topic from the passages.`;
 }
 
-/** Teaching material is written with the generation model (Haiku); tests pass the test model (Sonnet). */
+/** Teaching material is written with the generation model; tests use the test model (both Haiku unless overridden). */
 const generate: typeof baseGenerate = (opts) => baseGenerate({ model: aiModelFor("generate"), ...opts });
 
-/** The model each tool uses: Sonnet only for board-format written tests. */
+/** The model each tool uses (AI_MODEL_TEST can give written tests a stronger model). */
 export function toolModel(tool: AiTool): string {
   return aiModelFor(tool === "ask" ? "ask" : tool === "test" ? "test" : "generate");
 }
@@ -338,7 +338,6 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
       const r = await generate({
         system,
         onUsage,
-        // Written tests in the board's format: the only tool on the stronger (dearer) model.
         model: toolModel("test"),
         maxTokens: toolMaxTokens("test", count),
         prompt: `${head}\n\nWrite an exam-style test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)} Number the questions like a real paper (1, 2(a), 2(b)…). Give each question its marks and a mark scheme listing the points or levels that earn the marks. For multiple-choice questions give 4 options and the 0-based "correct" option; otherwise "options" is empty and "correct" is null.${avoidLine(input.opts.avoid)}${examplesBlock(input.opts.examples)}`,
