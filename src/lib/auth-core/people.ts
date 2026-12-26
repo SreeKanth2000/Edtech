@@ -19,12 +19,11 @@ export async function createPeopleRows(db: Db, u: { id: string; name: string; ph
 }
 
 /** The sign-up form's details (already validated by studentDetailsSchema). */
-export async function saveSignupDetails(db: Db, profileId: string, d: Details & { parentMobile: string }) {
+export async function saveSignupDetails(db: Db, profileId: string, d: Details) {
   const row = {
     firstName: d.firstName,
     lastName: d.lastName,
     mobile: d.mobile,
-    parentMobile: d.parentMobile,
     schoolName: d.schoolName,
     grade: d.grade,
     syllabus: d.syllabus,

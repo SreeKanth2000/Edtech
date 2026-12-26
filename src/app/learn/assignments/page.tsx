@@ -4,12 +4,20 @@ import { EmptyState, PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, t } from "@/db";
+import { studentAssessmentOverview } from "@/lib/data/assessments";
+import { kindLabel } from "@/lib/assessment-kinds";
 
 export const metadata: Metadata = { title: "Assignments" };
+
+const DESCRIPTION = "Quizzes, tests, assessments and assignments from your teachers, with your grades and feedback.";
 
 export default async function AssignmentsPage() {
   const user = await requireRole("student");
   const db = getDb();
+  const papers = await studentAssessmentOverview(db, user.id);
+  const graded = papers.filter((p) => p.grade);
+  const average = graded.length ? Math.round((graded.reduce((n, p) => n + (p.grade!.max ? p.grade!.score / p.grade!.max : 0), 0) / graded.length) * 100) : null;
+  const paperList = <PaperList papers={papers} average={average} />;
 
   // Enrolled course ids
   const enrolments = await db.select({ course_id: t.enrolments.courseId }).from(t.enrolments).where(eq(t.enrolments.studentId, user.id));
@@ -18,8 +26,9 @@ export default async function AssignmentsPage() {
   if (courseIds.length === 0) {
     return (
       <>
-        <PageHeader title="Assignments" description="Your upcoming and past assignment submissions." />
-        <EmptyState title="No assignments yet" body="Assignments appear here when you're enrolled in a course." />
+        <PageHeader title="Assignments" description={DESCRIPTION} />
+        {paperList}
+        {papers.length === 0 && <EmptyState title="No assignments yet" body="Quizzes, tests and assignments appear here once you're enrolled in a course and your teacher shares them." />}
       </>
     );
   }
@@ -37,8 +46,9 @@ export default async function AssignmentsPage() {
   if (lessonIds.length === 0) {
     return (
       <>
-        <PageHeader title="Assignments" description="Your upcoming and past assignment submissions." />
-        <EmptyState title="No assignments yet" body="Assignments appear here when your teacher adds them." />
+        <PageHeader title="Assignments" description={DESCRIPTION} />
+        {paperList}
+        {papers.length === 0 && <EmptyState title="No assignments yet" body="Quizzes, tests and assignments appear here when your teacher shares them." />}
       </>
     );
   }
@@ -61,10 +71,13 @@ export default async function AssignmentsPage() {
 
   return (
     <>
-      <PageHeader title="Assignments" description="Your upcoming and past assignment submissions." />
+      <PageHeader title="Assignments" description={DESCRIPTION} />
+        {paperList}
       {!assignments || assignments.length === 0 ? (
-        <EmptyState title="No assignments yet" body="Assignments appear here when your teacher adds them to a lesson." />
+        papers.length === 0 && <EmptyState title="No assignments yet" body="Quizzes, tests and assignments appear here when your teacher shares them." />
       ) : (
+        <section className="mt-10">
+        <h2 className="mb-3 text-lg font-semibold">Lesson assignments</h2>
         <ul className="space-y-4">
           {assignments.map((a) => {
             const lesson = lessonMap.get(a.lesson_id);
@@ -115,7 +128,68 @@ export default async function AssignmentsPage() {
             );
           })}
         </ul>
+        </section>
       )}
     </>
+  );
+}
+
+type Paper = Awaited<ReturnType<typeof studentAssessmentOverview>>[number];
+
+/** Shared quizzes, tests and assessments: take them, then see the grade and feedback here. */
+function PaperList({ papers, average }: { papers: Paper[]; average: number | null }) {
+  if (papers.length === 0) return null;
+  return (
+    <section>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-semibold">Quizzes, tests &amp; assessments</h2>
+        {average != null && <p className="text-sm text-muted">Average grade <span className="font-semibold text-ink tabular-nums">{average}%</span></p>}
+      </div>
+      <ul className="space-y-3">
+        {papers.map((p, i) => {
+          const href = `/learn/courses/${p.course.slug}/assessments/${p.id}`;
+          return (
+            <li key={p.id} className="rise-in rounded-2xl border border-line bg-surface p-5" style={{ "--i": Math.min(i, 10) } as React.CSSProperties}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs text-muted">
+                    <Link href={`/learn/courses/${p.course.slug}`} className="hover:text-ink hover:underline">{p.course.title}</Link>
+                    {p.chapter && <> · {p.chapter}</>} · {kindLabel(p.kind)}
+                  </p>
+                  <Link href={href} className="mt-0.5 block font-semibold hover:underline">{p.title}</Link>
+                </div>
+                <div className="shrink-0 text-right">
+                  {p.grade ? (
+                    <>
+                      <p className="text-lg font-semibold tabular-nums text-brand-strong">
+                        {p.grade.score} <span className="text-sm font-normal text-muted">of {p.grade.max}</span>
+                      </p>
+                      <p className="text-xs text-muted">{p.grade.byTeacher ? "Checked by your teacher" : "Marked by AI"}</p>
+                    </>
+                  ) : p.submittedAt ? (
+                    <span className="text-xs font-semibold text-amber-600">Submitted · being marked</span>
+                  ) : (
+                    <Link href={href} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-[scale] duration-[var(--dur-ui)] active:scale-95">
+                      Start {kindLabel(p.kind).toLowerCase()}
+                    </Link>
+                  )}
+                </div>
+              </div>
+              {p.grade?.comment && (
+                <div className="mt-3 rounded-xl bg-brand/5 px-4 py-3 text-sm">
+                  <span className="font-semibold text-brand-strong">Teacher&apos;s comment: </span>
+                  {p.grade.comment}
+                </div>
+              )}
+              {p.grade && (
+                <Link href={href} className="mt-3 inline-block text-sm font-semibold text-brand-strong hover:underline">
+                  See feedback on each question <span aria-hidden>→</span>
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

@@ -22,7 +22,6 @@ vi.mock("@/lib/ai", async (importOriginal) => ({ ...(await importOriginal<typeof
 
 const { definitions, headingOf, offlineTool, sentences } = await import("@/lib/bank/offline");
 const { findCandidates } = await import("@/lib/bank/select");
-const { findQuestions, savePaper, swapQuestion } = await import("@/app/teach/courses/[courseId]/quizzes/maker/actions");
 const { runAssistant } = await import("@/app/teach/courses/[courseId]/assistant/actions");
 const { isAiGeneration } = await import("@/lib/ai-mode");
 
@@ -138,38 +137,11 @@ describe("course tools without AI", () => {
   });
 });
 
-describe("Paper maker access", () => {
+describe("question bank access", () => {
   it("never takes another teacher's private paper", async () => {
     const all = await findCandidates(db, { ...bank, topic: "inflation", kind: "any", count: null, totalMarks: null, marksEach: null }, [], 100);
     expect(all.some((q) => /PRIVATE/.test(q.prompt))).toBe(false);
     const theirs = await findCandidates(db, { ...bank, viewerId: "other", topic: "inflation", kind: "any", count: null, totalMarks: null, marksEach: null }, [], 100);
     expect(theirs.some((q) => /PRIVATE/.test(q.prompt))).toBe(true);
-  });
-  it("only for subjects the teacher teaches", async () => {
-    const base = { programmeId: null, boardId: null, level: null, paper: null, topic: null, kind: "any" as const, count: 3, totalMarks: null, marksEach: null };
-    const ok = await findQuestions("c", { ...base, subjectId: null }, []);
-    expect(ok.ok && ok.items.length).toBe(3);
-    const no = await findQuestions("c", { ...base, subjectId: "accounting" }, []);
-    expect(no.ok).toBe(false);
-  });
-  it("swaps like for like", async () => {
-    const base = { subjectId: null, programmeId: null, boardId: null, level: null, paper: null, topic: null, kind: "any" as const, count: 1, totalMarks: null, marksEach: null };
-    const r = await findQuestions("c", { ...base, kind: "mcq" }, []);
-    if (!r.ok) throw new Error(r.error);
-    const s = await swapQuestion("c", base, r.items[0], r.items.map((q) => q.id));
-    expect(s.ok && s.item?.type).toBe("mcq");
-    expect(s.ok && s.item?.id).not.toBe(r.items[0].id);
-  });
-  it("saves to Quizzes, only for the teacher's own batch", async () => {
-    const r = await findQuestions("c", { subjectId: null, programmeId: null, boardId: null, level: null, paper: null, topic: null, kind: "any", count: 3, totalMarks: null, marksEach: null }, []);
-    if (!r.ok) throw new Error(r.error);
-    const items = r.items.map((q) => ({ bankId: q.id, prompt: q.prompt, options: q.options, correct: q.correct, answer: q.answer, explanation: q.explanation, marks: q.marks, type: q.type }));
-    const bad = await savePaper("c", { title: "T", kind: "test", chapterId: "ch", batchId: "theirs", publish: true, items });
-    expect(bad.ok).toBe(false);
-    const good = await savePaper("c", { title: "IGCSE Economics – Inflation test", kind: "test", chapterId: "ch", batchId: "mine", publish: true, items });
-    if (!good.ok) throw new Error(good.error);
-    const a = await db.select().from(t.assessments).where(eq(t.assessments.id, good.assessmentId)).get();
-    expect([a?.kind, a?.status, a?.batchId]).toEqual(["test", "published", "mine"]);
-    expect(await db.select().from(t.assessmentQuestions).where(eq(t.assessmentQuestions.assessmentId, good.assessmentId))).toHaveLength(3);
   });
 });

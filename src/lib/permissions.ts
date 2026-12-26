@@ -261,6 +261,30 @@ export function toPaperQuestion<Q extends { id: string; position: number; type: 
 
 /** batches writes (create, rename, set teacher, move students): admins only. */
 export const canManageBatch = (a: Actor) => isAdmin(a);
+
+/** A teacher opens a new batch of a course they teach, taught by themselves (admin: any course). */
+export const canCreateBatch = async (db: Db, a: Actor, courseId: string) => isAdmin(a) || (await teaches(db, a, courseId));
+
+/**
+ * Moving a student between batches of a course. Admin: any. Teacher: only
+ * between their own batches of a course they teach, for a student who is in
+ * one of those batches (or still waiting for one).
+ */
+export async function canMoveStudentToBatch(db: Db, a: Actor, m: { studentId: string; courseId: string; batchId: string }) {
+  if (isAdmin(a)) return true;
+  if (!a || a.role !== "teacher" || !(await teaches(db, a, m.courseId))) return false;
+  const [target, current] = await Promise.all([
+    db.select({ teacherId: t.batches.teacherId }).from(t.batches).where(and(eq(t.batches.id, m.batchId), eq(t.batches.courseId, m.courseId))).get(),
+    db
+      .select({ teacherId: t.batches.teacherId, batchId: t.enrolments.batchId })
+      .from(t.enrolments)
+      .leftJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
+      .where(and(eq(t.enrolments.studentId, m.studentId), eq(t.enrolments.courseId, m.courseId)))
+      .get(),
+  ]);
+  if (!target || target.teacherId !== a.id || !current) return false;
+  return current.batchId == null || current.teacherId === a.id;
+}
 /** batches select: staff of the course (names, e.g. to target a quiz), or a student in it. */
 export const canReadBatch = async (db: Db, a: Actor, b: { id: string; courseId: string }) =>
   (await canManageCourse(db, a, b.courseId)) || (await inBatch(db, a, b.id));

@@ -30,9 +30,10 @@ export default async function CourseResources({
   const db = getDb();
   if (!(await canManageCourseResources(db, { id: user.id, role: user.role }, courseId))) notFound();
   const viewer = { id: user.id, role: user.role };
-  const [course, chapters, rows, levels, catalogue, libraryCount] = await Promise.all([
+  const [course, chapters, lessons, rows, levels, catalogue, libraryCount] = await Promise.all([
     db.select({ title: t.courses.title }).from(t.courses).where(eq(t.courses.id, courseId)).get(),
     db.select({ id: t.chapters.id, title: t.chapters.title }).from(t.chapters).where(eq(t.chapters.courseId, courseId)).orderBy(asc(t.chapters.position)),
+    db.select({ id: t.lessons.id, title: t.lessons.title, chapterId: t.lessons.chapterId }).from(t.lessons).where(eq(t.lessons.courseId, courseId)).orderBy(asc(t.lessons.position)),
     listCourseResources(db, courseId, viewer),
     courseLevels(db, courseId),
     getCatalogue(),
@@ -92,7 +93,7 @@ export default async function CourseResources({
           <p className="text-sm text-muted">Only you and admins see these, and only your AI assistant uses them.</p>
         </div>
         <Card className="mb-4">
-          <CourseUploadForm courseId={courseId} chapters={chapters} levels={levels} storageReady={isR2Configured()} />
+          <CourseUploadForm courseId={courseId} chapters={chapters} lessons={lessons} levels={levels} storageReady={isR2Configured()} />
         </Card>
         {mine.length ? (
           <ResourceTable rows={mine} tags={tags} shareCourseId={courseId} />

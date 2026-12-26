@@ -1,7 +1,7 @@
 import "server-only";
 import { AiError, evaluateAttempt, isAiConfigured, type AnswerPage, type AttemptQuestion } from "@/lib/ai";
 import { readStoredFile } from "@/lib/student-uploads";
-import { and, asc, eq, inArray, lt, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { getDb, t } from "@/db";
 
 /** Keeps one request well under the API's 32 MB limit once files are base64-encoded. */
@@ -22,6 +22,7 @@ export async function runAiReview(attemptId: string): Promise<void> {
   if (!isAiConfigured()) {
     const skipped = { status: "skipped" as const, error: AI_REVIEW_NOT_SET_UP, updatedAt: new Date() };
     await db.insert(R).values({ attemptId, ...skipped }).onConflictDoUpdate({ target: R.attemptId, set: skipped });
+    await publishAutoGrade(attemptId, null);
     return;
   }
 
@@ -99,11 +100,58 @@ export async function runAiReview(attemptId: string): Promise<void> {
           ? `The AI couldn't read: ${skipped.join(", ")}. Check ${skipped.length === 1 ? "this file" : "these files"} yourself.`
           : null,
     });
+    await publishAutoGrade(attemptId, review.marks);
   } catch (err) {
     if (!(err instanceof AiError)) console.error("AI review failed", err);
     await finish({
       status: "failed",
       error: err instanceof AiError ? err.message : "The AI review didn't finish. Try again, or mark this attempt by hand.",
     });
+    // Multiple-choice answers can still be marked without the AI.
+    await publishAutoGrade(attemptId, null).catch((e) => console.error("Auto grade failed", e));
   }
+}
+
+/**
+ * Gives the student their grade straight away, marked by the AI against the
+ * mark scheme (or, without an AI review, only when every question is
+ * multiple choice or true/false, from the answer key). Stored with no
+ * grader ("Marked by AI") and published. A teacher's own grade is never
+ * replaced: once a teacher marks the attempt, it stays theirs.
+ */
+export async function publishAutoGrade(attemptId: string, aiMarks: Record<string, { marks: number; comment: string }> | null = null): Promise<boolean> {
+  const db = getDb();
+  const attempt = await db
+    .select({ assessmentId: t.assessmentAttempts.assessmentId, answers: t.assessmentAttempts.answers })
+    .from(t.assessmentAttempts)
+    .where(eq(t.assessmentAttempts.id, attemptId))
+    .get();
+  if (!attempt) return false;
+  const Q = t.assessmentQuestions;
+  const questions = await db.select({ id: Q.id, type: Q.type, answer: Q.answer, marks: Q.marks }).from(Q).where(eq(Q.assessmentId, attempt.assessmentId));
+  if (questions.length === 0) return false;
+  const answers = (attempt.answers as Record<string, string>) ?? {};
+  const objective = (type: string) => type === "mcq" || type === "true_false";
+  // Without the AI, written answers wait for the teacher.
+  if (!aiMarks && questions.some((q) => !objective(q.type))) return false;
+
+  const questionMarks: Record<string, { marks: number; comment: string | null }> = {};
+  let score = 0;
+  let max = 0;
+  for (const q of questions) {
+    max += q.marks;
+    const ai = aiMarks?.[q.id];
+    const got = ai ? ai.marks : objective(q.type) && answers[q.id] === q.answer ? q.marks : 0;
+    score += got;
+    questionMarks[q.id] = { marks: got, comment: ai?.comment ?? (got > 0 ? "Correct." : "Not correct.") };
+  }
+  const G = t.attemptGrades;
+  const now = new Date();
+  const values = { questionMarks, finalScore: score, finalMax: max, teacherComment: null, gradedBy: null, gradedAt: now, publishedAt: now };
+  await db
+    .insert(G)
+    .values({ attemptId, ...values })
+    // Only an earlier AI grade is refreshed; a teacher's grade wins.
+    .onConflictDoUpdate({ target: G.attemptId, set: values, setWhere: isNull(G.gradedBy) });
+  return true;
 }

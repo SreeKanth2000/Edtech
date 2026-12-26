@@ -66,7 +66,20 @@ export type ToolOptions = {
   avoid?: string[];
   /** Test: the total marks the teacher asked for. */
   totalMarks?: number | null;
+  /** Quiz: options per question (2–6; default 4). */
+  optionCount?: number | null;
+  /** Test: real past-paper questions with mark schemes from the same board and paper, to match their format. */
+  examples?: { label: string; prompt: string; marks: number; markScheme: string | null }[];
 };
+
+/** Real past-paper questions, as a format guide (never copied). */
+export function examplesBlock(examples: ToolOptions["examples"]): string {
+  if (!examples?.length) return "";
+  const list = examples
+    .map((e, i) => `Example ${i + 1} (${e.label}, ${e.marks} mark${e.marks === 1 ? "" : "s"}):\n${e.prompt.slice(0, 900)}${e.markScheme ? `\nMark scheme:\n${e.markScheme.slice(0, 900)}` : ""}`)
+    .join("\n\n");
+  return `\n\nReal past-paper questions from this board and paper, with their mark schemes:\n\n${list}\n\nWrite the test in exactly this exam's format: the same structure and numbering (parts and sub-parts), the same mark allocations for each kind of question, the same command words (e.g. Define, Explain, Analyse, Evaluate, Discuss, Calculate) and a mark scheme in the same style (points or level descriptors, as these use). Do not copy or lightly reword these questions: write new ones on the topic from the passages.`;
+}
 
 /** Teaching material is written with the generation model. */
 const generate: typeof baseGenerate = (opts) => baseGenerate({ model: aiModelFor("generate"), ...opts });
@@ -239,11 +252,12 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
 
   switch (tool) {
     case "quiz": {
+      const options = Math.min(Math.max(Math.round(input.opts.optionCount ?? 4), 2), 6);
       const r = await generate({
         system,
         onUsage,
         maxTokens: 12000,
-        prompt: `${head}\n\nWrite ${count} multiple-choice questions. ${difficultyLine(input.opts.difficulty)} Each has exactly 4 options, one correct answer (0-based "correct"), and an explanation of why it is right, from the passages.${avoidLine(input.opts.avoid)}`,
+        prompt: `${head}\n\nWrite ${count} multiple-choice questions. ${difficultyLine(input.opts.difficulty)} Each has exactly ${options} options, one correct answer (0-based "correct"), and an explanation of why it is right, from the passages.${avoidLine(input.opts.avoid)}`,
         schema: z.object({
           ...Envelope,
           questions: z.array(
@@ -258,7 +272,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
           ),
         }),
       });
-      const questions = ok(r.questions).filter((q) => q.options.length >= 2 && q.correct >= 0 && q.correct < q.options.length);
+      const questions = ok(r.questions).filter((q) => q.options.length === options && q.correct >= 0 && q.correct < q.options.length);
       if (!questions.length) notCovered(r.missing);
       return { title: `Quiz: ${input.opts.topic}`, content: { tool, questions }, sources: sources.list };
     }
@@ -274,7 +288,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
         onUsage,
         effort: "medium",
         maxTokens: 16000,
-        prompt: `${head}\n\nWrite an exam-style test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)} Number the questions like a real paper (1, 2(a), 2(b)…). Give each question its marks and a mark scheme listing the points or levels that earn the marks. For multiple-choice questions give 4 options and the 0-based "correct" option; otherwise "options" is empty and "correct" is null.${avoidLine(input.opts.avoid)}`,
+        prompt: `${head}\n\nWrite an exam-style test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)} Number the questions like a real paper (1, 2(a), 2(b)…). Give each question its marks and a mark scheme listing the points or levels that earn the marks. For multiple-choice questions give 4 options and the 0-based "correct" option; otherwise "options" is empty and "correct" is null.${avoidLine(input.opts.avoid)}${examplesBlock(input.opts.examples)}`,
         schema: z.object({
           ...Envelope,
           paperName: z.string(),

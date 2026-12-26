@@ -22,6 +22,7 @@ export function AssistantForm({
   tools = TOOL_ORDER,
   returnTo,
   compact = false,
+  initialChapterId = "",
 }: {
   courseId: string;
   chapters: { id: string; title: string }[];
@@ -42,17 +43,20 @@ export function AssistantForm({
   returnTo: string;
   /** Single column, for the Ask side panel. */
   compact?: boolean;
+  /** Pre-selects a chapter, e.g. from a unit's "Generate assessment". */
+  initialChapterId?: string;
 }) {
   const router = useRouter();
   const [tool, setTool] = useState<AiTool>(tools[0] ?? "ask");
   const [question, setQuestion] = useState("");
-  const [chapterId, setChapterId] = useState("");
+  const [chapterId, setChapterId] = useState(chapters.some((c) => c.id === initialChapterId) ? initialChapterId : "");
   const [lessonId, setLessonId] = useState("");
   const [bookTitle, setBookTitle] = useState("");
   const [totalMarks, setTotalMarks] = useState("");
   const [topic, setTopic] = useState("");
   const [difficulty, setDifficulty] = useState<AiDifficulty>("mixed");
   const [counts, setCounts] = useState<Partial<Record<AiTool, number>>>({});
+  const [optionCount, setOptionCount] = useState(4);
   const [level, setLevel] = useState(levels[0] ?? "");
   const [minutes, setMinutes] = useState(60);
   const [paperIndex, setPaperIndex] = useState(papers.length ? 0 : -1);
@@ -91,6 +95,7 @@ export function AssistantForm({
         level,
         minutes,
         paperIndex: paperIndex >= 0 ? paperIndex : null,
+        optionCount: tool === "quiz" ? optionCount : null,
       });
       if (!res.ok) {
         if (res.notCovered) {
@@ -237,6 +242,17 @@ export function AssistantForm({
               value={count}
               onChange={(e) => setCounts((c) => ({ ...c, [tool]: Number(e.target.value) }))}
             />
+          </Field>
+        )}
+        {tool === "quiz" && (
+          <Field label="Options per question">
+            <select className={inputClass} name="optionCount" value={optionCount} onChange={(e) => setOptionCount(Number(e.target.value))}>
+              {[2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n}>
+                  {n} options ({["A", "B", "C", "D", "E", "F"].slice(0, n).join(", ")})
+                </option>
+              ))}
+            </select>
           </Field>
         )}
         {tool === "lesson_plan" && (

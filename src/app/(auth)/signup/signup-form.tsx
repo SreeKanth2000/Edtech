@@ -44,9 +44,6 @@ export function SignupForm({ next }: { next?: string }) {
       <Field label="Mobile number" hint="10-digit Indian mobile number">
         <Input name="mobile" type="tel" inputMode="numeric" autoComplete="tel-national" defaultValue={v.mobile} required />
       </Field>
-      <Field label="Parent / guardian mobile number" hint="Only your course teachers and the academy can see it">
-        <Input name="parentMobile" type="tel" inputMode="numeric" autoComplete="off" defaultValue={v.parentMobile} required />
-      </Field>
       <Field label="Password" hint="At least 8 characters">
         <PasswordInput name="password" autoComplete="new-password" minLength={8} required meter />
       </Field>

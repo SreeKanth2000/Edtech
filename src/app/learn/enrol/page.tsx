@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Enrol" };
  * The Enrol button on a public subject page lands here with the chosen
  * offering (programme + board + subject) and level, after a visitor signs up.
  * With free enrolment the student is enrolled straight away, in any course for
- * that subject page (also one still being prepared), and sent to My courses
+ * that subject page (also one still being prepared), and sent to the dashboard
  * with the "You're enrolled" message.
  */
 export default async function EnrolLanding({ searchParams }: { searchParams: Promise<{ offering?: string; level?: string }> }) {
@@ -29,7 +29,7 @@ export default async function EnrolLanding({ searchParams }: { searchParams: Pro
   if (isFreeEnrolment()) {
     const found = await courseForOfferingOrDraft(db, offering, level ?? null);
     const course = found ? await enrolFree(db, user.id, found.id) : null;
-    if (course) redirect(`/learn/courses?enrolled=${encodeURIComponent(course.slug)}`);
+    if (course) redirect(`/learn?enrolled=${encodeURIComponent(course.slug)}`);
   } else {
     const course = await courseForOffering(db, offering, level ?? null);
     if (course) redirect(`/learn/explore/${course.slug}`);

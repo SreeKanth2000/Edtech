@@ -32,10 +32,8 @@ export const detailsSchema = z.object({
 
 export type Details = z.infer<typeof detailsSchema>;
 
-/** Students also give a parent or guardian's mobile number. */
-export const studentDetailsSchema = detailsSchema.extend({
-  parentMobile: indianMobile("Enter a valid 10-digit mobile number for your parent or guardian"),
-});
+/** Students give the same details (no parent or guardian number is asked for). */
+export const studentDetailsSchema = detailsSchema;
 
 /** "+919876543210" -> "98765 43210" for an input field. */
 export function mobileForInput(e164: string | null | undefined) {

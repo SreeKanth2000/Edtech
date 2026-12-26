@@ -149,3 +149,51 @@ export async function submitAttempt(
   }
   return attemptId;
 }
+
+/**
+ * Every quiz, test and assessment shared with this student, across their
+ * enrolled courses, with their attempt and (once published) its grade: the
+ * student's Assignments list. Same visibility rule as studentAssessments.
+ */
+export async function studentAssessmentOverview(db: Db, studentId: string) {
+  const courses = await db
+    .select({ id: t.courses.id, slug: t.courses.slug, title: t.courses.title })
+    .from(t.enrolments)
+    .innerJoin(t.courses, eq(t.courses.id, t.enrolments.courseId))
+    .where(eq(t.enrolments.studentId, studentId));
+  if (courses.length === 0) return [];
+  const [lists, attempts] = await Promise.all([
+    Promise.all(courses.map((c) => studentAssessments(db, studentId, c.id).then((rows) => rows.map((a) => ({ ...a, course: c }))))),
+    db
+      .select({
+        assessmentId: t.assessmentAttempts.assessmentId,
+        attemptId: t.assessmentAttempts.id,
+        submittedAt: t.assessmentAttempts.submittedAt,
+        finalScore: t.attemptGrades.finalScore,
+        finalMax: t.attemptGrades.finalMax,
+        teacherComment: t.attemptGrades.teacherComment,
+        gradedBy: t.attemptGrades.gradedBy,
+        publishedAt: t.attemptGrades.publishedAt,
+      })
+      .from(t.assessmentAttempts)
+      .leftJoin(t.attemptGrades, eq(t.attemptGrades.attemptId, t.assessmentAttempts.id))
+      .where(eq(t.assessmentAttempts.studentId, studentId)),
+  ]);
+  const byAssessment = new Map(attempts.map((a) => [a.assessmentId, a]));
+  return lists.flat().map((a) => {
+    const at = byAssessment.get(a.id);
+    return {
+      id: a.id,
+      title: a.title,
+      kind: a.kind,
+      chapter: a.chapter?.title ?? null,
+      course: a.course,
+      submittedAt: at?.submittedAt ?? null,
+      // Only a published grade reaches the student (canReadGrade).
+      grade:
+        at?.publishedAt && at.finalScore != null
+          ? { score: at.finalScore, max: at.finalMax ?? 0, comment: at.teacherComment, byTeacher: at.gradedBy != null }
+          : null,
+    };
+  });
+}

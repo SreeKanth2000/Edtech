@@ -6,7 +6,6 @@ export type MyDetails = {
   firstName: string;
   lastName: string;
   mobile: string | null;
-  parentMobile: string | null;
   schoolName: string;
   grade: string;
   syllabus: string;
@@ -15,13 +14,11 @@ export type MyDetails = {
 
 /**
  * The signed-in user's details, falling back to their display name for an
- * account made before details existed. Students also need a parent's number
- * to be complete.
+ * account made before details existed.
  */
 export async function getMyDetails(
   userId: string,
   fullName: string,
-  student = false,
 ): Promise<{ details: MyDetails; complete: boolean }> {
   const data = await getDb().select().from(t.profileDetails).where(eq(t.profileDetails.profileId, userId)).get();
 
@@ -30,7 +27,6 @@ export async function getMyDetails(
     firstName: (data?.firstName ?? null) ?? first ?? "",
     lastName: (data?.lastName ?? null) ?? rest.join(" "),
     mobile: (data?.mobile ?? null) ?? null,
-    parentMobile: (data?.parentMobile ?? null) ?? null,
     schoolName: (data?.schoolName ?? null) ?? "",
     grade: (data?.grade ?? null) ?? "",
     syllabus: (data?.syllabus ?? null) ?? "",
@@ -40,7 +36,6 @@ export async function getMyDetails(
     details.firstName &&
       details.lastName &&
       details.mobile &&
-      (!student || details.parentMobile) &&
       details.schoolName &&
       details.grade &&
       details.syllabus &&

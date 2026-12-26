@@ -12,6 +12,7 @@ import { getMyDetails } from "@/lib/profile-details";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { ExploreCard } from "./explore/course-card";
+import { EnrolledNotice } from "./courses/enrolled-notice";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -21,8 +22,9 @@ type OpenCourse = { id: string; slug: string; title: string; summary: string; su
 /** "See more" and "Browse courses": the public courses pages, where a signed-in student enrols in one click. */
 const COURSES_PAGE = "/courses";
 
-export default async function StudentDashboard() {
+export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ enrolled?: string }> }) {
   const user = await requireRole("student");
+  const { enrolled } = await searchParams;
   const db = getDb();
   const C = t.courses;
 
@@ -78,11 +80,13 @@ export default async function StudentDashboard() {
   const mine = new Set(courses.map((c) => c.id));
   // Every published course; ones the student is enrolled in are marked.
   const explore = (published as OpenCourse[]).slice(0, 6);
+  const joined = enrolled ? courses.find((c) => c.slug === enrolled) : undefined;
 
   return (
     <>
       <PageHeader title={`Hi, ${user.fullName.split(" ")[0]}`} description="Pick up where you left off." />
-      {!(await getMyDetails(user.id, user.fullName, true)).complete && <ProfileNudge href="/learn/profile" />}
+      {joined && <EnrolledNotice title={joined.title} slug={joined.slug} />}
+      {!(await getMyDetails(user.id, user.fullName)).complete && <ProfileNudge href="/learn/profile" />}
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Courses" value={courses.length} index={0} />
         <StatCard
@@ -95,7 +99,7 @@ export default async function StudentDashboard() {
         <StatCard label="Open doubts" value={openDoubts ?? 0} index={2} />
       </div>
 
-      <h2 className="mt-10 mb-4 text-xl font-semibold">My courses</h2>
+      <h2 className="mt-10 mb-4 text-xl font-semibold">Your courses</h2>
       {courses.length === 0 ? (
         <EmptyState
           title="No courses yet"
@@ -108,7 +112,7 @@ export default async function StudentDashboard() {
             const p = progress.get(c.id);
             const ratio = p?.total ? p.done / p.total : 0;
             return (
-              <li key={c.id} className="rise-in" style={{ "--i": i + 3 } as React.CSSProperties}>
+              <li key={c.id} className={`rise-in${joined?.id === c.id ? " rounded-2xl ring-2 ring-success/50" : ""}`} style={{ "--i": i + 3 } as React.CSSProperties}>
                 <Link
                   href={`/learn/courses/${c.slug}`}
                   className="lift group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"

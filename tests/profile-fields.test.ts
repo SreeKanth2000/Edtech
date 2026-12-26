@@ -32,9 +32,8 @@ describe("detailsSchema", () => {
 });
 
 describe("studentDetailsSchema", () => {
-  it("needs a valid parent or guardian mobile number", () => {
-    expect(studentDetailsSchema.safeParse(valid).success).toBe(false);
-    expect(studentDetailsSchema.safeParse({ ...valid, parentMobile: "123" }).success).toBe(false);
-    expect(studentDetailsSchema.parse({ ...valid, parentMobile: "91234 56789" }).parentMobile).toBe("+919123456789");
+  it("asks students for no parent or guardian number", () => {
+    expect(studentDetailsSchema.safeParse(valid).success).toBe(true);
+    expect("parentMobile" in studentDetailsSchema.parse({ ...valid, parentMobile: "91234 56789" })).toBe(false);
   });
 });

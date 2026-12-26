@@ -54,7 +54,7 @@ export async function processUntilDone(courseId: string, id: string, onProgress:
 }
 
 export async function uploadCourseFile(
-  input: { courseId: string; chapterId: string | null; title: string; file: File; category?: string; level?: string | null },
+  input: { courseId: string; chapterId: string | null; lessonId?: string | null; title: string; file: File; category?: string; level?: string | null },
   onProgress: (p: Progress) => void,
   onUploaded?: () => void,
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -64,6 +64,7 @@ export async function uploadCourseFile(
   const start = await startCourseUpload({
     courseId: input.courseId,
     chapterId: input.chapterId,
+    lessonId: input.lessonId ?? null,
     title: input.title,
     fileName: input.file.name,
     contentType: type,

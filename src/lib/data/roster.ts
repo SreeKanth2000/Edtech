@@ -25,7 +25,6 @@ export type RosterStudent = {
   waitingDoubts: number;
   toGrade: number;
   mobile: string | null;
-  parentMobile: string | null;
   schoolName: string | null;
   grade: string | null;
   syllabus: string | null;
@@ -63,7 +62,6 @@ export async function teacherRoster(db: Db, teacherId: string, courseId: string)
         name: t.profiles.fullName,
         email: t.user.email,
         mobile: t.profileDetails.mobile,
-        parentMobile: t.profileDetails.parentMobile,
         schoolName: t.profileDetails.schoolName,
         grade: t.profileDetails.grade,
         syllabus: t.profileDetails.syllabus,

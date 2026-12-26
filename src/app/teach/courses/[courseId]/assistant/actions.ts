@@ -15,6 +15,7 @@ import { courseAiContext } from "./context";
 import { isAiGeneration } from "@/lib/ai-mode";
 import { bankScope } from "@/lib/bank/scope";
 import { offlineTool } from "@/lib/bank/offline";
+import { formatExamples } from "@/lib/bank/examples";
 import { cleanContent } from "./content";
 import { mergeQuestions, trimQuestions } from "@/lib/ai-hybrid";
 
@@ -42,6 +43,8 @@ export type RunInput = {
   lessonId?: string | null;
   /** Tests: the total marks to aim for (else the syllabus paper's). */
   totalMarks?: number | null;
+  /** Quizzes: options per question, 2–6 (default 4). */
+  optionCount?: number | null;
 };
 
 /** Drafts show on several pages of the course (Quizzes, Slides, Notes, the Ask panel…): refresh them all. */
@@ -91,6 +94,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     const difficulty = DIFFICULTIES.includes(input.difficulty) ? input.difficulty : "mixed";
     const count = Math.min(Math.max(Math.round(input.count) || 5, 1), 30);
     const minutes = Math.min(Math.max(Math.round(input.minutes) || 60, 20), 180);
+    const optionCount = input.tool === "quiz" ? Math.min(Math.max(Math.round(input.optionCount ?? 4) || 4, 2), 6) : null;
     const syllabusPaper = input.tool === "test" && input.paperIndex !== null ? (ctx.papers[input.paperIndex] ?? null) : null;
     const totalMarks = input.tool === "test" && input.totalMarks ? Math.min(Math.max(Math.round(input.totalMarks), 5), 200) : null;
     // A total from the teacher overrides the paper's (or makes a free-form test of that size).
@@ -140,6 +144,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
         minutes,
         passages,
         paper,
+        optionCount,
         // A chosen textbook means that book's files only, so no past-paper questions.
         bank:
           scope.subjectId && !bookTitle
@@ -155,7 +160,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           createdBy: user.id,
           tool: input.tool,
           title: result.title.slice(0, 200),
-          options: { question, topic, difficulty, count, level, minutes, paper: paper?.name || null, totalMarks, bookTitle, lessonId: lesson?.id ?? null, ...extra },
+          options: { question, topic, difficulty, count, level, minutes, paper: paper?.name || null, totalMarks, optionCount, bookTitle, lessonId: lesson?.id ?? null, ...extra },
           content: result.content,
           sources: result.sources,
         })
@@ -195,6 +200,8 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     // The AI writes only the marks the bank's questions don't already cover.
     const bankMarks = fromBank?.content.tool === "test" ? fromBank.content.questions.reduce((n, q) => n + q.marks, 0) : 0;
     const aiTotalMarks = totalMarks ? Math.max(totalMarks - bankMarks, 1) : null;
+    // Tests: real past papers of this board and paper (with mark schemes) set the format.
+    const examples = input.tool === "test" ? await formatExamples(db, scope, paper?.name || null, user.id) : undefined;
     let result;
     try {
       result =
@@ -202,7 +209,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           ? await askCourse({ question, passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, level }, onUsage)
           : await generateCourseTool(
               input.tool,
-              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid, totalMarks: aiTotalMarks } },
+              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid, totalMarks: aiTotalMarks, optionCount, examples } },
               onUsage,
             );
     } catch (err) {

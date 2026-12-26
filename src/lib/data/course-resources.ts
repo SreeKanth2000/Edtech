@@ -202,6 +202,9 @@ export async function studentCourseResources(db: Db, studentId: string, courseId
       createdAt: R.createdAt,
       // Its chapter here when it's this course's own file; otherwise the library's unit tag.
       chapter: sql<string | null>`case when ${R.courseId} = ${courseId} then ${t.chapters.title} else ${R.unit} end`,
+      // Where it sits on the course page: its own chapter and lesson tags (other courses' files sit under "Whole course").
+      chapterId: sql<string | null>`case when ${R.courseId} = ${courseId} then ${R.chapterId} end`,
+      lessonId: sql<string | null>`case when ${R.courseId} = ${courseId} then ${R.lessonId} end`,
     })
     .from(R)
     .leftJoin(t.chapters, eq(t.chapters.id, R.chapterId))

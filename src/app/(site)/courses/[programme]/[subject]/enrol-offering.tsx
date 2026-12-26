@@ -8,7 +8,7 @@ import { enrolInOffering } from "@/app/learn/enrol/actions";
 
 /**
  * Enrol on a subject page: one click for a signed-in student (enrolled, placed
- * in a batch, then shown in My courses). Visitors who aren't signed in go to
+ * in a batch, then shown on the dashboard). Visitors who aren't signed in go to
  * sign-up first and come back to finish.
  */
 export function EnrolOffering({ offeringId, level }: { offeringId: string; level: string }) {
@@ -36,7 +36,7 @@ export function EnrolOffering({ offeringId, level }: { offeringId: string; level
             }
             setDone(true);
             await new Promise((r) => setTimeout(r, 900));
-            router.push(`/learn/courses?enrolled=${encodeURIComponent(res.slug)}`);
+            router.push(`/learn?enrolled=${encodeURIComponent(res.slug)}`);
           });
         }}
       >

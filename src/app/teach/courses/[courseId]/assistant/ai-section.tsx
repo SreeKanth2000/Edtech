@@ -86,12 +86,15 @@ export function AiGenerate({
   tools,
   returnTo,
   defaultOpen,
+  chapterId,
 }: {
   courseId: string;
   data: AiSectionData;
   tools: AiTool[];
   returnTo: string;
   defaultOpen?: boolean;
+  /** Pre-selects this chapter in the form. */
+  chapterId?: string;
 }) {
   const { ctx, allowance, aiReady, ai } = data;
   // Without AI, quizzes and tests come from the question bank, so files aren't needed for them.
@@ -147,6 +150,7 @@ export function AiGenerate({
         left={1}
         tools={tools}
         returnTo={returnTo}
+        initialChapterId={chapterId}
       />
     </GeneratePanel>
   );

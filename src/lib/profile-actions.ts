@@ -22,7 +22,6 @@ export async function saveMyDetails(_: ProfileFormState, form: FormData): Promis
     firstName: d.firstName,
     lastName: d.lastName,
     mobile: d.mobile,
-    ...("parentMobile" in d ? { parentMobile: d.parentMobile as string } : {}),
     schoolName: d.schoolName,
     grade: d.grade,
     syllabus: d.syllabus,

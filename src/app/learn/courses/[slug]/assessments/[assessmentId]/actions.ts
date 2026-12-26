@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
-import { runAiReview } from "@/lib/attempt-review";
+import { publishAutoGrade, runAiReview } from "@/lib/attempt-review";
 import { requireRole } from "@/lib/auth";
 import { verifyUploads } from "@/lib/student-uploads";
 import { getDb } from "@/db";
@@ -44,11 +44,14 @@ export async function submitAssessment(
       throw err;
     }
     const warning: string | undefined = undefined;
+    // Multiple choice and true/false only: marked from the answer key at once.
+    await publishAutoGrade(attemptId).catch((e) => console.error("Auto grade failed", e));
 
     revalidatePath(`/learn/courses/${slug}/assessments/${assessmentId}`);
     revalidatePath(`/learn/courses/${slug}`);
     revalidatePath("/teach/grading");
     revalidatePath("/teach");
+    revalidatePath("/learn/assignments");
     after(() => runAiReview(attemptId));
     return { ok: true, warning };
   } catch (err) {

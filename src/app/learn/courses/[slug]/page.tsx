@@ -98,6 +98,17 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
     studentCourseResources(db, user.id, course.id),
   ]);
   const attemptBy = new Map(attempts.map((a) => [a.assessment_id, a]));
+  // Shared files sit where the teacher tagged them: under their lesson, else their chapter, else the whole course.
+  const lessonIds = new Set(chapterList.flatMap((ch) => ch.lessons.map((l) => l.id)));
+  const chapterIds = new Set(chapterList.map((ch) => ch.id));
+  const byLesson = new Map<string, StudentResource[]>();
+  const byChapter = new Map<string, StudentResource[]>();
+  const loose: StudentResource[] = [];
+  for (const r of resources) {
+    if (r.lessonId && lessonIds.has(r.lessonId)) byLesson.set(r.lessonId, [...(byLesson.get(r.lessonId) ?? []), r]);
+    else if (r.chapterId && chapterIds.has(r.chapterId)) byChapter.set(r.chapterId, [...(byChapter.get(r.chapterId) ?? []), r]);
+    else loose.push(r);
+  }
 
   return (
     <>
@@ -143,9 +154,26 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                       </span>
                     )}
                   </Link>
+                  {byLesson.has(l.id) && (
+                    <ul aria-label={`Resources for ${l.title}`} className="mb-2 ml-10 mr-3 divide-y divide-line rounded-xl border border-line bg-bg/40">
+                      {byLesson.get(l.id)!.map((r, i) => (
+                        <ResourceRow key={r.id} r={r} i={i} compact />
+                      ))}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>
+            {byChapter.has(ch.id) && (
+              <div className="border-t border-line">
+                <p className="px-5 pt-3 text-xs font-semibold uppercase tracking-wide text-muted">Resources for {ch.title}</p>
+                <ul className="divide-y divide-line">
+                  {byChapter.get(ch.id)!.map((r, i) => (
+                    <ResourceRow key={r.id} r={r} i={i} />
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -190,46 +218,55 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
         </div>
       )}
 
-      {resources.length > 0 && (
+      {loose.length > 0 && (
         <div className="mt-6 rounded-2xl border border-line bg-surface">
-          <h2 className="border-b border-line px-5 py-4 font-semibold">Resources</h2>
+          <h2 className="border-b border-line px-5 py-4 font-semibold">Resources for the whole course</h2>
           <ul className="divide-y divide-line">
-            {resources.map((r, i) => (
-              <li key={r.id} className="rise-in flex flex-wrap items-center gap-3 px-5 py-3.5" style={{ "--i": Math.min(i, 10) } as React.CSSProperties}>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{r.title}</p>
-                  <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted">
-                    {isCategory(r.category) && r.category !== "other" && (
-                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${CATEGORY[r.category].cls}`}>{CATEGORY[r.category].label}</span>
-                    )}
-                    {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{levelLabel(r.level)}</span>}
-                    <span>
-                      {r.chapter || "Whole course"} · {FILE_KIND[r.kind] ?? "File"} · {fileSize(r.sizeBytes)}
-                    </span>
-                  </p>
-                </div>
-                <div className="flex gap-1">
-                  <a
-                    href={`/api/resources/${r.id}`}
-                    target="_blank"
-                    rel="noopener"
-                    className="rounded-lg bg-brand/10 px-3 py-1.5 text-xs font-semibold text-brand-strong transition-[background-color,scale] duration-[var(--dur-ui)] ease-out hover:bg-brand/20 active:scale-95"
-                  >
-                    View
-                  </a>
-                  <a
-                    href={`/api/resources/${r.id}?download=1`}
-                    className="rounded-lg px-3 py-1.5 text-xs font-semibold text-muted transition-[background-color,color,scale] duration-[var(--dur-ui)] ease-out hover:bg-line hover:text-ink active:scale-95"
-                  >
-                    Download
-                  </a>
-                </div>
-              </li>
+            {loose.map((r, i) => (
+              <ResourceRow key={r.id} r={r} i={i} />
             ))}
           </ul>
         </div>
       )}
     </>
+  );
+}
+
+type StudentResource = Awaited<ReturnType<typeof studentCourseResources>>[number];
+
+/** One shared file with View and Download; compact when it sits under a lesson. */
+function ResourceRow({ r, i, compact = false }: { r: StudentResource; i: number; compact?: boolean }) {
+  return (
+    <li className={`rise-in flex flex-wrap items-center gap-3 ${compact ? "px-4 py-2.5" : "px-5 py-3.5"}`} style={{ "--i": Math.min(i, 10) } as React.CSSProperties}>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{r.title}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted">
+          {isCategory(r.category) && r.category !== "other" && (
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${CATEGORY[r.category].cls}`}>{CATEGORY[r.category].label}</span>
+          )}
+          {r.level && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-semibold text-ink">{levelLabel(r.level)}</span>}
+          <span>
+            {compact ? "" : `${r.chapter || "Whole course"} · `}{FILE_KIND[r.kind] ?? "File"} · {fileSize(r.sizeBytes)}
+          </span>
+        </p>
+      </div>
+      <div className="flex gap-1">
+        <a
+          href={`/api/resources/${r.id}`}
+          target="_blank"
+          rel="noopener"
+          className="rounded-lg bg-brand/10 px-3 py-1.5 text-xs font-semibold text-brand-strong transition-[background-color,scale] duration-[var(--dur-ui)] ease-out hover:bg-brand/20 active:scale-95"
+        >
+          View
+        </a>
+        <a
+          href={`/api/resources/${r.id}?download=1`}
+          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-muted transition-[background-color,color,scale] duration-[var(--dur-ui)] ease-out hover:bg-line hover:text-ink active:scale-95"
+        >
+          Download
+        </a>
+      </div>
+    </li>
   );
 }
 

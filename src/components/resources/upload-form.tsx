@@ -9,11 +9,14 @@ import { ACCEPT, titleFromFile, uploadCourseFile, type Progress } from "./upload
 export function CourseUploadForm({
   courseId,
   chapters,
+  lessons = [],
   levels = [],
   storageReady,
 }: {
   courseId: string;
   chapters: { id: string; title: string }[];
+  /** The course's lessons, so a file can sit under one lesson of its chapter. */
+  lessons?: { id: string; title: string; chapterId: string }[];
   /** The course's levels (key + label, e.g. sl / SL), when it has more than one. */
   levels?: { key: string; label: string }[];
   storageReady: boolean;
@@ -23,6 +26,8 @@ export function CourseUploadForm({
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [chapterId, setChapterId] = useState("");
+  const [lessonId, setLessonId] = useState("");
+  const chapterLessons = lessons.filter((l) => l.chapterId === chapterId);
   const [category, setCategory] = useState<ResourceCategory>("textbook");
   const [level, setLevel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +48,7 @@ export function CourseUploadForm({
     setBusy(true);
     setError("");
     try {
-      const res = await uploadCourseFile({ courseId, chapterId: chapterId || null, title, file, category, level: level || null }, setProgress, () => {
+      const res = await uploadCourseFile({ courseId, chapterId: chapterId || null, lessonId: lessonId || null, title, file, category, level: level || null }, setProgress, () => {
         setFile(null);
         setTitle("");
         if (fileRef.current) fileRef.current.value = "";
@@ -99,8 +104,17 @@ export function CourseUploadForm({
       <Field label="Title">
         <input className={inputClass} name="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} disabled={busy} />
       </Field>
-      <Field label="Chapter" hint="Optional. The assistant can then work from one chapter's material.">
-        <select className={inputClass} name="chapter" value={chapterId} onChange={(e) => setChapterId(e.target.value)} disabled={busy}>
+      <Field label="Chapter" hint="Optional. Students find it under this chapter, and the assistant can work from one chapter's material.">
+        <select
+          className={inputClass}
+          name="chapter"
+          value={chapterId}
+          onChange={(e) => {
+            setChapterId(e.target.value);
+            setLessonId("");
+          }}
+          disabled={busy}
+        >
           <option value="">Whole course</option>
           {chapters.map((c) => (
             <option key={c.id} value={c.id}>
@@ -109,6 +123,18 @@ export function CourseUploadForm({
           ))}
         </select>
       </Field>
+      {chapterLessons.length > 0 && (
+        <Field label="Lesson" hint="Optional. Students see it right under this lesson.">
+          <select className={inputClass} name="lesson" value={lessonId} onChange={(e) => setLessonId(e.target.value)} disabled={busy}>
+            <option value="">Whole chapter</option>
+            {chapterLessons.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <div className={`grid gap-4 ${levels.length > 1 ? "sm:grid-cols-2" : ""}`}>
         <Field label="Type">
           <select className={inputClass} name="category" value={category} onChange={(e) => setCategory(e.target.value as ResourceCategory)} disabled={busy}>

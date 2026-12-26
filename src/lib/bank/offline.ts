@@ -28,6 +28,8 @@ export type OfflineInput = {
   /** For quiz, test, flashcards and lesson plans. Null when the course isn't linked to a subject. */
   bank: Omit<Criteria, "topic" | "kind" | "count" | "totalMarks" | "marksEach"> | null;
   paper: { name: string; format: string; duration: string; marks: number | null } | null;
+  /** Quiz: only questions with exactly this many options. */
+  optionCount?: number | null;
 };
 
 class Sources {
@@ -149,7 +151,7 @@ export async function offlineTool(db: Db, input: OfflineInput): Promise<ToolResu
       break;
     }
     case "quiz": {
-      const qs = (await bankQuestions(db, input, "mcq", input.count * 3, null)).filter((q) => q.correct !== null && q.options.length >= 2).slice(0, input.count);
+      const qs = (await bankQuestions(db, input, "mcq", input.count * 3, null)).filter((q) => q.correct !== null && q.options.length >= 2 && (!input.optionCount || q.options.length === input.optionCount)).slice(0, input.count);
       title = `Quiz: ${topic}`;
       content = {
         tool: "quiz",

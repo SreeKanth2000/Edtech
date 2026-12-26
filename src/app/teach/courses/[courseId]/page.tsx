@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
-import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
+import { PageHeader, StatCard } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
@@ -9,7 +9,6 @@ import { getCatalogue } from "@/lib/programmes";
 import { courseContext } from "@/lib/course-label";
 import { teaches } from "@/lib/permissions";
 import { teacherRoster } from "@/lib/data/roster";
-import { mobileForInput, SYLLABUSES } from "@/lib/profile-fields";
 import { AssistantForm } from "./assistant/assistant-form";
 import { generateLabel, loadAiSection } from "./assistant/ai-section";
 import { isAiGeneration } from "@/lib/ai-mode";
@@ -25,16 +24,14 @@ const STATUS_STYLE: Record<string, string> = {
   archived: "bg-line text-muted",
 };
 
-const phone = (e164: string | null) => (e164 ? `+91 ${mobileForInput(e164)}` : null);
-
 export default async function TeacherCourse({
   params,
   searchParams,
 }: {
   params: Promise<{ courseId: string }>;
-  searchParams: Promise<{ batch?: string; ask?: string }>;
+  searchParams: Promise<{ ask?: string }>;
 }) {
-  const [{ courseId }, { batch, ask }] = await Promise.all([params, searchParams]);
+  const [{ courseId }, { ask }] = await Promise.all([params, searchParams]);
   const user = await requireRole("teacher");
   const db = getDb();
 
@@ -47,14 +44,11 @@ export default async function TeacherCourse({
     .get();
   if (!course) notFound();
 
-  const [{ batches, students, lessons }, asks] = await Promise.all([
+  const [{ students, lessons }, asks] = await Promise.all([
     teacherRoster(db, user.id, courseId),
     loadAiSection(db, user.id, courseId, ["ask"], ask, { limit: 8 }),
   ]);
-  // Only the teacher's own batches can be picked; anything else shows all of them.
-  const active = batches.find((b) => b.id === batch) ?? null;
-  const shown = active ? students.filter((s) => s.batchId === active.id) : students;
-  const batchName = new Map(batches.map((b) => [b.id, b.name]));
+  const shown = students;
 
   const waiting = shown.reduce((n, s) => n + s.waitingDoubts, 0);
   const toGrade = shown.reduce((n, s) => n + s.toGrade, 0);
@@ -66,7 +60,7 @@ export default async function TeacherCourse({
   const gen = generateLabel(ai);
   const actions = [
     { href: `${base}/content`, label: "Content", note: "Chapters, lessons and publishing" },
-    { href: `${base}/quizzes`, label: "Quizzes", note: ai ? "Quizzes, tests and assessments · Generate with AI" : "Quizzes, tests and assessments · Paper maker" },
+    { href: `${base}/quizzes`, label: "Quizzes", note: `Quizzes, tests and assessments · ${gen}` },
     { href: `${base}/slides`, label: "Slides", note: `Lesson decks, PowerPoint export · ${gen}` },
     { href: `${base}/flashcards`, label: "Flashcards", note: `Revision sets for students · ${gen}` },
     { href: `${base}/notes`, label: "Notes", note: `Study notes for the course · ${gen}` },
@@ -151,115 +145,18 @@ export default async function TeacherCourse({
       </ul>
 
       <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={active ? `Students in ${active.name}` : "Your students"} value={shown.length} index={0} />
+        <StatCard label="Your students" value={shown.length} index={0} />
         <StatCard label="Average progress" value={avgProgress == null ? "—" : `${avgProgress}%`} note={`${lessons} lesson${lessons === 1 ? "" : "s"} in the course`} index={1} />
         <StatCard label="Unanswered doubts" value={waiting} index={2} />
         <StatCard label="To grade" value={toGrade} index={3} />
       </div>
 
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">Batches and students</h2>
-          <p className="text-sm text-muted">
-            Your batches in this course. Admins create batches and move students between them.
-          </p>
-        </div>
-        {batches.length > 1 && (
-          <nav aria-label="Filter by batch" className="flex flex-wrap gap-2">
-            {[{ id: null as string | null, name: "All batches", students: students.length }, ...batches].map((b) => {
-              const on = (active?.id ?? null) === b.id;
-              return (
-                <Link
-                  key={b.id ?? "all"}
-                  href={b.id ? `${base}?batch=${b.id}` : base}
-                  scroll={false}
-                  aria-current={on ? "page" : undefined}
-                  className={`rounded-full border px-3 py-1 text-sm font-medium transition-[background-color,border-color,color,transform] duration-200 ease-out active:scale-[0.97] ${
-                    on ? "border-brand-strong bg-brand-strong text-brand-ink" : "border-line bg-surface text-muted hover:border-brand-strong/40 hover:text-ink"
-                  }`}
-                >
-                  {b.name} <span className={on ? "opacity-80" : "text-muted"}>· {b.students} student{b.students === 1 ? "" : "s"}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        )}
-      </div>
-
-      {batches.length === 0 ? (
-        <EmptyState title="No batch yet" body="When an admin gives you a batch in this course, its students appear here." />
-      ) : shown.length === 0 ? (
-        <EmptyState title="No students yet" body="Students join your batch automatically when they enrol." />
-      ) : (
-        <div key={active?.id ?? "all"} className="rise-in overflow-x-auto rounded-2xl border border-line bg-surface">
-          <table className="w-full text-sm">
-            <thead className="border-b border-line bg-line/30 text-left">
-              <tr>
-                <th className="px-5 py-3 font-semibold">Student</th>
-                {batches.length > 1 && !active && <th className="hidden px-5 py-3 font-semibold md:table-cell">Batch</th>}
-                <th className="px-5 py-3 font-semibold">Progress</th>
-                <th className="hidden px-5 py-3 font-semibold sm:table-cell">Quiz average</th>
-                <th className="px-5 py-3 text-center font-semibold">Doubts</th>
-                <th className="px-5 py-3 text-center font-semibold">To grade</th>
-                <th className="hidden px-5 py-3 font-semibold xl:table-cell">Contact</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {shown.map((s) => {
-                const pct = lessons ? Math.round((100 * s.completed) / lessons) : 0;
-                const syllabus = SYLLABUSES.find((x) => x.value === s.syllabus)?.label;
-                const about = [s.schoolName, s.grade, syllabus, s.city].filter(Boolean).join(" · ");
-                return (
-                  <tr key={s.id} className="transition-colors hover:bg-line/20">
-                    <td className="px-5 py-3">
-                      <p className="font-medium">{s.name}</p>
-                      {about && <p className="text-xs text-muted">{about}</p>}
-                    </td>
-                    {batches.length > 1 && !active && <td className="hidden px-5 py-3 text-muted md:table-cell">{batchName.get(s.batchId)}</td>}
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${s.name}'s progress`}>
-                          <div className="h-full origin-left rounded-full bg-brand-strong" style={{ transform: `scaleX(${pct / 100})` }} />
-                        </div>
-                        <span className="tabular-nums text-xs text-muted">{s.completed} of {lessons} lessons</span>
-                      </div>
-                    </td>
-                    <td className="hidden px-5 py-3 tabular-nums sm:table-cell">
-                      {s.quizPercent == null ? <span className="text-muted">—</span> : `${s.quizPercent}%`}
-                      {s.quizCount > 0 && <span className="ml-1 text-xs text-muted">over {s.quizCount} quiz{s.quizCount === 1 ? "" : "zes"}</span>}
-                    </td>
-                    <td className="px-5 py-3 text-center tabular-nums">
-                      {s.waitingDoubts ? (
-                        <Link href={`/teach/doubts?course=${courseId}`} className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 hover:underline">
-                          {s.waitingDoubts}
-                        </Link>
-                      ) : (
-                        <span className="text-muted">0</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3 text-center tabular-nums">
-                      {s.toGrade ? (
-                        <Link href={`/teach/grading?course=${courseId}`} className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-semibold text-brand-strong hover:underline">
-                          {s.toGrade}
-                        </Link>
-                      ) : (
-                        <span className="text-muted">0</span>
-                      )}
-                    </td>
-                    <td className="hidden whitespace-nowrap px-5 py-3 text-xs text-muted xl:table-cell">
-                      {s.email && <p>{s.email}</p>}
-                      {phone(s.mobile) && <p>{phone(s.mobile)}</p>}
-                      {phone(s.parentMobile) && <p>Parent {phone(s.parentMobile)}</p>}
-                      {!s.email && !s.mobile && !s.parentMobile && "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="mt-3 text-xs text-muted">Contact details are private: only a student&apos;s own teacher and the academy see them.</p>
+      <p className="text-sm text-muted">
+        {students.length === 0 ? "No students in your batches yet." : `${students.length} student${students.length === 1 ? "" : "s"} in your batches.`}{" "}
+        <Link href={`/teach/students?course=${courseId}`} className="font-semibold text-brand-strong hover:underline">
+          See them in Enrolled students <span aria-hidden>→</span>
+        </Link>
+      </p>
     </>
   );
 }

@@ -11,7 +11,7 @@ beforeAll(async () => ({ db, close } = await freshDb()));
 afterAll(() => close());
 
 const details = {
-  firstName: "A", lastName: "B", mobile: "+919876500000", parentMobile: "+919876500001",
+  firstName: "A", lastName: "B", mobile: "+919876500000",
   schoolName: "School", grade: "Grade 10" as const, syllabus: "igcse" as const, city: "Pune",
 };
 
@@ -25,7 +25,7 @@ describe("new accounts (replaces handle_new_user triggers)", () => {
   });
   it("sign-up details are stored and the mobile becomes the SMS sign-in number", async () => {
     await saveSignupDetails(db, "u1", details);
-    expect((await db.select().from(t.profileDetails).where(eq(t.profileDetails.profileId, "u1")).get())?.parentMobile).toBe("+919876500001");
+    expect((await db.select().from(t.profileDetails).where(eq(t.profileDetails.profileId, "u1")).get())?.schoolName).toBe(details.schoolName);
     expect((await db.select().from(t.user).where(eq(t.user.id, "u1")).get())?.phoneNumber).toBe("+919876500000");
   });
   it("a sibling with the same mobile can still sign up (number stays with the first account)", async () => {

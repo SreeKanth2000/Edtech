@@ -49,6 +49,7 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
           final_score: t.attemptGrades.finalScore,
           final_max: t.attemptGrades.finalMax,
           teacher_comment: t.attemptGrades.teacherComment,
+          graded_by: t.attemptGrades.gradedBy,
           published_at: t.attemptGrades.publishedAt,
         })
         .from(t.attemptGrades)
@@ -73,7 +74,7 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
         <>
           <PageHeader
             title={a.title}
-            description={`Submitted ${attempt.submitted_at.toLocaleString()}. Your teacher will release your mark and feedback.`}
+            description={`Submitted ${attempt.submitted_at.toLocaleString()}. Your answers are being marked: your grade and feedback appear here and in Assignments.`}
           />
           <div className="mb-6">{back}</div>
           {handwritten}
@@ -100,7 +101,10 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
     const questions = (await answerKey(db, actor, assessmentId)) ?? [];
     return (
       <>
-        <PageHeader title={a.title} description={`Your mark: ${Number(grade.final_score)} / ${Number(grade.final_max)}`} />
+        <PageHeader
+          title={a.title}
+          description={`Your mark: ${Number(grade.final_score)} of ${Number(grade.final_max)} · ${grade.graded_by ? "Checked by your teacher" : "Marked by AI against the mark scheme"}`}
+        />
         <div className="mb-6">{back}</div>
         {grade.teacher_comment && (
           <div className="mb-6 rounded-2xl border border-line bg-surface p-6">

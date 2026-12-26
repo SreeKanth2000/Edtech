@@ -120,6 +120,8 @@ async function offeringTags(db: Db, courseId: string) {
 export async function startCourseUpload(input: {
   courseId: string;
   chapterId: string | null;
+  /** Optional: a lesson of that chapter, so students find the file right under it. */
+  lessonId?: string | null;
   title: string;
   fileName: string;
   contentType: string;
@@ -142,6 +144,11 @@ export async function startCourseUpload(input: {
         .get();
       if (!ch) return { ok: false, error: "That chapter isn't part of this course." };
     }
+    if (input.lessonId) {
+      const lesson = await db.select({ chapterId: t.lessons.chapterId, courseId: t.lessons.courseId }).from(t.lessons).where(eq(t.lessons.id, input.lessonId)).get();
+      if (!lesson || lesson.courseId !== input.courseId || !input.chapterId || lesson.chapterId !== input.chapterId)
+        return { ok: false, error: "Pick a lesson from the chosen chapter." };
+    }
     const id = crypto.randomUUID();
     const contentType = kind === "txt" ? "text/plain" : input.contentType;
     const storageKey = `resources/${input.courseId}/${id}/${safeName(input.fileName)}`;
@@ -150,6 +157,7 @@ export async function startCourseUpload(input: {
       id,
       courseId: input.courseId,
       chapterId: input.chapterId || null,
+      lessonId: input.lessonId || null,
       title,
       kind,
       category: isCategory(input.category) ? input.category : "other",

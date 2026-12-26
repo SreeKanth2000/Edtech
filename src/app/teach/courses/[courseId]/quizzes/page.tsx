@@ -23,9 +23,9 @@ export default async function QuizzesPage({
   searchParams,
 }: {
   params: Promise<{ courseId: string }>;
-  searchParams: Promise<{ draft?: string; generate?: string }>;
+  searchParams: Promise<{ draft?: string; generate?: string; chapter?: string }>;
 }) {
-  const [{ courseId }, { draft, generate }] = await Promise.all([params, searchParams]);
+  const [{ courseId }, { draft, generate, chapter }] = await Promise.all([params, searchParams]);
   const user = await requireRole("teacher");
   const db = getDb();
   // Only a teacher assigned to this course.
@@ -77,25 +77,11 @@ export default async function QuizzesPage({
       </nav>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader title="Quizzes" description="Quizzes, tests and assessments for this course: build, publish, then grade the attempts." />
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Link
-            href={`${base}/quizzes/new`}
-            className="inline-flex h-11 items-center rounded-xl border border-line bg-surface px-4 text-sm font-semibold transition-[translate,border-color] duration-[var(--dur-ui)] ease-out hover:-translate-y-px hover:border-brand-strong/40"
-          >
-            New quiz
-          </Link>
-          <Link
-            href={`${base}/quizzes/maker`}
-            className="inline-flex h-11 items-center rounded-xl bg-brand-strong px-4 text-sm font-semibold text-white shadow-[0_6px_16px_-8px_rgb(26_95_214/0.7)] transition-[translate,box-shadow] duration-[var(--dur-ui)] ease-out hover:-translate-y-px active:scale-[0.97]"
-          >
-            Paper maker
-          </Link>
-        </div>
       </div>
-      {aiOn && <AiGenerate courseId={courseId} data={ai} tools={["quiz", "test"]} returnTo={`${base}/quizzes`} defaultOpen={generate === "1"} />}
+      <AiGenerate courseId={courseId} data={ai} tools={["quiz", "test"]} returnTo={`${base}/quizzes`} defaultOpen={generate === "1"} chapterId={chapter} />
 
       {!assessments || assessments.length === 0 ? (
-        <EmptyState title="No quizzes yet" body={aiOn ? "Write one with New quiz, build one from past papers with Paper maker, or use Generate with AI. Each stays a draft until you publish it." : "Build one from past-paper questions with Paper maker, or write one with New quiz. Each stays a draft until you publish it."} />
+        <EmptyState title="No quizzes yet" body={`Use ${aiOn ? "Generate with AI" : "Build from your files"} above, or "Generate assessment" on a unit in Content. Each stays a draft until you publish it.`} />
       ) : (
         <div className="rounded-2xl border border-line bg-surface overflow-x-auto">
           <table className="w-full text-sm">

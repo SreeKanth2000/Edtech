@@ -24,7 +24,7 @@ export default async function TeacherCourses() {
 
   return (
     <>
-      <PageHeader title="My courses" description="Every course you teach. Open one for its batches, students, content, tests and doubts." />
+      <PageHeader title="My courses" description="Every course you teach. Open one for its content, quizzes, resources and doubts; your students are in Enrolled students." />
       {courses.length === 0 ? (
         <EmptyState
           title="No courses assigned"

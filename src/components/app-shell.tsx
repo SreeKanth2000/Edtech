@@ -11,15 +11,14 @@ import { PageTransition } from "./page-transition";
 const NAV: Record<Role, NavItem[]> = {
   student: [
     { href: "/learn", label: "Dashboard" },
-    { href: "/learn/courses", label: "My courses" },
     { href: "/learn/assignments", label: "Assignments" },
-    { href: "/learn/grades", label: "Grades" },
     { href: "/learn/doubts", label: "Doubts" },
     { href: "/learn/profile", label: "Profile" },
   ],
   teacher: [
     { href: "/teach", label: "Dashboard" },
     { href: "/teach/courses", label: "My courses" },
+    { href: "/teach/students", label: "Enrolled students" },
     { href: "/teach/grading", label: "Grading queue" },
     { href: "/teach/doubts", label: "Doubts" },
     { href: "/teach/profile", label: "Profile" },

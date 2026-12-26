@@ -115,7 +115,7 @@ const signupSchema = studentDetailsSchema.extend({
 
 export async function signUp(_: FormState, form: FormData): Promise<FormState> {
   const parsed = signupSchema.safeParse(Object.fromEntries(form));
-  const keep = ["firstName", "lastName", "email", "mobile", "parentMobile", "schoolName", "grade", "syllabus", "city"];
+  const keep = ["firstName", "lastName", "email", "mobile", "schoolName", "grade", "syllabus", "city"];
   const values = Object.fromEntries(keep.map((k) => [k, String(form.get(k) ?? "")]));
   if (!parsed.success) return { error: parsed.error.issues[0].message, values };
   if (!(await passesBotCheck(form))) return { error: CAPTCHA_MESSAGE, values };

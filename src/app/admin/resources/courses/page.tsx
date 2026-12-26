@@ -25,11 +25,12 @@ export default async function AdminCourseResources({ searchParams }: { searchPar
   const db = getDb();
   const courses = await db.select({ id: t.courses.id, title: t.courses.title }).from(t.courses).orderBy(asc(t.courses.title));
   const course = courses.find((c) => c.id === courseParam) ?? null;
-  const [rows, chapters, levels, catalogue, extras] = await Promise.all([
+  const [rows, chapters, lessons, levels, catalogue, extras] = await Promise.all([
     listCourseResources(db, course?.id ?? null, viewer, filters),
     course
       ? db.select({ id: t.chapters.id, title: t.chapters.title }).from(t.chapters).where(eq(t.chapters.courseId, course.id)).orderBy(asc(t.chapters.position))
       : Promise.resolve([]),
+    course ? db.select({ id: t.lessons.id, title: t.lessons.title, chapterId: t.lessons.chapterId }).from(t.lessons).where(eq(t.lessons.courseId, course.id)).orderBy(asc(t.lessons.position)) : Promise.resolve([]),
     course ? courseLevels(db, course.id) : Promise.resolve([]),
     getCatalogue(),
     courseTagExtras(db),
@@ -69,7 +70,7 @@ export default async function AdminCourseResources({ searchParams }: { searchPar
       {course ? (
         <Card className="mb-8">
           <h2 className="mb-4 font-semibold">Upload to {course.title}</h2>
-          <CourseUploadForm courseId={course.id} chapters={chapters} levels={levels} storageReady={isR2Configured()} />
+          <CourseUploadForm courseId={course.id} chapters={chapters} lessons={lessons} levels={levels} storageReady={isR2Configured()} />
         </Card>
       ) : (
         <p className="mb-6 text-sm text-muted">Pick a course to upload to it.</p>
