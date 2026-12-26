@@ -1,17 +1,18 @@
 import { sql, type SQL } from "drizzle-orm";
 
 /*
- * Which course resources can be used in a course. One rule, as SQL, shared by
- * search, the AI assistant, lists and permissions:
+ * Which course resources the AI may use in a course. One rule, as SQL, shared
+ * by search and the AI assistant:
  *
  *   library file → its own course, and (when tagged with a subject) every
  *                  course of that subject whose programme, board and level
  *                  match the file's tags (an empty tag matches anything)
  *   private file → its own course, for its uploader (and admins)
  *
- * A teacher reaches a course's files only through teaching that course, so
- * assigning or removing a teacher grants or removes the matching library
- * books automatically.
+ * Teachers never open, list or download library files themselves: the AI
+ * reads them on the teacher's behalf, only for a course the teacher teaches,
+ * so assigning or removing a teacher grants or removes that use automatically.
+ * What a teacher sees and manages is ownFilesInCourse: the files they uploaded.
  */
 
 /** Who is looking: a teacher (their own private files), an admin (every private file), or nobody (library only). */
@@ -44,16 +45,8 @@ export function visibleInCourse(alias: string, courseId: string, viewer: Viewer)
   )`;
 }
 
-/** SQL condition: library row `alias` reaches at least one course teacher `teacherId` teaches. */
-export function libraryReachesTeacher(alias: string, teacherId: string): SQL {
+/** SQL condition: row `alias` is a file teacher `teacherId` uploaded to course `courseId` (what a teacher sees and manages). */
+export function ownFilesInCourse(alias: string, courseId: string, teacherId: string): SQL {
   const r = sql.raw(alias);
-  return sql`(
-    ${r}.scope = 'library' and exists (
-      select 1 from course_teachers vt
-      join courses vc on vc.id = vt.course_id
-      left join offerings vo on vo.id = vc.offering_id
-      where vt.teacher_id = ${teacherId}
-        and (vt.course_id = ${r}.course_id or (vo.id is not null and ${tagMatch(r, sql.raw("vc"), sql.raw("vo"))}))
-    )
-  )`;
+  return sql`(${r}.scope = 'private' and ${r}.course_id = ${courseId} and ${r}.uploaded_by = ${teacherId})`;
 }

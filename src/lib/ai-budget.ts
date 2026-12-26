@@ -94,6 +94,22 @@ export async function checkAiGate(db: Db, teacherId: string, now = new Date()): 
   return { ok: true };
 }
 
+/**
+ * For requests made for students (AI answers to doubts): only the school-wide
+ * checks, credits and the monthly budget. No teacher's limit is used.
+ */
+export async function checkSchoolAiGate(db: Db, now = new Date()): Promise<{ ok: true } | { ok: false; reason: "credits" | "budget" }> {
+  const settings = await getAiSettings(db);
+  if (settings.creditErrorAt && now.getTime() - settings.creditErrorAt.getTime() < CREDIT_RECHECK_MS) return { ok: false, reason: "credits" };
+  const month = await db
+    .select({ tokens: sql<number>`coalesce(${sum(t.aiUsage.inputTokens)}, 0) + coalesce(${sum(t.aiUsage.outputTokens)}, 0)` })
+    .from(t.aiUsage)
+    .where(gte(t.aiUsage.createdAt, monthStartIst(now)))
+    .get();
+  if (Number(month?.tokens ?? 0) >= settings.monthlyTokenBudget) return { ok: false, reason: "budget" };
+  return { ok: true };
+}
+
 export const CREDITS_MESSAGE =
   "AI isn't available right now (the AI account is out of credits), so this was built from the question bank and your course files, without AI. An admin has been told.";
 

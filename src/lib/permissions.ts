@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { libraryReachesTeacher, visibleInCourse } from "@/lib/resources/visibility";
+import { visibleInCourse } from "@/lib/resources/visibility";
 import type { Db } from "@/db";
 import * as t from "@/db/schema";
 import type { Role } from "@/db/schema";
@@ -291,6 +291,8 @@ export const canReplyToDoubt = canReadDoubt;
 export async function canUpdateDoubtStatus(db: Db, a: Actor, d: DoubtLike) {
   return isAdmin(a) || (await isDoubtTeacher(db, a, d));
 }
+/** The AI's answer to a doubt: approved or corrected by the routed teacher or an admin. */
+export const canReviewDoubtAi = canUpdateDoubtStatus;
 /** doubt_attachments insert: the asking student, or the routed teacher on a reply. */
 export async function canAttachToDoubt(db: Db, a: Actor, d: DoubtLike) {
   return Boolean(a) && (a!.id === d.studentId || (await isDoubtTeacher(db, a, d)));
@@ -342,33 +344,42 @@ export const canManageCourseResources = canManageCourse;
 export type ResourceRef = { id: string; courseId: string; scope: string; uploadedBy: string | null };
 
 /**
- * Seeing and opening one resource. Admins: all. A teacher: their own private
- * files (in a course they teach), and library files that reach a course they
- * teach: its own, or tagged with that course's subject (see
- * lib/resources/visibility.ts). Never another teacher's private files.
+ * Seeing, opening and downloading one resource. Admins: every file. A teacher:
+ * only the files they uploaded themselves, in a course they teach. Teachers
+ * never open admin Library files; the AI reads those on their behalf
+ * (lib/resources/visibility.ts visibleInCourse) and names them as sources only.
  */
 export async function canSeeCourseResource(db: Db, a: Actor, r: ResourceRef) {
   if (isAdmin(a)) return true;
   if (a?.role !== "teacher") return false;
-  if (r.scope !== "library") return r.uploadedBy === a.id && (await teaches(db, a, r.courseId));
-  const rows = await db.all<{ ok: number }>(sql`select 1 as ok from course_resources r where r.id = ${r.id} and ${libraryReachesTeacher("r", a.id)} limit 1`);
-  return rows.length > 0;
+  return r.scope === "private" && r.uploadedBy === a.id && (await teaches(db, a, r.courseId));
 }
-/** Whether this resource can be used (shared, searched) in course `courseId` by this actor. */
+/**
+ * Whether this actor may share or search this resource in course `courseId`:
+ * admins any file usable there; a teacher only their own uploads to that course.
+ */
 export async function canUseResourceInCourse(db: Db, a: Actor, resourceId: string, courseId: string) {
   if (!a || !isStaff(a)) return false;
-  if (!isAdmin(a) && !(await teaches(db, a, courseId))) return false;
-  const rows = await db.all<{ ok: number }>(
-    sql`select 1 as ok from course_resources r where r.id = ${resourceId} and ${visibleInCourse("r", courseId, { id: a.id, admin: isAdmin(a) })} limit 1`,
-  );
-  return rows.length > 0;
+  if (isAdmin(a)) {
+    const rows = await db.all<{ ok: number }>(
+      sql`select 1 as ok from course_resources r where r.id = ${resourceId} and ${visibleInCourse("r", courseId, { id: a.id, admin: true })} limit 1`,
+    );
+    return rows.length > 0;
+  }
+  if (!(await teaches(db, a, courseId))) return false;
+  const r = await db
+    .select({ id: t.courseResources.id })
+    .from(t.courseResources)
+    .where(and(eq(t.courseResources.id, resourceId), eq(t.courseResources.courseId, courseId), eq(t.courseResources.scope, "private"), eq(t.courseResources.uploadedBy, a.id)))
+    .get();
+  return Boolean(r);
 }
 /** Replace, re-read and delete: admins any file; a teacher only their own private files. */
 export async function canEditCourseResource(db: Db, a: Actor, r: ResourceRef) {
   if (isAdmin(a)) return true;
   return a?.role === "teacher" && r.scope === "private" && r.uploadedBy === a.id && (await teaches(db, a, r.courseId));
 }
-/** Sharing a resource with a course's students: whoever can use it in that course (limited to shareableBatchIds). */
+/** Sharing a resource with a course's students: admins any file, a teacher their own uploads (limited to shareableBatchIds). */
 export const canShareCourseResource = canUseResourceInCourse;
 /** The batches an actor may share a course's resources with: admins every batch; a teacher only their own. */
 export async function shareableBatchIds(db: Db, a: Actor, courseId: string): Promise<string[]> {
@@ -435,9 +446,11 @@ export const canViewAiUsage = (a: Actor) => isAdmin(a);
  *   replies/<teacherId>/…     a teacher's files on doubt replies; staff read directly,
  *                             students only through links made after canReadDoubt
  *   avatars/<profileId>/…     owner writes; anyone reads
- *   library/…                 admin only (teachers get page text via search)
- *   resources/<courseId>/<resourceId>/…  originals: whoever canSeeCourseResource, and
- *                             students whose batch it's shared with (switched on)
+ *   library/…                 admin only
+ *   resources/<courseId>/<resourceId>/…  originals: admins; a teacher only their own
+ *                             uploads (canSeeCourseResource); students whose batch
+ *                             it's shared with (switched on). Never a teacher for
+ *                             admin Library files: the AI uses those for them.
  *   ai-index/…                never served: page text for Cloudflare AI Search
  */
 export async function canReadFile(db: Db, a: Actor, key: string) {

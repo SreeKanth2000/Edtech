@@ -37,7 +37,8 @@ export async function aiAllowance(db: Db, teacherId: string, now = new Date()) {
 
 export async function logAiUsage(
   db: Db,
-  row: { teacherId: string; courseId: string; tool: string; model: string | null; inputTokens: number; outputTokens: number; ok: boolean },
+  /** teacherId is null for requests made for students (AI answers to doubts), which don't count toward a teacher's limit. */
+  row: { teacherId: string | null; courseId: string; tool: string; model: string | null; inputTokens: number; outputTokens: number; ok: boolean },
 ) {
   await db.insert(t.aiUsage).values(row);
 }

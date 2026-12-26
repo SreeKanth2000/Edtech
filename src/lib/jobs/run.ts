@@ -6,6 +6,7 @@ import { processRazorpayEvent } from "@/lib/payments/razorpay";
 import type { Job } from "./types";
 import { retagResource } from "@/lib/resources/retag";
 import { runBankStep } from "@/lib/bank/run";
+import { answerDoubt } from "@/lib/doubts-ai";
 import { enqueue } from "./queue";
 
 /** Runs one job. Throwing makes the queue retry it (with backoff, then the dead-letter queue). */
@@ -38,6 +39,9 @@ export async function runJob(job: Job): Promise<void> {
       if (rest?.length) await enqueue({ type: "bank.update", importId: job.importId, ids: rest });
       return;
     }
+    case "doubt.ai":
+      await answerDoubt(getDb(), job.doubtId);
+      return;
     default: {
       const unknown: never = job;
       throw new Error(`Unknown job ${JSON.stringify(unknown)}`);

@@ -4,18 +4,31 @@ import { useEffect, useId, useMemo, useRef, useState, useTransition } from "reac
 import { useRouter } from "next/navigation";
 import { updateLibraryTags } from "@/lib/resources/actions";
 import type { TagOptions } from "@/lib/resources/tag-options";
+import { CATEGORY, CATEGORY_ORDER } from "@/lib/resources/categories";
 
 const btn =
   "rounded-lg px-2.5 py-1 text-xs font-semibold transition-[background-color,color,scale] duration-[var(--dur-ui)] ease-out active:scale-95 disabled:opacity-50";
 const field = "w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm outline-none transition-[border-color,box-shadow] duration-[var(--dur-ui)] focus:border-brand focus:ring-2 focus:ring-brand/20";
 
-type Tags = { programmeId: string | null; boardId: string | null; subjectId: string | null; level: string | null; unit: string | null };
+type Tags = {
+  programmeId: string | null;
+  boardId: string | null;
+  subjectId: string | null;
+  level: string | null;
+  unit: string | null;
+  category: string;
+  bookTitle: string | null;
+  chapterId: string | null;
+  lessonId: string | null;
+};
 
 /**
- * Admin-only: tag a library file with programme, board, subject, level and
- * unit. With a subject it reaches every matching course's teachers.
+ * Admin-only: tag a library file with programme, board, subject, level, unit,
+ * type, textbook, chapter and lesson. The AI uses these to find the right
+ * files when a teacher narrows a quiz, notes or slides to a book or chapter.
  */
-export function TagEditor({ id, title, tags, options }: { id: string; title: string; tags: Tags; options: TagOptions }) {
+export function TagEditor({ id, courseId, title, tags, options }: { id: string; courseId: string; title: string; tags: Tags; options: TagOptions }) {
+  const bookListId = useId();
   const router = useRouter();
   const panelId = useId();
   const listId = useId();
@@ -49,6 +62,8 @@ export function TagEditor({ id, title, tags, options }: { id: string; title: str
   const levels = [...new Map(matches.flatMap((o) => o.levels).map((l) => [l.key, l])).values()];
   const topics = [...new Set(matches.flatMap((o) => o.topics))];
   const set = (k: keyof Tags) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((p) => ({ ...p, [k]: e.target.value || null }));
+  const chapters = (options.chapters ?? []).filter((c) => c.courseId === courseId);
+  const lessons = (options.lessons ?? []).filter((l) => l.chapterId === v.chapterId);
 
   const save = () =>
     start(async () => {
@@ -134,9 +149,58 @@ export function TagEditor({ id, title, tags, options }: { id: string; title: str
                 ))}
               </datalist>
             </label>
+            <label className="text-xs font-semibold text-muted">
+              Type
+              <select className={`${field} mt-1`} value={v.category} onChange={(e) => setV((p) => ({ ...p, category: e.target.value }))}>
+                {CATEGORY_ORDER.map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORY[c].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Textbook
+              <input className={`${field} mt-1`} list={bookListId} value={v.bookTitle ?? ""} onChange={set("bookTitle")} placeholder="Not part of a book" maxLength={200} />
+              <datalist id={bookListId}>
+                {(options.books ?? []).map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Chapter
+              <select
+                className={`${field} mt-1`}
+                value={v.chapterId ?? ""}
+                onChange={(e) => setV((p) => ({ ...p, chapterId: e.target.value || null, lessonId: null }))}
+              >
+                <option value="">Whole course</option>
+                {chapters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {lessons.length > 0 && (
+              <label className="text-xs font-semibold text-muted">
+                Lesson
+                <select className={`${field} mt-1`} value={v.lessonId ?? ""} onChange={set("lessonId")}>
+                  <option value="">Whole chapter</option>
+                  {lessons.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <p className="mt-2 text-xs text-muted">
-            {v.subjectId ? "Every matching course's teachers and AI assistant get this file." : "Without a subject, only this file's own course uses it."}
+            {v.subjectId
+              ? "The AI uses this file for every matching course's teachers. Teachers can't open it."
+              : "Without a subject, only this file's own course uses it. Teachers can't open it."}
           </p>
           {error && <p role="alert" className="pop-in mt-2 text-xs text-danger">{error}</p>}
           <div className="mt-2 flex justify-end gap-1">

@@ -1,0 +1,111 @@
+import "server-only";
+import { and, eq } from "drizzle-orm";
+import { t, type Db } from "@/db";
+import { AiCreditError, aiModelFor, isAiConfigured, type AiUsage } from "@/lib/ai";
+import { askCourse } from "@/lib/ai-course";
+import { checkSchoolAiGate, clearCreditError, recordCreditError } from "@/lib/ai-budget";
+import { isAiGeneration } from "@/lib/ai-mode";
+import { logAiUsage } from "@/lib/ai-usage";
+import { getCatalogue } from "@/lib/programmes";
+import { aiSearchBinding, searchCourse } from "@/lib/resources/search";
+import { sourcesForViewer } from "@/lib/resources/source-view";
+
+/*
+ * AI answers to students' doubts. When a student posts a doubt, the AI answers
+ * it from the admin Library resources of that student's course only (never a
+ * teacher's own files, never another course). The answer shows beside the
+ * question as "AI answer"; the student's teacher approves, corrects or replies.
+ *
+ * The AI doesn't guess: if the resources don't cover the question, or AI can't
+ * be used (off, out of credits, the month's budget used up), the doubt simply
+ * waits for the teacher (ai_state not_covered / unavailable).
+ */
+
+/** Whether a new doubt should be sent to the AI at all. */
+export const doubtAiEnabled = () => isAiGeneration() && isAiConfigured();
+
+/**
+ * Answers one doubt. Runs once: it claims the doubt (pending → working) so a
+ * queue redelivery doesn't answer twice. Returns the state it ended in.
+ */
+export async function answerDoubt(db: Db, doubtId: string): Promise<string | null> {
+  const D = t.doubts;
+  const claimed = await db
+    .update(D)
+    .set({ aiState: "working", aiAt: new Date() })
+    .where(and(eq(D.id, doubtId), eq(D.aiState, "pending")))
+    .returning({ id: D.id, courseId: D.courseId, question: D.question, lessonId: D.lessonId })
+    .get();
+  if (!claimed) return null;
+  const finish = async (state: "answered" | "not_covered" | "unavailable", answer: string | null = null, sources: ReturnType<typeof sourcesForViewer> | null = null) => {
+    await db.update(D).set({ aiState: state, aiAnswer: answer, aiSources: sources, aiAt: new Date() }).where(eq(D.id, doubtId));
+    return state;
+  };
+
+  try {
+    return await answerClaimed(db, claimed, finish);
+  } catch (err) {
+    console.error("AI answer to doubt failed", err);
+    return finish("unavailable");
+  }
+}
+
+type Claimed = { id: string; courseId: string; question: string; lessonId: string | null };
+type Finish = (state: "answered" | "not_covered" | "unavailable", answer?: string | null, sources?: ReturnType<typeof sourcesForViewer> | null) => Promise<string>;
+
+async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<string> {
+  if (!doubtAiEnabled()) return finish("unavailable");
+  if (!(await checkSchoolAiGate(db)).ok) return finish("unavailable");
+
+  const course = await db.select({ title: t.courses.title, offeringId: t.courses.offeringId }).from(t.courses).where(eq(t.courses.id, claimed.courseId)).get();
+  if (!course) return finish("unavailable");
+  const lesson = claimed.lessonId
+    ? await db.select({ chapterId: t.lessons.chapterId }).from(t.lessons).where(eq(t.lessons.id, claimed.lessonId)).get()
+    : null;
+
+  // Library files only (no owner): the student's course and library books tagged for it.
+  let passages = await searchCourse(db, claimed.courseId, claimed.question, { owner: null, limit: 8, chapterId: lesson?.chapterId ?? null, instance: aiSearchBinding() });
+  if (passages.length === 0 && lesson?.chapterId) {
+    passages = await searchCourse(db, claimed.courseId, claimed.question, { owner: null, limit: 8, instance: aiSearchBinding() });
+  }
+  if (passages.length === 0) return finish("not_covered");
+
+  const catalogue = await getCatalogue();
+  const offering = course.offeringId ? catalogue.offerings.find((o) => o.id === course.offeringId) : undefined;
+  const programme = offering ? catalogue.programmes.find((p) => p.id === offering.programmeId)?.name ?? null : null;
+
+  let usage: AiUsage | null = null;
+  let ok = false;
+  try {
+    const result = await askCourse(
+      { question: claimed.question, passages, ctx: { courseTitle: course.title, programme }, level: "", audience: "student" },
+      (u) => (usage = u),
+    );
+    ok = true;
+    await clearCreditError(db);
+    if (result.content.tool !== "ask" || !result.content.covered) return finish("not_covered");
+    const text = result.content.answer.map((a) => a.text.trim()).filter(Boolean).join("\n\n");
+    if (!text) return finish("not_covered");
+    // Students and teachers see each source's title, chapter and page, never the file or its text.
+    return finish("answered", text.slice(0, 8000), sourcesForViewer(result.sources));
+  } catch (err) {
+    if (err instanceof AiCreditError) {
+      await recordCreditError(db, err.message);
+      return finish("unavailable");
+    }
+    throw err;
+  } finally {
+    const u = usage as AiUsage | null;
+    if (u) {
+      await logAiUsage(db, {
+        teacherId: null,
+        courseId: claimed.courseId,
+        tool: "doubt",
+        model: u.model ?? aiModelFor("ask"),
+        inputTokens: u.inputTokens,
+        outputTokens: u.outputTokens,
+        ok,
+      });
+    }
+  }
+}

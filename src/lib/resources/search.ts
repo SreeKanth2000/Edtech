@@ -29,6 +29,8 @@ export type Passage = {
   text: string;
   /** "library" (the course's shared files) or "private" (the asking teacher's own). */
   scope: "library" | "private";
+  /** The chapter the file is tagged with, if any (named in citations). */
+  chapter?: string | null;
 };
 
 const viewerOf = (owner: string | null): Viewer => (owner ? { id: owner, admin: false } : null);
@@ -108,7 +110,16 @@ async function homeCourses(db: Db, courseId: string, viewer: Viewer): Promise<st
   return [courseId, ...ids.filter((id) => id !== courseId)];
 }
 
-async function keywordHits(db: Db, courseId: string, query: string, limit: number, viewer: Viewer): Promise<Hit[]> {
+/** Narrowing by the teacher's picks: one textbook, one lesson. */
+type Narrow = { bookTitle?: string | null; lessonId?: string | null };
+
+/** SQL: row `alias` matches the chosen book and lesson (a lesson also keeps the chapter's untagged-lesson files). */
+function narrowSql(alias: string, n: Narrow) {
+  const r = sql.raw(alias);
+  return sql`${n.bookTitle ? sql`and ${r}.book_title = ${n.bookTitle}` : sql``} ${n.lessonId ? sql`and (${r}.lesson_id = ${n.lessonId} or ${r}.lesson_id is null)` : sql``}`;
+}
+
+async function keywordHits(db: Db, courseId: string, query: string, limit: number, viewer: Viewer, narrow: Narrow = {}): Promise<Hit[]> {
   const q = toFtsQuery(query);
   if (!q) return [];
   return db.all<Hit>(sql`
@@ -116,7 +127,7 @@ async function keywordHits(db: Db, courseId: string, query: string, limit: numbe
     from course_resource_pages_fts
     join course_resource_pages p on p.rowid = course_resource_pages_fts.rowid
     join course_resources r on r.id = p.resource_id
-    where course_resource_pages_fts match ${q} and r.status = 'ready' and ${visibleInCourse("r", courseId, viewer)}
+    where course_resource_pages_fts match ${q} and r.status = 'ready' and ${visibleInCourse("r", courseId, viewer)} ${narrowSql("r", narrow)}
     order by bm25(course_resource_pages_fts)
     limit ${limit}
   `);
@@ -135,20 +146,23 @@ function chapterFilter(chapter: Chapter) {
 }
 
 /** Loads hits from D1, ONLY from resources usable in this course by this viewer, in hit order. */
-async function loadPassages(db: Db, courseId: string, hits: Hit[], chapter: Chapter, viewer: Viewer): Promise<Passage[]> {
+async function loadPassages(db: Db, courseId: string, hits: Hit[], chapter: Chapter, viewer: Viewer, narrow: Narrow = {}): Promise<Passage[]> {
   if (hits.length === 0) return [];
   const R = t.courseResources;
   const P = t.courseResourcePages;
   const rows = await db
-    .select({ resourceId: P.resourceId, page: P.page, text: P.text, title: R.title, kind: R.kind, scope: R.scope })
+    .select({ resourceId: P.resourceId, page: P.page, text: P.text, title: R.title, kind: R.kind, scope: R.scope, chapter: t.chapters.title })
     .from(P)
     .innerJoin(R, eq(R.id, P.resourceId))
+    .leftJoin(t.chapters, eq(t.chapters.id, R.chapterId))
     .where(
       and(
         eq(P.courseId, R.courseId),
         eq(R.status, "ready"),
         visibleInCourse("course_resources", courseId, viewer),
         chapterFilter(chapter),
+        narrow.bookTitle ? eq(R.bookTitle, narrow.bookTitle) : undefined,
+        narrow.lessonId ? or(eq(R.lessonId, narrow.lessonId), isNull(R.lessonId)) : undefined,
         inArray(P.resourceId, [...new Set(hits.map((h) => h.resourceId))]),
       ),
     );
@@ -164,14 +178,22 @@ async function loadPassages(db: Db, courseId: string, hits: Hit[], chapter: Chap
 }
 
 /** When a search finds nothing for a chapter, its files' opening pages (so "a quiz on chapter 3" still has material). */
-async function chapterPages(db: Db, courseId: string, chapter: NonNullable<Chapter>, limit: number, viewer: Viewer): Promise<Hit[]> {
+async function chapterPages(db: Db, courseId: string, chapter: NonNullable<Chapter>, limit: number, viewer: Viewer, narrow: Narrow = {}): Promise<Hit[]> {
   const R = t.courseResources;
   const P = t.courseResourcePages;
   return db
     .select({ resourceId: P.resourceId, page: P.page })
     .from(P)
     .innerJoin(R, eq(R.id, P.resourceId))
-    .where(and(eq(R.status, "ready"), visibleInCourse("course_resources", courseId, viewer), eq(R.chapterId, chapter.id)))
+    .where(
+      and(
+        eq(R.status, "ready"),
+        visibleInCourse("course_resources", courseId, viewer),
+        eq(R.chapterId, chapter.id),
+        narrow.bookTitle ? eq(R.bookTitle, narrow.bookTitle) : undefined,
+        narrow.lessonId ? or(eq(R.lessonId, narrow.lessonId), isNull(R.lessonId)) : undefined,
+      ),
+    )
     .orderBy(R.title, P.page)
     .limit(limit);
 }
@@ -185,9 +207,19 @@ export async function searchCourse(
   db: Db,
   courseId: string,
   query: string,
-  opts: { limit?: number; chapterId?: string | null; instance?: AiSearchInstance | null; owner?: string | null } = {},
+  opts: {
+    limit?: number;
+    chapterId?: string | null;
+    instance?: AiSearchInstance | null;
+    owner?: string | null;
+    /** Only this textbook's files. */
+    bookTitle?: string | null;
+    /** Only files for this lesson (and the chapter's files not tied to a lesson). */
+    lessonId?: string | null;
+  } = {},
 ): Promise<Passage[]> {
   const viewer = viewerOf(opts.owner ?? null);
+  const narrow: Narrow = { bookTitle: opts.bookTitle ?? null, lessonId: opts.lessonId ?? null };
   const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
   const chapter: Chapter = opts.chapterId
     ? ((await db
@@ -199,7 +231,7 @@ export async function searchCourse(
   const instance = opts.instance === undefined ? aiSearchBinding() : opts.instance;
   const [semantic, keyword] = await Promise.all([
     instance ? homeCourses(db, courseId, viewer).then((folders) => aiSearchHits(instance, folders, query, limit)) : Promise.resolve([]),
-    keywordHits(db, courseId, query, limit * 2, viewer),
+    keywordHits(db, courseId, query, limit * 2, viewer, narrow),
   ]);
   // Interleave the two lists so each contributes its best hits first.
   const merged: Hit[] = [];
@@ -208,7 +240,9 @@ export async function searchCourse(
     if (keyword[i]) merged.push(keyword[i]);
   }
   // Keep the id list small (D1 caps bound parameters per statement).
-  let passages = await loadPassages(db, courseId, merged.slice(0, 40), chapter, viewer);
-  if (passages.length === 0 && chapter) passages = await loadPassages(db, courseId, await chapterPages(db, courseId, chapter, limit, viewer), chapter, viewer);
+  let passages = await loadPassages(db, courseId, merged.slice(0, 40), chapter, viewer, narrow);
+  if (passages.length === 0 && chapter) {
+    passages = await loadPassages(db, courseId, await chapterPages(db, courseId, chapter, limit, viewer, narrow), chapter, viewer, narrow);
+  }
   return passages.slice(0, limit);
 }

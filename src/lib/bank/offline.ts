@@ -42,7 +42,7 @@ class Sources {
     return this.list.length - 1;
   }
   passage(p: Passage, quote: string) {
-    return this.add({ resourceId: p.resourceId, title: p.title, page: p.page, pageLabel: p.pageLabel, quote, scope: p.scope });
+    return this.add({ resourceId: p.resourceId, title: p.title, page: p.page, pageLabel: p.pageLabel, quote, scope: p.scope, chapter: p.chapter ?? null });
   }
   question(q: BankItem) {
     return this.add({ resourceId: q.source.resourceId, title: q.source.title, page: q.source.page, pageLabel: `page ${q.source.page}, question ${q.number}`, quote: q.prompt.slice(0, 300), scope: "library" });
@@ -172,7 +172,7 @@ export async function offlineTool(db: Db, input: OfflineInput): Promise<ToolResu
       title = `Test: ${topic}`;
       content = {
         tool: "test",
-        paper: { name: input.paper?.name ?? "Practice paper", duration: input.paper?.duration ?? "", totalMarks: qs.reduce((s, q) => s + q.marks, 0) },
+        paper: { name: input.paper?.name || "Practice paper", duration: input.paper?.duration ?? "", totalMarks: qs.reduce((s, q) => s + q.marks, 0) },
         questions: qs.map((q, i) => ({
           number: String(i + 1),
           type: TEST_TYPE[q.type],

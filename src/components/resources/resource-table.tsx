@@ -14,13 +14,16 @@ export type ResourceRow = {
   kind: string;
   category: string;
   level: string | null;
-  /** library: shared with every teacher of the course; private: one teacher's own. */
+  /** library: an admin's upload, used by the AI for the course's teachers; private: one teacher's own. */
   scope: string;
   /** Library tags (catalogue ids); a tagged library file reaches every course of its subject. */
   programmeId: string | null;
   boardId: string | null;
   subjectId: string | null;
   unit: string | null;
+  /** The book it is or belongs to, and the lesson it covers, when tagged. */
+  bookTitle?: string | null;
+  lessonId?: string | null;
   sizeBytes: number;
   status: string;
   pagesDone: number;
@@ -102,6 +105,9 @@ export function ResourceTable({
                       </span>
                     )}
                     {r.unit && <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-muted">{r.unit}</span>}
+                    {r.bookTitle && r.bookTitle !== r.title && (
+                      <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-muted">Book: {r.bookTitle}</span>
+                    )}
                   </p>
                   <p className="text-xs text-muted">
                     {KIND[r.kind] ?? "File"} · {size(r.sizeBytes)} · {r.chapterTitle || "Whole course"}
@@ -135,7 +141,18 @@ export function ResourceTable({
                       <TagEditor
                         id={r.id}
                         title={r.title}
-                        tags={{ programmeId: r.programmeId, boardId: r.boardId, subjectId: r.subjectId, level: r.level, unit: r.unit }}
+                        courseId={r.courseId}
+                        tags={{
+                          programmeId: r.programmeId,
+                          boardId: r.boardId,
+                          subjectId: r.subjectId,
+                          level: r.level,
+                          unit: r.unit,
+                          category: r.category,
+                          bookTitle: r.bookTitle ?? null,
+                          chapterId: r.chapterId,
+                          lessonId: r.lessonId ?? null,
+                        }}
                         options={tags}
                       />
                     </div>

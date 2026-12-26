@@ -19,6 +19,7 @@ const TOOL_LABEL: Record<string, string> = {
   flashcards: "Flashcards",
   notes: "Notes",
   lesson_plan: "Lesson plan",
+  doubt: "Doubt answers (students)",
 };
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
@@ -205,7 +206,7 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
       ) : (
         <div className="space-y-8">
           {table("By course", byCourse, (r) => r.name || "Deleted course")}
-          {table("By teacher", byTeacher, (r) => r.name || "Unnamed teacher")}
+          {table("By teacher", byTeacher, (r) => (r.id ? r.name || "Unnamed teacher" : "Students' doubts (no teacher)"))}
           {table("By tool", byTool, (r) => TOOL_LABEL[r.id ?? ""] ?? r.id ?? "")}
         </div>
       )}

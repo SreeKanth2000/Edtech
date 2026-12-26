@@ -8,7 +8,7 @@ import { ResourceSearch } from "@/components/resources/resource-search";
 import { ResourceTable } from "@/components/resources/resource-table";
 import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
-import { courseLevels, listCourseResources } from "@/lib/data/course-resources";
+import { courseLevels, courseTagExtras, listCourseResources } from "@/lib/data/course-resources";
 import { isR2Configured } from "@/lib/r2";
 import { getCatalogue } from "@/lib/programmes";
 import { tagOptions } from "@/lib/resources/tag-options";
@@ -25,15 +25,16 @@ export default async function AdminCourseResources({ searchParams }: { searchPar
   const db = getDb();
   const courses = await db.select({ id: t.courses.id, title: t.courses.title }).from(t.courses).orderBy(asc(t.courses.title));
   const course = courses.find((c) => c.id === courseParam) ?? null;
-  const [rows, chapters, levels, catalogue] = await Promise.all([
+  const [rows, chapters, levels, catalogue, extras] = await Promise.all([
     listCourseResources(db, course?.id ?? null, viewer, filters),
     course
       ? db.select({ id: t.chapters.id, title: t.chapters.title }).from(t.chapters).where(eq(t.chapters.courseId, course.id)).orderBy(asc(t.chapters.position))
       : Promise.resolve([]),
     course ? courseLevels(db, course.id) : Promise.resolve([]),
     getCatalogue(),
+    courseTagExtras(db),
   ]);
-  const tags = tagOptions(catalogue);
+  const tags = { ...tagOptions(catalogue), ...extras };
 
   // Batches to share with, for every course on screen.
 
@@ -44,7 +45,7 @@ export default async function AdminCourseResources({ searchParams }: { searchPar
       </nav>
       <PageHeader
         title="Course resources"
-        description="Library files reach every teacher of their course and, once tagged with a subject, every course of that subject. Teachers' own files are marked Private."
+        description="Library files are only for admins to open. The AI uses them for the teachers of each matching course and names them as sources, but teachers can't open or download them. Teachers' own files are marked Private."
       />
 
       <div className="mb-6 flex flex-wrap gap-2">

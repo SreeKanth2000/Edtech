@@ -6,7 +6,7 @@ import { requireRole } from "@/lib/auth";
 import { attachmentsFor } from "@/lib/doubt-attachments";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
-import { doubtThreads, sortForTeacher, type DoubtThread } from "@/lib/data/doubts";
+import { doubtThreads, needsAiReview, sortForTeacher, type DoubtThread } from "@/lib/data/doubts";
 import { taughtBy } from "@/lib/data/roster";
 import Link from "@/components/app-link";
 
@@ -34,7 +34,9 @@ export default async function TeacherDoubts({ searchParams }: { searchParams: Pr
         );
   const files = await attachmentsFor(db, threads.map((d) => d.id));
 
-  const waiting = threads.filter((d) => d.status === "open");
+  // The AI answers first; the teacher checks those, and answers the ones it couldn't.
+  const toCheck = threads.filter((d) => d.status === "open" && needsAiReview(d));
+  const waiting = threads.filter((d) => d.status === "open" && !needsAiReview(d));
   const answered = threads.filter((d) => d.status === "answered");
   const closed = threads.filter((d) => d.status === "closed");
 
@@ -65,7 +67,7 @@ export default async function TeacherDoubts({ searchParams }: { searchParams: Pr
         description={
           courseIds.length === 0
             ? "Doubts from your students will appear here."
-            : `${filtered && threads[0] ? `${threads[0].course?.title ?? "This course"} · ` : ""}${waiting.length} waiting · ${answered.length} answered · ${closed.length} closed`
+            : `${filtered && threads[0] ? `${threads[0].course?.title ?? "This course"} · ` : ""}${toCheck.length ? `${toCheck.length} AI answers to check · ` : ""}${waiting.length} waiting for you · ${answered.length} answered · ${closed.length} closed`
         }
       />
       {filtered && (
@@ -85,6 +87,7 @@ export default async function TeacherDoubts({ searchParams }: { searchParams: Pr
         />
       ) : (
         <>
+          {section("AI answers to check", toCheck)}
           {section("Waiting for you", waiting)}
           {section("Answered", answered, true)}
           {section("Closed", closed, true)}

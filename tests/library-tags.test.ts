@@ -9,9 +9,9 @@ import { freshDb } from "./helpers/db";
  *   - a tagged file reaches every course of that subject whose programme,
  *     board and level match; an empty tag matches anything
  *   - untagged files stay in their own course; private files never travel
- *   - teachers get them by teaching a matching course, and lose them when
- *     unassigned; the AI assistant searches exactly the same set
- *   - only admins edit tags
+ *   - teachers never open Library books: their AI uses them, for courses
+ *     they teach, and loses them when they're unassigned
+ *   - only admins share Library books with students, and edit tags
  */
 
 let db: Db;
@@ -134,22 +134,24 @@ beforeEach(() => {
 });
 
 describe("tagged library files reach matching courses", () => {
-  it("each course's list holds its subject's books, narrowed by programme and level", async () => {
-    expect(ids(await listCourseResources(db, "econ-sl", tSl))).toEqual(["all", "priv"]);
-    expect(ids(await listCourseResources(db, "econ-hl", tHl))).toEqual(["all", "hl"]);
-    expect(ids(await listCourseResources(db, "bm", tBm))).toEqual([]);
-    expect(ids(await listCourseResources(db, "igcse", tIg))).toEqual(["igb"]);
+  it("each course's list (admin view) holds its subject's books, narrowed by programme and level; teachers list only their own", async () => {
+    expect(ids(await listCourseResources(db, "econ-sl", admin))).toEqual(["all", "priv"]);
+    expect(ids(await listCourseResources(db, "econ-hl", admin))).toEqual(["all", "hl"]);
+    expect(ids(await listCourseResources(db, "bm", admin))).toEqual([]);
+    expect(ids(await listCourseResources(db, "igcse", admin))).toEqual(["igb"]);
+    expect(ids(await listCourseResources(db, "econ-sl", tSl))).toEqual(["priv"]);
+    expect(ids(await listCourseResources(db, "econ-hl", tHl))).toEqual([]);
     // A course with no level gets every level's books.
     expect(ids(await listCourseResources(db, "home", admin))).toEqual(["all", "hl", "igb", "untagged"]);
   });
 
-  it("teachers can open the books their courses reach, and no others", async () => {
-    expect([await sees(tSl, "all"), await sees(tSl, "hl"), await sees(tSl, "igb"), await sees(tSl, "untagged")]).toEqual([true, false, false, false]);
-    expect([await sees(tHl, "all"), await sees(tHl, "hl")]).toEqual([true, true]);
-    expect([await sees(tBm, "all"), await sees(tBm, "hl")]).toEqual([false, false]);
-    expect([await sees(tIg, "igb"), await sees(tIg, "all")]).toEqual([true, false]);
-    expect(await P.canReadFile(db, tHl, "resources/home/hl/hl.pdf")).toBe(true);
-    expect(await P.canReadFile(db, tSl, "resources/home/hl/hl.pdf")).toBe(false);
+  it("teachers can't open Library books, even the ones their courses' AI uses; admins can", async () => {
+    expect([await sees(tSl, "all"), await sees(tSl, "hl"), await sees(tSl, "igb"), await sees(tSl, "untagged")]).toEqual([false, false, false, false]);
+    expect([await sees(tHl, "all"), await sees(tHl, "hl")]).toEqual([false, false]);
+    expect([await sees(tIg, "igb"), await sees(tIg, "all")]).toEqual([false, false]);
+    expect(await P.canReadFile(db, tHl, "resources/home/hl/hl.pdf")).toBe(false);
+    expect(await P.canReadFile(db, admin, "resources/home/hl/hl.pdf")).toBe(true);
+    expect(await sees(tSl, "priv")).toBe(true); // their own upload
   });
 
   it("private files never travel, whatever their tags", async () => {
@@ -157,12 +159,23 @@ describe("tagged library files reach matching courses", () => {
     expect(ids(await listCourseResources(db, "econ-hl", tHl))).not.toContain("priv");
   });
 
-  it("assigning a teacher grants the books; removing the assignment takes them away", async () => {
-    expect(await sees(tNew, "all")).toBe(false);
+  it("assigning a teacher gives their AI the course's books; removing the assignment takes them away", async () => {
+    expect(await P.canUseAiAssistant(db, tNew, "econ-hl")).toBe(false);
     await db.insert(t.courseTeachers).values({ courseId: "econ-hl", teacherId: "t-new" });
-    expect([await sees(tNew, "all"), await sees(tNew, "hl")]).toEqual([true, true]);
+    expect(await P.canUseAiAssistant(db, tNew, "econ-hl")).toBe(true);
+    expect([await sees(tNew, "all"), await sees(tNew, "hl")]).toEqual([false, false]); // still can't open them
+    current = tNew;
+    expect((await runAssistant("econ-hl", {
+      tool: "ask", question: "What is quantitative easing?", topic: "", chapterId: null, level: "", difficulty: "mixed", count: 5, minutes: 60, paperIndex: null,
+    } as Parameters<typeof runAssistant>[1])).ok).toBe(false); // runs (nothing matches), so access is granted
     await db.delete(t.courseTeachers).where(and(eq(t.courseTeachers.courseId, "econ-hl"), eq(t.courseTeachers.teacherId, "t-new")));
-    expect([await sees(tNew, "all"), await sees(tNew, "hl")]).toEqual([false, false]);
+    expect(await P.canUseAiAssistant(db, tNew, "econ-hl")).toBe(false);
+    const res = await runAssistant("econ-hl", {
+      tool: "ask", question: "price elasticity", topic: "", chapterId: null, level: "", difficulty: "mixed", count: 5, minutes: 60, paperIndex: null,
+    } as Parameters<typeof runAssistant>[1]);
+    expect(res).toMatchObject({ ok: false });
+    expect("notCovered" in res && res.notCovered).toBeFalsy(); // refused, not searched
+    expect(ai.ask).not.toHaveBeenCalled();
   });
 });
 
@@ -208,9 +221,10 @@ describe("the AI assistant searches exactly the reachable books", () => {
 });
 
 describe("sharing a tagged book with another course's students", () => {
-  it("the SL teacher can share the all-levels book with an SL batch, not the HL book", async () => {
-    expect(await P.canShareCourseResource(db, tSl, "all", "econ-sl")).toBe(true);
-    expect(await P.canShareCourseResource(db, tSl, "hl", "econ-sl")).toBe(false);
+  it("teachers can't share Library books; an admin shares the all-levels book with an SL batch, not the HL book", async () => {
+    expect(await P.canShareCourseResource(db, tSl, "all", "econ-sl")).toBe(false);
+    expect(await P.canShareCourseResource(db, admin, "all", "econ-sl")).toBe(true);
+    expect(await P.canShareCourseResource(db, admin, "hl", "econ-sl")).toBe(false);
     await db.insert(t.courseResourceShares).values({ resourceId: "all", batchId: "b-sl", enabled: true });
     const student = { id: "s-sl", role: "student" as const };
     expect(await P.canStudentOpenResource(db, student, { id: "all", status: "ready" })).toBe(true);
@@ -225,11 +239,11 @@ describe("sharing a tagged book with another course's students", () => {
       ["econ-sl", ["IB Economics SL – Batch 1"]],
     ]);
     expect(view(await shareTargets(db, admin, "hl", "econ-hl"))).toEqual([["econ-hl", ["IB Economics HL – Batch 1"]]]);
-    expect(view(await shareTargets(db, tSl, "all", "econ-sl"))).toEqual([["econ-sl", ["IB Economics SL – Batch 1"]]]);
-    expect(await shareTargets(db, tIg, "all")).toEqual([]); // IGCSE course: the IB book doesn't reach it
+    expect(await shareTargets(db, tSl, "all", "econ-sl")).toEqual([]); // a Library book: not the teacher's to share
+    expect(view(await shareTargets(db, tSl, "priv", "econ-sl"))).toEqual([["econ-sl", ["IB Economics SL – Batch 1"]]]);
     current = tSl;
-    expect((await loadShareTargets("econ-sl", "hl")).ok).toBe(false);
-    expect(await loadShareTargets("econ-sl", "all")).toMatchObject({ ok: true, targets: [{ courseId: "econ-sl" }] });
+    expect((await loadShareTargets("econ-sl", "all")).ok).toBe(false);
+    expect(await loadShareTargets("econ-sl", "priv")).toMatchObject({ ok: true, targets: [{ courseId: "econ-sl" }] });
   });
 });
 
@@ -252,16 +266,18 @@ describe("editing tags", () => {
     expect((await updateLibraryTags("untagged", tags({ level: "hl" }))).ok).toBe(false);
   });
 
-  it("tagging a file shares it with matching courses and rewrites its R2 metadata; clearing undoes it", async () => {
+  it("tagging a file gives matching courses' AI the file and rewrites its R2 metadata; clearing undoes it", async () => {
     current = admin;
-    expect(await sees(tBm, "untagged")).toBe(false);
+    const bmAi = async () => (await searchCourse(db, "bm", "price elasticity", { owner: "t-bm", instance: null })).map((h) => h.resourceId);
+    expect(await bmAi()).not.toContain("untagged");
     expect(await updateLibraryTags("untagged", tags({ programmeId: "ib", subjectId: "business-management", level: "HL", unit: "Unit 4: Marketing" }))).toEqual({ ok: true });
     const r = await R("untagged");
     expect([r.programmeId, r.subjectId, r.level, r.unit]).toEqual(["ib", "business-management", "hl", "Unit 4: Marketing"]);
     expect(enqueued).toEqual([{ type: "resource.retag", resourceId: "untagged", fromPage: 0 }]);
-    expect(await sees(tBm, "untagged")).toBe(true); // BM course has no level, so the HL book reaches it
+    expect(await bmAi()).toContain("untagged"); // BM course has no level, so the HL book reaches it
+    expect(await sees(tBm, "untagged")).toBe(false); // the teacher still can't open it
     expect(await updateLibraryTags("untagged", tags({}))).toEqual({ ok: true });
-    expect(await sees(tBm, "untagged")).toBe(false);
+    expect(await bmAi()).not.toContain("untagged");
   });
 });
 
@@ -283,5 +299,52 @@ describe("file names and R2 metadata", () => {
     expect(resourceMetadata({ id: "r1", courseId: "c1", scope: "private", programmeId: null, boardId: null, subjectId: null, level: null, unit: null })).toEqual({
       course_id: "c1", resource_id: "r1", scope: "private",
     });
+  });
+});
+
+describe("chapter, lesson and textbook tags", () => {
+  const tags = (x: Record<string, string | null | undefined>) => ({ programmeId: "ib", boardId: "ib", subjectId: "economics", level: null, unit: null, ...x });
+  beforeAll(async () => {
+    await db.insert(t.chapters).values([
+      { id: "ch-home-1", courseId: "home", title: "Unit 2: Microeconomics", position: 2 },
+      { id: "ch-home-2", courseId: "home", title: "Unit 3: Macroeconomics", position: 3 },
+      { id: "ch-sl-1", courseId: "econ-sl", title: "Unit 2: Microeconomics", position: 2 },
+    ]);
+    await db.insert(t.lessons).values([
+      { id: "ls-1", courseId: "home", chapterId: "ch-home-1", title: "Price elasticity", kind: "notes" as const },
+      { id: "ls-2", courseId: "home", chapterId: "ch-home-2", title: "Inflation", kind: "notes" as const },
+    ]);
+  });
+
+  it("checks the type, chapter and lesson against the file's own course", async () => {
+    current = admin;
+    expect(await updateLibraryTags("all", tags({ category: "nonsense" }))).toMatchObject({ ok: false });
+    expect(await updateLibraryTags("all", tags({ chapterId: "ch-sl-1" }))).toMatchObject({ ok: false, error: expect.stringContaining("isn't part of this file's course") });
+    expect(await updateLibraryTags("all", tags({ chapterId: "ch-home-1", lessonId: "ls-2" }))).toMatchObject({ ok: false, error: expect.stringContaining("chosen chapter") });
+    expect(await updateLibraryTags("all", tags({ category: "textbook", bookTitle: " Economics Course Companion ", chapterId: "ch-home-1", lessonId: "ls-1" }))).toEqual({ ok: true });
+    expect(await R("all")).toMatchObject({ category: "textbook", bookTitle: "Economics Course Companion", chapterId: "ch-home-1", lessonId: "ls-1" });
+
+    // Changing the chapter clears a lesson from the old chapter.
+    expect(await updateLibraryTags("all", tags({ chapterId: "ch-home-2" }))).toEqual({ ok: true });
+    expect(await R("all")).toMatchObject({ chapterId: "ch-home-2", lessonId: null, bookTitle: "Economics Course Companion" });
+
+    current = tSl;
+    expect((await updateLibraryTags("all", tags({ bookTitle: "Mine now" }))).ok).toBe(false);
+  });
+
+  it("narrowing the AI by textbook or lesson searches only those pages", async () => {
+    current = admin;
+    await updateLibraryTags("all", tags({ bookTitle: "Economics Course Companion", chapterId: "ch-home-1", lessonId: "ls-1" }));
+    const hits = async (o: { bookTitle?: string; lessonId?: string }) =>
+      (await searchCourse(db, "econ-sl", "price elasticity", { owner: "t-sl", instance: null, ...o })).map((h) => h.resourceId).sort();
+    expect(await hits({})).toEqual(["all", "priv"]);
+    expect(await hits({ bookTitle: "Economics Course Companion" })).toEqual(["all"]);
+    expect(await hits({ bookTitle: "Another book" })).toEqual([]);
+    // A lesson keeps its own files plus files with no lesson (most files cover a chapter or more).
+    expect(await hits({ lessonId: "ls-1" })).toEqual(["all", "priv"]);
+    expect(await hits({ lessonId: "ls-2" })).toEqual(["priv"]); // the book is tagged to another lesson
+    // Passages carry the chapter name, so sources read "title · chapter · page".
+    const [p] = await searchCourse(db, "econ-sl", "price elasticity", { owner: null, instance: null, bookTitle: "Economics Course Companion" });
+    expect(p.chapter).toBe("Unit 2: Microeconomics");
   });
 });

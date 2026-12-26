@@ -11,6 +11,9 @@ import { TOOL_INFO, TOOL_ORDER } from "./tools";
 export function AssistantForm({
   courseId,
   chapters,
+  lessons = [],
+  books = [],
+  subject,
   levels,
   papers,
   aiReady,
@@ -22,6 +25,12 @@ export function AssistantForm({
 }: {
   courseId: string;
   chapters: { id: string; title: string }[];
+  /** Lessons of the course's chapters, to narrow further. */
+  lessons?: { id: string; chapterId: string; title: string }[];
+  /** Textbooks the AI can use in this course (library books and the teacher's own). */
+  books?: string[];
+  /** The course's subject, shown for context (one course is one subject). */
+  subject?: string;
   levels: string[];
   papers: { name: string; format: string }[];
   aiReady: boolean;
@@ -38,6 +47,9 @@ export function AssistantForm({
   const [tool, setTool] = useState<AiTool>(tools[0] ?? "ask");
   const [question, setQuestion] = useState("");
   const [chapterId, setChapterId] = useState("");
+  const [lessonId, setLessonId] = useState("");
+  const [bookTitle, setBookTitle] = useState("");
+  const [totalMarks, setTotalMarks] = useState("");
   const [topic, setTopic] = useState("");
   const [difficulty, setDifficulty] = useState<AiDifficulty>("mixed");
   const [counts, setCounts] = useState<Partial<Record<AiTool, number>>>({});
@@ -57,6 +69,7 @@ export function AssistantForm({
   }, [tool]);
 
   const info = TOOL_INFO[tool];
+  const chapterLessons = lessons.filter((l) => l.chapterId === chapterId);
   const count = counts[tool] ?? info.count?.value ?? 1;
   const disabled = !aiReady || !hasResources || left === 0 || pending;
 
@@ -69,6 +82,9 @@ export function AssistantForm({
         tool,
         question,
         chapterId: chapterId || null,
+        lessonId: lessonId || null,
+        bookTitle: bookTitle || null,
+        totalMarks: tool === "test" && totalMarks ? Number(totalMarks) : null,
         topic,
         difficulty,
         count,
@@ -144,9 +160,34 @@ export function AssistantForm({
             </Field>
           </div>
         )}
+        {subject && (
+          <Field label="Subject">
+            <p className={`${inputClass} flex items-center bg-line/30 text-muted`}>{subject}</p>
+          </Field>
+        )}
+        {books.length > 0 && (
+          <Field label="Textbook">
+            <select className={inputClass} name="book" value={bookTitle} onChange={(e) => setBookTitle(e.target.value)}>
+              <option value="">All course resources</option>
+              {books.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Chapter">
-          <select className={inputClass} name="chapter" value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
-            <option value="">Library + my resources</option>
+          <select
+            className={inputClass}
+            name="chapter"
+            value={chapterId}
+            onChange={(e) => {
+              setChapterId(e.target.value);
+              setLessonId("");
+            }}
+          >
+            <option value="">Whole course</option>
             {chapters.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.title}
@@ -154,6 +195,18 @@ export function AssistantForm({
             ))}
           </select>
         </Field>
+        {chapterLessons.length > 0 && (
+          <Field label="Lesson">
+            <select className={inputClass} name="lesson" value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
+              <option value="">Whole chapter</option>
+              {chapterLessons.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.title}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         {levels.length > 1 && (
           <Field label="Level">
             <select className={inputClass} name="level" value={level} onChange={(e) => setLevel(e.target.value)}>
@@ -189,6 +242,11 @@ export function AssistantForm({
         {tool === "lesson_plan" && (
           <Field label="Lesson length (minutes)">
             <input className={inputClass} type="number" name="minutes" min={20} max={180} step={5} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+          </Field>
+        )}
+        {tool === "test" && (
+          <Field label="Total marks" hint="Optional.">
+            <input className={inputClass} type="number" name="totalMarks" min={5} max={200} value={totalMarks} onChange={(e) => setTotalMarks(e.target.value)} placeholder="e.g. 40" />
           </Field>
         )}
         {tool === "test" && papers.length > 0 && (

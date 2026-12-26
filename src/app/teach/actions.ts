@@ -4,7 +4,7 @@ import { and, eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, t } from "@/db";
 import { getActor } from "@/lib/auth";
-import { canAttachToDoubt, canEditCourse, canGradeSubmission, canReplyToDoubt, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
+import { canAttachToDoubt, canEditCourse, canGradeSubmission, canReplyToDoubt, canReviewDoubtAi, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
 import { verifyUploads } from "@/lib/student-uploads";
 import { DOUBT_FILE_MAX_COUNT } from "@/lib/doubt-files";
 import { isStreamVideoId } from "@/lib/stream";
@@ -26,7 +26,7 @@ async function staff(): Promise<Actor> {
 
 async function routedDoubt(doubtId: string) {
   return getDb()
-    .select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId, teacherId: t.doubts.teacherId, status: t.doubts.status })
+    .select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId, teacherId: t.doubts.teacherId, status: t.doubts.status, aiState: t.doubts.aiState })
     .from(t.doubts)
     .where(eq(t.doubts.id, doubtId))
     .get();
@@ -91,6 +91,36 @@ export async function setDoubtStatus(doubtId: string, status: "answered" | "clos
   await db.update(t.doubts).set({ status, waitingSince: null }).where(eq(t.doubts.id, doubtId));
   revalidatePath("/teach/doubts");
   revalidatePath("/teach");
+  return { ok: true };
+}
+
+/**
+ * The routed teacher (or an admin) approves the AI's answer to a doubt, as it
+ * is or corrected (`answer`). The student then sees it as checked by the
+ * teacher, and the doubt counts as Answered.
+ */
+export async function reviewDoubtAi(doubtId: string, answer?: string): Promise<Result> {
+  const actor = await staff();
+  const db = getDb();
+  const d = await routedDoubt(doubtId);
+  if (!d || !(await canReviewDoubtAi(db, actor, d))) return denied;
+  if (d.aiState !== "answered" && d.aiState !== "approved") return { ok: false, error: "There's no AI answer to approve on this doubt." };
+  const text = answer?.trim();
+  if (answer !== undefined && !text) return { ok: false, error: "Write the corrected answer, or approve it as it is." };
+  if (text && text.length > 8000) return { ok: false, error: "Keep the answer under 8,000 characters." };
+  await db
+    .update(t.doubts)
+    .set({
+      aiState: "approved",
+      aiReviewedBy: actor!.id,
+      aiReviewedAt: new Date(),
+      ...(text ? { aiAnswer: text, aiEdited: true } : {}),
+      ...(d.status === "open" ? { status: "answered" as const, waitingSince: null } : {}),
+    })
+    .where(eq(t.doubts.id, doubtId));
+  revalidatePath("/teach/doubts");
+  revalidatePath("/teach");
+  revalidatePath("/learn/doubts");
   return { ok: true };
 }
 

@@ -3,6 +3,17 @@ import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import { t } from "@/db";
+import type { DoubtAiState } from "@/db/schema";
+
+/** The AI's answer, as students and teachers see it: text and named sources (never the files). */
+export type DoubtAi = {
+  state: DoubtAiState;
+  answer: string | null;
+  sources: { title: string; chapter: string | null; pageLabel: string }[];
+  /** The teacher who approved or corrected it. */
+  reviewedBy: string | null;
+  edited: boolean;
+};
 
 export type DoubtStatus = "open" | "answered" | "closed";
 
@@ -23,6 +34,8 @@ export type DoubtThread = {
   student: { id: string; name: string };
   /** The teacher it's routed to; null while the student awaits a teacher. */
   teacher: { id: string; name: string } | null;
+  /** The AI's first answer; null when AI wasn't asked. */
+  ai: DoubtAi | null;
   messages: ThreadMessage[];
 };
 
@@ -39,6 +52,7 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
   const D = t.doubts;
   const studentProfile = alias(t.profiles, "student_profile");
   const teacherProfile = alias(t.profiles, "teacher_profile");
+  const reviewerProfile = alias(t.profiles, "reviewer_profile");
   const rows = await db
     .select({
       id: D.id,
@@ -54,12 +68,19 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
       teacher_id: D.teacherId,
       teacher_name: teacherProfile.fullName,
       batch: t.batches.name,
+      ai_state: D.aiState,
+      ai_answer: D.aiAnswer,
+      ai_sources: D.aiSources,
+      ai_edited: D.aiEdited,
+      ai_reviewer: reviewerProfile.fullName,
+      ai_reviewed_by: D.aiReviewedBy,
     })
     .from(D)
     .innerJoin(t.courses, eq(t.courses.id, D.courseId))
     .leftJoin(t.lessons, eq(t.lessons.id, D.lessonId))
     .innerJoin(studentProfile, eq(studentProfile.id, D.studentId))
     .leftJoin(teacherProfile, eq(teacherProfile.id, D.teacherId))
+    .leftJoin(reviewerProfile, eq(reviewerProfile.id, D.aiReviewedBy))
     .leftJoin(t.enrolments, and(eq(t.enrolments.studentId, D.studentId), eq(t.enrolments.courseId, D.courseId)))
     .leftJoin(t.batches, eq(t.batches.id, t.enrolments.batchId))
     .where(where)
@@ -92,6 +113,15 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
     batch: r.batch ?? null,
     student: { id: r.student_id, name: r.student_name || "Student" },
     teacher: r.teacher_id ? { id: r.teacher_id, name: r.teacher_name || "Your teacher" } : null,
+    ai: r.ai_state
+      ? {
+          state: r.ai_state,
+          answer: r.ai_answer,
+          sources: (r.ai_sources ?? []).map((s) => ({ title: s.title, chapter: s.chapter ?? null, pageLabel: s.pageLabel })),
+          reviewedBy: r.ai_reviewed_by ? r.ai_reviewer || "Your teacher" : null,
+          edited: r.ai_edited,
+        }
+      : null,
     messages: replies
       .filter((x) => x.doubt_id === r.id)
       .map((x) => ({
@@ -103,6 +133,9 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
       })),
   }));
 }
+
+/** An AI answer the teacher still has to check. */
+export const needsAiReview = (d: DoubtThread) => d.ai?.state === "answered";
 
 /** Waiting doubts first (oldest wait first), then answered, then closed (newest activity first). */
 export function sortForTeacher(threads: DoubtThread[]) {

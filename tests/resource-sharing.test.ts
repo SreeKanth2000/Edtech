@@ -6,10 +6,11 @@ import { freshDb } from "./helpers/db";
 
 /*
  * Library vs private resources, and sharing with students:
- *   - teachers see (and their AI uses) the course library plus their own
- *     files, never another teacher's private files; admins see everything
+ *   - teachers see, open, search and share only the files they uploaded;
+ *     admin Library files are used by their AI only (never opened by them);
+ *     admins see everything
  *   - only admins change library files; teachers change only their own
- *   - teachers share with their own batches, admins with any batch
+ *   - teachers share their own files with their own batches; admins any file with any batch
  *   - students see only files shared with their batch and switched on
  */
 
@@ -96,10 +97,10 @@ beforeEach(async () => {
 });
 
 describe("who sees which file", () => {
-  it("teachers see the library and their own files; admins see all", async () => {
+  it("teachers see only their own files, never admin Library files; admins see all", async () => {
     const see = async (a: Actor, id: string) => P.canSeeCourseResource(db, a, await R(id));
-    expect([await see(ta, "lib"), await see(ta, "pa"), await see(ta, "pb")]).toEqual([true, true, false]);
-    expect([await see(tb, "lib"), await see(tb, "pa"), await see(tb, "pb")]).toEqual([true, false, true]);
+    expect([await see(ta, "lib"), await see(ta, "pa"), await see(ta, "pb")]).toEqual([false, true, false]);
+    expect([await see(tb, "lib"), await see(tb, "pa"), await see(tb, "pb")]).toEqual([false, false, true]);
     expect([await see(admin, "lib"), await see(admin, "pa"), await see(admin, "pb")]).toEqual([true, true, true]);
     expect(await see(tx, "lib")).toBe(false); // not their course
     expect(await see(s1, "lib")).toBe(false); // students only via sharing
@@ -111,24 +112,23 @@ describe("who sees which file", () => {
     expect([await edit(admin, "lib"), await edit(admin, "pb")]).toEqual([true, true]);
   });
 
-  it("lists match: a teacher's list has library + own, with edit rights only on their own", async () => {
+  it("lists match: a teacher's list has only their own files", async () => {
     const rows = await listCourseResources(db, "c", ta);
-    expect(rows.map((r) => [r.id, r.scope, r.canEdit]).sort()).toEqual([
-      ["lib", "library", false],
-      ["pa", "private", true],
-    ]);
+    expect(rows.map((r) => [r.id, r.scope, r.canEdit]).sort()).toEqual([["pa", "private", true]]);
     expect((await listCourseResources(db, "c", admin)).map((r) => r.id).sort()).toEqual(["lib", "pa", "pb"]);
   });
 
-  it("a teacher can't open another teacher's private file by its storage key", async () => {
+  it("a teacher can't open a Library file or another teacher's file by its storage key", async () => {
+    expect(await P.canReadFile(db, ta, "resources/c/lib/lib.pdf")).toBe(false);
+    expect(await P.canReadFile(db, admin, "resources/c/lib/lib.pdf")).toBe(true);
     expect(await P.canReadFile(db, ta, "resources/c/pb/pb.pdf")).toBe(false);
     expect(await P.canReadFile(db, ta, "resources/c/pa/pa.pdf")).toBe(true);
     expect(await P.canReadFile(db, ta, "resources/c/nope/x.pdf")).toBe(false);
   });
 });
 
-describe("the AI assistant and keyword search use library + own files only", () => {
-  it("searchCourse for teacher A never returns teacher B's private pages", async () => {
+describe("the AI uses library + own files; the search box only own files", () => {
+  it("the AI (searchCourse) for teacher A uses the Library and A's files, never teacher B's", async () => {
     const hits = await searchCourse(db, "c", "price elasticity", { owner: "ta", instance: null });
     expect(hits.map((h) => h.resourceId).sort()).toEqual(["lib", "pa"]);
     expect(hits.find((h) => h.resourceId === "pa")?.scope).toBe("private");
@@ -145,8 +145,11 @@ describe("the AI assistant and keyword search use library + own files only", () 
     expect(hits.map((h) => h.resourceId)).toEqual(["pa"]);
   });
 
-  it("keyword search box: teacher A sees library + own; admins see all", async () => {
-    expect((await searchResourcePages(db, "c", "elasticity", { id: "ta", admin: false })).map((h) => h.resourceId).sort()).toEqual(["lib", "pa"]);
+  it("keyword search box: teacher A finds only their own files; admins see all", async () => {
+    expect((await searchResourcePages(db, "c", "elasticity", { id: "ta", admin: false })).map((h) => h.resourceId).sort()).toEqual(["pa"]);
+    current = ta;
+    const res = await actions.searchCourseResources("c", "elasticity");
+    expect(res.ok && res.hits.map((h) => h.resourceId)).toEqual(["pa"]);
     expect((await searchResourcePages(db, "c", "elasticity", { id: "admin", admin: true })).map((h) => h.resourceId).sort()).toEqual(["lib", "pa", "pb"]);
   });
 });
@@ -160,8 +163,11 @@ describe("sharing with students", () => {
     expect((await shareableBatches(db, "c", tb)).map((b) => b.name)).toEqual(["C – Batch 2"]);
   });
 
-  it("a teacher shares a library file with their batch; only that batch's students see it", async () => {
+  it("teachers can't share Library files; an admin shares one with a batch and only its students see it", async () => {
     current = ta;
+    expect((await actions.setResourceBatches("c", "lib", ["b1"])).ok).toBe(false);
+    expect(await shares("lib")).toEqual([]);
+    current = admin;
     expect(await actions.setResourceBatches("c", "lib", ["b1"])).toEqual({ ok: true });
     expect(await shares("lib")).toEqual([{ batchId: "b1", enabled: true }]);
     const open = async (a: Actor) => P.canStudentOpenResource(db, a, await R("lib"));
@@ -191,18 +197,19 @@ describe("sharing with students", () => {
     expect(await P.canStudentOpenResource(db, s1, await R("pa"))).toBe(true);
   });
 
-  it("a teacher's changes leave other teachers' batches alone; admins can share with all batches", async () => {
+  it("a teacher's changes to their own file leave other teachers' batches alone; admins can share with all batches", async () => {
     current = admin;
-    await actions.setResourceBatches("c", "lib", ["b1", "b2"]);
-    current = tb;
-    await actions.setResourceSharingEnabled("c", "lib", false);
-    expect(await shares("lib")).toEqual([
-      { batchId: "b1", enabled: true },
-      { batchId: "b2", enabled: false },
-    ]);
+    await actions.setResourceBatches("c", "pa", ["b1", "b2"]);
     current = ta;
-    await actions.setResourceBatches("c", "lib", []); // ta unshares from their batch only
-    expect(await shares("lib")).toEqual([{ batchId: "b2", enabled: false }]);
+    await actions.setResourceSharingEnabled("c", "pa", false); // only ta's batch switches off
+    expect(await shares("pa")).toEqual([
+      { batchId: "b1", enabled: false },
+      { batchId: "b2", enabled: true },
+    ]);
+    await actions.setResourceBatches("c", "pa", []); // ta unshares from their batch only
+    expect(await shares("pa")).toEqual([{ batchId: "b2", enabled: true }]);
+    current = tb;
+    expect((await actions.setResourceSharingEnabled("c", "pa", false)).ok).toBe(false); // not tb's file
   });
 
   it("the resource list shows each file's batches and on/off state", async () => {
@@ -210,21 +217,23 @@ describe("sharing with students", () => {
     await actions.setResourceBatches("c", "pb", ["b2"]);
     const pb = (await listCourseResources(db, "c", admin)).find((r) => r.id === "pb")!;
     expect(pb.shares).toEqual([{ batchId: "b2", name: "C – Batch 2", enabled: true, mine: true }]);
-    const asTa = (await listCourseResources(db, "c", ta)).find((r) => r.id === "lib")!;
-    expect(asTa.shares).toEqual([]);
+    const asTb = (await listCourseResources(db, "c", tb)).find((r) => r.id === "pb")!;
+    expect(asTb.shares).toEqual([{ batchId: "b2", name: "C – Batch 2", enabled: true, mine: true }]);
+    expect((await listCourseResources(db, "c", ta)).some((r) => r.id === "lib")).toBe(false);
   });
 
   it("saving the Share panel changes only the viewer's own batches, per course", async () => {
     current = admin;
-    await actions.setResourceBatches("c", "lib", ["b2"]);
+    await actions.setResourceBatches("c", "pa", ["b2"]);
     current = ta;
-    expect(await actions.loadShareTargets("c", "lib")).toMatchObject({ ok: true, targets: [{ courseId: "c", batches: [{ id: "b1", name: "C – Batch 1", shared: false }] }] });
-    expect(await actions.saveResourceShares("lib", [{ courseId: "c", batchIds: ["b1"] }])).toEqual({ ok: true });
-    expect((await shares("lib")).map((s) => s.batchId)).toEqual(["b1", "b2"]);
-    expect((await actions.saveResourceShares("lib", [{ courseId: "c", batchIds: ["b2"] }])).ok).toBe(false); // not ta's batch
-    expect((await actions.saveResourceShares("lib", [{ courseId: "other", batchIds: [] }])).ok).toBe(false); // ta doesn't teach it
+    expect(await actions.loadShareTargets("c", "pa")).toMatchObject({ ok: true, targets: [{ courseId: "c", batches: [{ id: "b1", name: "C – Batch 1", shared: false }] }] });
+    expect(await actions.saveResourceShares("pa", [{ courseId: "c", batchIds: ["b1"] }])).toEqual({ ok: true });
+    expect((await shares("pa")).map((s) => s.batchId)).toEqual(["b1", "b2"]);
+    expect((await actions.saveResourceShares("pa", [{ courseId: "c", batchIds: ["b2"] }])).ok).toBe(false); // not ta's batch
+    expect((await actions.saveResourceShares("pa", [{ courseId: "other", batchIds: [] }])).ok).toBe(false); // ta doesn't teach it
+    expect((await actions.loadShareTargets("c", "lib")).ok).toBe(false); // a Library file: not ta's to share
     current = tx;
-    expect((await actions.loadShareTargets("c", "lib")).ok).toBe(false);
+    expect((await actions.loadShareTargets("c", "pa")).ok).toBe(false);
   });
 
   it("re-saving the same batches keeps a switched-off share off", async () => {
@@ -236,7 +245,7 @@ describe("sharing with students", () => {
   });
 
   it("an expired enrolment loses access", async () => {
-    current = ta;
+    current = admin;
     await actions.setResourceBatches("c", "lib", ["b1"]);
     await db.update(t.enrolments).set({ expiresAt: new Date(Date.now() - 1000) }).where(and(eq(t.enrolments.studentId, "s1"), eq(t.enrolments.courseId, "c")));
     expect(await P.canStudentOpenResource(db, s1, await R("lib"))).toBe(false);

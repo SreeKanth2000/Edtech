@@ -44,6 +44,8 @@ export const COURSE_STATUSES = ["draft", "review", "published", "archived"] as c
 export const LESSON_KINDS = ["video", "notes", "quiz", "assignment"] as const;
 export const ENROL_SOURCES = ["purchase", "admin", "coupon", "free"] as const;
 export const DOUBT_STATUSES = ["open", "answered", "closed"] as const;
+export const DOUBT_AI_STATES = ["pending", "working", "answered", "not_covered", "unavailable", "approved"] as const;
+export type DoubtAiState = (typeof DOUBT_AI_STATES)[number];
 export const ORDER_STATUSES = ["created", "paid", "failed", "refunded"] as const;
 export const REVIEW_STATES = ["draft", "review", "approved", "retired"] as const;
 export const BANK_QUESTION_TYPES = ["mcq", "calculation", "short", "extended", "data_response", "diagram"] as const;
@@ -691,6 +693,21 @@ export const doubts = sqliteTable(
     teacherId: text("teacher_id").references(() => teachers.profileId, { onDelete: "set null" }),
     /** When the student last asked or followed up without an answer since; null once answered or closed. */
     waitingSince: ts("waiting_since"),
+    /*
+     * The AI's first answer, from the course's Library resources only.
+     * pending → working → answered | not_covered (the resources don't cover it) | unavailable
+     * (AI off, out of credits or budget); approved once the teacher checks it.
+     * Null when AI wasn't asked. not_covered and unavailable leave it waiting for the teacher.
+     */
+    aiState: text("ai_state", { enum: DOUBT_AI_STATES }),
+    aiAnswer: text("ai_answer"),
+    aiSources: json<AiSource[]>("ai_sources"),
+    aiAt: ts("ai_at"),
+    /** The teacher who approved (or corrected) the AI answer, and when. */
+    aiReviewedBy: text("ai_reviewed_by").references(() => profiles.id, { onDelete: "set null" }),
+    aiReviewedAt: ts("ai_reviewed_at"),
+    /** The teacher changed the AI's wording before approving it. */
+    aiEdited: integer("ai_edited", { mode: "boolean" }).notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1101,6 +1118,10 @@ export const courseResources = sqliteTable(
     subjectId: text("subject_id").references(() => subjects.id, { onDelete: "set null" }),
     /** The syllabus unit or chapter it covers, e.g. "Microeconomics"; null for the whole subject. */
     unit: text("unit"),
+    /** The book it is or belongs to (textbooks, workbooks, study and revision guides); null for loose files. */
+    bookTitle: text("book_title"),
+    /** The lesson it covers, when it's that specific; null for a whole chapter or course. */
+    lessonId: text("lesson_id").references(() => lessons.id, { onDelete: "set null" }),
     /**
      * library: an admin's upload, shared with every teacher of the course.
      * private: a teacher's own upload, seen (and used by the AI assistant) only by that teacher and admins.
@@ -1133,6 +1154,7 @@ export const courseResources = sqliteTable(
     check("cr_scope", inList("scope", RESOURCE_SCOPES)),
     index("course_resources_owner_idx").on(t.courseId, t.scope, t.uploadedBy),
     index("course_resources_subject_idx").on(t.subjectId, t.scope),
+    index("course_resources_book_idx").on(t.courseId, t.bookTitle),
   ],
 );
 
@@ -1172,7 +1194,16 @@ export const courseResourcePages = sqliteTable(
 );
 
 /** A source an AI item was built from: the resource and page, with the passage quoted. */
-export type AiSource = { resourceId: string; title: string; page: number; pageLabel: string; quote: string; scope?: "library" | "private" };
+export type AiSource = {
+  resourceId: string;
+  title: string;
+  page: number;
+  pageLabel: string;
+  quote: string;
+  scope?: "library" | "private";
+  /** The chapter the file is tagged with, when it has one. */
+  chapter?: string | null;
+};
 
 /**
  * Everything the AI assistant makes. Always a draft the teacher edits; notes

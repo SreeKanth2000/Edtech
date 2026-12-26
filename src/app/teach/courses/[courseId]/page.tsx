@@ -92,6 +92,9 @@ export default async function TeacherCourse({
             <AssistantForm
               courseId={courseId}
               chapters={asks.ctx.chapters}
+              lessons={asks.ctx.lessons}
+              books={asks.ctx.books}
+              subject={asks.ctx.subject}
               levels={asks.ctx.levels}
               papers={[]}
               aiReady

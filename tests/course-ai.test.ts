@@ -150,7 +150,7 @@ describe("the AI only sees the requested course", () => {
     expect(prompt).not.toContain("secret answer key");
     // The unverifiable question is dropped; the kept one carries its source.
     expect(r.content.tool === "quiz" && r.content.questions.map((q) => q.prompt)).toEqual(["What does PED measure?"]);
-    expect(r.sources).toEqual([{ resourceId: "ra", title: "Book ra", page: 1, pageLabel: "page 1", quote: "measures how responsive quantity demanded is", scope: "library" }]);
+    expect(r.sources).toEqual([{ resourceId: "ra", title: "Book ra", page: 1, pageLabel: "page 1", quote: "measures how responsive quantity demanded is", scope: "library", chapter: "Demand" }]);
   });
 
   it("says the resources don't cover it instead of guessing", async () => {
@@ -234,9 +234,10 @@ describe("permissions for resources and AI drafts", () => {
     expect(await P.canReadPublishedAiDraft(db, actor("sa", "student"), { ...notes, tool: "quiz" })).toBe(false);
     expect(await P.canReadPublishedAiDraft(db, actor("sb", "student"), notes)).toBe(false);
   });
-  it("files: originals readable by the course's staff only; the AI index is never served", async () => {
+  it("files: Library originals readable by admins only (teachers' AI uses them); the AI index is never served", async () => {
     const key = "resources/a/ra/ra.pdf";
-    expect(await P.canReadFile(db, actor("ta", "teacher"), key)).toBe(true);
+    expect(await P.canReadFile(db, actor("admin", "admin"), key)).toBe(true);
+    expect(await P.canReadFile(db, actor("ta", "teacher"), key)).toBe(false); // teaches the course, still can't open the book
     expect(await P.canReadFile(db, actor("tb", "teacher"), key)).toBe(false);
     expect(await P.canReadFile(db, actor("sa", "student"), key)).toBe(false);
     expect(await P.canReadFile(db, actor("admin", "admin"), indexKey("a", "ra", 1))).toBe(false);

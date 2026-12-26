@@ -36,6 +36,12 @@ export type RunInput = {
   level: string;
   minutes: number;
   paperIndex: number | null;
+  /** Narrow to one textbook the AI can use in this course (library or the teacher's own). */
+  bookTitle?: string | null;
+  /** Narrow to one lesson of the chosen chapter. */
+  lessonId?: string | null;
+  /** Tests: the total marks to aim for (else the syllabus paper's). */
+  totalMarks?: number | null;
 };
 
 /** Drafts show on several pages of the course (Quizzes, Slides, Notes, the Ask panel…): refresh them all. */
@@ -67,27 +73,38 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
       }
     }
 
-    const ctx = await courseAiContext(db, courseId);
+    const ctx = await courseAiContext(db, courseId, user.id);
     let chapterTitle: string | null = null;
     if (input.chapterId) {
       const ch = ctx.chapters.find((c) => c.id === input.chapterId);
       if (!ch) return { ok: false, error: "That chapter isn't part of this course." };
       chapterTitle = ch.title;
     }
+    const bookTitle = input.bookTitle || null;
+    if (bookTitle && !ctx.books.includes(bookTitle)) return { ok: false, error: "Choose a textbook from the list." };
+    const lesson = input.lessonId ? ctx.lessons.find((l) => l.id === input.lessonId) : null;
+    if (input.lessonId && (!lesson || lesson.chapterId !== input.chapterId)) return { ok: false, error: "Choose a lesson from the chosen chapter." };
     const question = input.question.trim().slice(0, 1000);
     if (input.tool === "ask" && question.length < 3) return { ok: false, error: "Type your question." };
-    const topic = (input.topic.trim() || chapterTitle || ctx.courseTitle).slice(0, 200);
+    const topic = (input.topic.trim() || lesson?.title || chapterTitle || ctx.courseTitle).slice(0, 200);
     const level = ctx.levels.includes(input.level) ? input.level : (ctx.levels[0] ?? "");
     const difficulty = DIFFICULTIES.includes(input.difficulty) ? input.difficulty : "mixed";
     const count = Math.min(Math.max(Math.round(input.count) || 5, 1), 30);
     const minutes = Math.min(Math.max(Math.round(input.minutes) || 60, 20), 180);
-    const paper = input.tool === "test" && input.paperIndex !== null ? (ctx.papers[input.paperIndex] ?? null) : null;
+    const syllabusPaper = input.tool === "test" && input.paperIndex !== null ? (ctx.papers[input.paperIndex] ?? null) : null;
+    const totalMarks = input.tool === "test" && input.totalMarks ? Math.min(Math.max(Math.round(input.totalMarks), 5), 200) : null;
+    // A total from the teacher overrides the paper's (or makes a free-form test of that size).
+    const paper = totalMarks
+      ? { name: syllabusPaper?.name ?? "", format: syllabusPaper?.format ?? "Mixed question types", duration: syllabusPaper?.duration ?? "", marks: totalMarks }
+      : syllabusPaper;
 
     // Only this course's library and this teacher's own files (and, when chosen, this chapter's) ever reach the prompt.
     const passages = await searchCourse(db, courseId, input.tool === "ask" ? question : topic, {
       owner: user.id,
       limit: input.tool === "ask" ? 8 : 14,
       chapterId: input.chapterId,
+      bookTitle,
+      lessonId: lesson?.id ?? null,
       instance: aiSearchBinding(),
     });
 
@@ -123,9 +140,11 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
         minutes,
         passages,
         paper,
-        bank: scope.subjectId
-          ? { subjectId: scope.subjectId, programmeId: scope.programmeId, boardId: scope.boardId, level: scope.level, paper: paper?.name ?? null, viewerId: user.id }
-          : null,
+        // A chosen textbook means that book's files only, so no past-paper questions.
+        bank:
+          scope.subjectId && !bookTitle
+            ? { subjectId: scope.subjectId, programmeId: scope.programmeId, boardId: scope.boardId, level: scope.level, paper: paper?.name || null, viewerId: user.id }
+            : null,
       });
     const save = async (result: ToolResult, extra: Record<string, unknown>) => {
       const [draft] = await db
@@ -136,7 +155,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           createdBy: user.id,
           tool: input.tool,
           title: result.title.slice(0, 200),
-          options: { question, topic, difficulty, count, level, minutes, paper: paper?.name ?? null, ...extra },
+          options: { question, topic, difficulty, count, level, minutes, paper: paper?.name || null, totalMarks, bookTitle, lessonId: lesson?.id ?? null, ...extra },
           content: result.content,
           sources: result.sources,
         })
@@ -173,6 +192,9 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     const onUsage = (u: AiUsage) => (usage = u);
     const model = aiModelFor(input.tool === "ask" ? "ask" : "generate");
     const avoid = fromBank && (fromBank.content.tool === "quiz" || fromBank.content.tool === "test") ? fromBank.content.questions.map((q) => q.prompt) : undefined;
+    // The AI writes only the marks the bank's questions don't already cover.
+    const bankMarks = fromBank?.content.tool === "test" ? fromBank.content.questions.reduce((n, q) => n + q.marks, 0) : 0;
+    const aiTotalMarks = totalMarks ? Math.max(totalMarks - bankMarks, 1) : null;
     let result;
     try {
       result =
@@ -180,7 +202,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           ? await askCourse({ question, passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, level }, onUsage)
           : await generateCourseTool(
               input.tool,
-              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid } },
+              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid, totalMarks: aiTotalMarks } },
               onUsage,
             );
     } catch (err) {

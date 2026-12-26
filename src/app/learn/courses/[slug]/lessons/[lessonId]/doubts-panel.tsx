@@ -78,13 +78,19 @@ export function DoubtsPanel({
           <p className="text-xs text-muted">
             {new Date(d.created_at).toLocaleDateString()} ·{" "}
             <span className={d.status === "open" ? "font-semibold text-ink" : "text-brand-strong"}>
-              {d.status === "open" ? "Waiting for your teacher" : d.status === "answered" ? "Answered" : "Closed"}
+              {d.status === "open" ? (d.ai_state === "answered" ? "AI answered · your teacher will check it" : "Waiting for teacher") : d.status === "answered" ? "Answered" : "Closed"}
             </span>
             {" · "}
             <Link href={`/learn/doubts?course=${courseId}&lesson=${lessonId}`} className="text-brand-strong hover:underline">
               Open thread
             </Link>
           </p>
+          {d.ai_answer && (
+            <div className="ml-4 border-l-2 border-brand/30 pl-3">
+              <p className="text-xs font-semibold text-brand-strong">AI answer{d.ai_state === "approved" ? " · checked by your teacher" : ""}</p>
+              <p className="text-sm whitespace-pre-wrap">{d.ai_answer}</p>
+            </div>
+          )}
           {d.doubt_replies.map((r) => (
             <div key={r.id} className="ml-4 border-l-2 border-brand/30 pl-3">
               <p className="text-xs font-semibold text-brand-strong">

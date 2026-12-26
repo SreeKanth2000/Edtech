@@ -7,6 +7,10 @@ export type TagOptions = {
   subjects: { id: string; name: string }[];
   /** Each programme + board + subject the catalogue offers, with its levels and syllabus units. */
   offerings: { programmeId: string; boardId: string; subjectId: string; levels: { key: string; label: string }[]; topics: string[] }[];
+  /** For the admin editor: every course's chapters and lessons, and the book titles already in use. */
+  chapters?: { id: string; courseId: string; title: string }[];
+  lessons?: { id: string; chapterId: string; title: string }[];
+  books?: string[];
 };
 
 export function tagOptions(c: Catalogue): TagOptions {

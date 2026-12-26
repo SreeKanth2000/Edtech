@@ -2,14 +2,15 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { pageLabel } from "./extract";
-import { visibleInCourse, type Viewer } from "./visibility";
+import { ownFilesInCourse, visibleInCourse, type Viewer } from "./visibility";
 
 /*
  * Plain keyword search over course resources (no AI, no credits): the pages
  * that mention the words, best first, each with a highlighted snippet.
  * Callers check permission; `courseId` null means every course (admin only).
- * With a course, only files usable there by `viewer` (visibleInCourse); with
- * no course (admins), every file.
+ * With a course: an admin searches every file usable there (visibleInCourse);
+ * a teacher only the files they uploaded (ownFilesInCourse), never admin
+ * Library files. With no course (admins), every file.
  */
 
 export type ResourceHit = {
@@ -40,7 +41,7 @@ async function run(db: Db, courseId: string | null, viewer: Viewer, match: strin
     where course_resource_pages_fts match ${match}
       and r.status = 'ready'
       and r.course_id = p.course_id
-      ${courseId ? sql`and ${visibleInCourse("r", courseId, viewer)}` : sql``}
+      ${courseId ? sql`and ${viewer && !viewer.admin ? ownFilesInCourse("r", courseId, viewer.id) : visibleInCourse("r", courseId, viewer)}` : sql``}
     order by bm25(course_resource_pages_fts)
     limit ${limit}
   `);

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, desc, eq, gt, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { visibleInCourse } from "@/lib/resources/visibility";
+import { ownFilesInCourse, visibleInCourse } from "@/lib/resources/visibility";
 import { canShareCourseResource, shareableBatchIds } from "@/lib/permissions";
 import type { Role } from "@/db/schema";
 import { t, type Db } from "@/db";
@@ -19,9 +19,10 @@ export async function courseLevels(db: Db, courseId: string): Promise<{ key: str
 export type ResourceFilters = { subject?: string; programme?: string; level?: string; scope?: string };
 
 /**
- * Resources usable in one course (visibleInCourse: its own files and the
- * library books whose tags match it), or (admin) every file when courseId is
- * null. Each row says whether the viewer may change it, its tags, and where it's
+ * The resources a viewer manages. Admin: those usable in one course
+ * (visibleInCourse: its own files and the library books whose tags match it),
+ * or every file when courseId is null. A teacher: only the files they uploaded
+ * to that course (they never see admin Library files). Each row says whether the viewer may change it, its tags, and where it's
  * shared with students (in this course's batches, when a course is given).
  * Callers check course access first.
  */
@@ -49,6 +50,8 @@ export async function listCourseResources(
       boardId: R.boardId,
       subjectId: R.subjectId,
       unit: R.unit,
+      bookTitle: R.bookTitle,
+      lessonId: R.lessonId,
       uploadedBy: R.uploadedBy,
       sizeBytes: R.sizeBytes,
       status: R.status,
@@ -67,7 +70,13 @@ export async function listCourseResources(
   const rows = await q
     .where(
       and(
-        courseId ? visibleInCourse("course_resources", courseId, { id: viewer.id, admin }) : admin ? undefined : sql`0`,
+        courseId
+          ? admin
+            ? visibleInCourse("course_resources", courseId, { id: viewer.id, admin })
+            : ownFilesInCourse("course_resources", courseId, viewer.id)
+          : admin
+            ? undefined
+            : sql`0`,
         filters.subject ? eq(R.subjectId, filters.subject) : undefined,
         filters.programme ? eq(R.programmeId, filters.programme) : undefined,
         filters.level ? eq(R.level, filters.level) : undefined,
@@ -100,6 +109,20 @@ export async function listCourseResources(
       .filter((s) => s.resourceId === r.id)
       .map(({ batchId, name, enabled, teacherId }) => ({ batchId, name, enabled, mine: admin || teacherId === viewer.id })),
   }));
+}
+
+/** What the admin tag editor offers beyond the catalogue: every course's chapters and lessons, and the book titles in use. */
+export async function courseTagExtras(db: Db) {
+  const [chapters, lessons, books] = await Promise.all([
+    db.select({ id: t.chapters.id, courseId: t.chapters.courseId, title: t.chapters.title }).from(t.chapters).orderBy(t.chapters.position),
+    db.select({ id: t.lessons.id, chapterId: t.lessons.chapterId, title: t.lessons.title }).from(t.lessons).orderBy(t.lessons.position),
+    db.selectDistinct({ b: t.courseResources.bookTitle }).from(t.courseResources).where(sql`${t.courseResources.bookTitle} is not null`),
+  ]);
+  return {
+    chapters,
+    lessons: lessons.flatMap((l) => (l.chapterId ? [{ id: l.id, chapterId: l.chapterId, title: l.title }] : [])),
+    books: books.map((r) => r.b!).sort((a, b) => a.localeCompare(b)),
+  };
 }
 
 /** The batches a viewer may share a course's resources with (admins: all; teachers: their own). */

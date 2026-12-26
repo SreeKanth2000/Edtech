@@ -1,4 +1,5 @@
 import "server-only";
+import { sourcesForViewer } from "@/lib/resources/source-view";
 import Link from "@/components/app-link";
 import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { EmptyState } from "@/components/app-shell";
@@ -33,7 +34,7 @@ export async function loadAiSection(
   const D = t.aiDrafts;
   const where = and(eq(D.courseId, courseId), inArray(D.tool, tools), opts.unsavedOnly ? isNull(D.assessmentId) : undefined);
   const [ctx, [ready], allowance, drafts] = await Promise.all([
-    courseAiContext(db, courseId),
+    courseAiContext(db, courseId, teacherId),
     db
       .select({ n: count() })
       .from(t.courseResources)
@@ -60,7 +61,7 @@ export async function loadAiSection(
         title: open.title,
         status: open.status,
         content: open.content as DraftContent,
-        sources: open.sources,
+        sources: sourcesForViewer(open.sources),
         assessmentId: open.assessmentId,
         chapterId: open.chapterId,
         createdBy: open.createdBy,
@@ -136,6 +137,9 @@ export function AiGenerate({
       <AssistantForm
         courseId={courseId}
         chapters={ctx.chapters}
+        lessons={ctx.lessons}
+        books={ctx.books}
+        subject={ctx.subject}
         levels={ctx.levels}
         papers={ctx.papers.map((p) => ({ name: p.name, format: p.format }))}
         aiReady

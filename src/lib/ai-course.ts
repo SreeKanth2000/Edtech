@@ -64,6 +64,8 @@ export type ToolOptions = {
   paper?: { name: string; format: string; duration: string; marks: number | null } | null;
   /** Quiz and test: questions already taken from the question bank, not to be repeated. */
   avoid?: string[];
+  /** Test: the total marks the teacher asked for. */
+  totalMarks?: number | null;
 };
 
 /** Teaching material is written with the generation model. */
@@ -119,7 +121,7 @@ class SourceList {
     const key = `${p.resourceId}:${p.page}:${quote}`;
     const known = this.seen.get(key);
     if (known !== undefined) return known;
-    this.list.push({ resourceId: p.resourceId, title: p.title, page: p.page, pageLabel: p.pageLabel, quote: quote.slice(0, 600), scope: p.scope });
+    this.list.push({ resourceId: p.resourceId, title: p.title, page: p.page, pageLabel: p.pageLabel, quote: quote.slice(0, 600), scope: p.scope, chapter: p.chapter ?? null });
     this.seen.set(key, this.list.length - 1);
     return this.list.length - 1;
   }
@@ -146,7 +148,7 @@ function citableBlocks(text: string): Anthropic.TextBlockParam[] {
 }
 
 export async function askCourse(
-  input: { question: string; passages: Passage[]; ctx: CourseContext; level: string },
+  input: { question: string; passages: Passage[]; ctx: CourseContext; level: string; audience?: "teacher" | "student" },
   onUsage?: (u: AiUsage) => void,
 ): Promise<ToolResult> {
   const question = input.question.trim();
@@ -169,7 +171,11 @@ export async function askCourse(
     response = await client.messages.create({
       model,
       max_tokens: 2500,
-      system: `You answer a teacher's question about their course material. ${RULES} Cite the search results for every statement. If the search results don't answer the question, reply with one sentence saying the course resources don't cover it, and nothing else. Course: ${input.ctx.courseTitle}${input.level ? `, ${input.level}` : ""}.`,
+      system: `${
+        input.audience === "student"
+          ? "You answer a student's doubt about their course, clearly and simply, as their teacher would. Explain step by step where it helps."
+          : "You answer a teacher's question about their course material."
+      } ${RULES} Cite the search results for every statement. If the search results don't answer the question, reply with one sentence saying the course resources don't cover it, and nothing else. Course: ${input.ctx.courseTitle}${input.level ? `, ${input.level}` : ""}.`,
       messages: [{ role: "user", content: [...results, { type: "text", text: question }] }],
     });
   } catch (err) {
@@ -258,9 +264,11 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
     }
     case "test": {
       const paper = input.opts.paper;
-      const format = paper
-        ? `Model it on the syllabus paper "${paper.name}" (${paper.format}; ${paper.duration}${paper.marks ? `; ${paper.marks} marks in the full paper` : ""}), scaled down to about ${count} questions.`
-        : `Write about ${count} exam-style questions, mixing short-answer, data-response and essay questions.`;
+      const total = input.opts.totalMarks ? ` The questions must add up to ${input.opts.totalMarks} marks in total.` : "";
+      const format =
+        (paper && paper.name
+          ? `Model it on the syllabus paper "${paper.name}" (${paper.format}; ${paper.duration}${paper.marks && !input.opts.totalMarks ? `; ${paper.marks} marks in the full paper` : ""}), scaled to about ${count} questions.`
+          : `Write about ${count} exam-style questions, mixing short-answer, data-response and essay questions.`) + total;
       const r = await generate({
         system,
         onUsage,

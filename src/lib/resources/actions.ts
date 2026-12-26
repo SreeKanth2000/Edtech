@@ -75,7 +75,7 @@ async function load(db: Db, id: string) {
 async function loadEditable(db: Db, actor: Actor, courseId: string, id: string) {
   const r = await load(db, id);
   if (r.courseId !== courseId) throw new UserError("Resource not found.");
-  if (!(await canEditCourseResource(db, actor, r))) throw new UserError("Only an admin can change library files. Share them with your batches instead.");
+  if (!(await canEditCourseResource(db, actor, r))) throw new UserError("Only an admin can change library files.");
   return r;
 }
 
@@ -338,7 +338,7 @@ export async function deleteCourseResource(courseId: string, id: string): Promis
 
 // ---------- Search ----------
 
-/** Keyword search of one course's resources (its teachers and admins), or of every course (admins). */
+/** Keyword search: a teacher searches their own uploads to a course; admins one course's files or every course. */
 export async function searchCourseResources(courseId: string | null, query: string): Promise<Result<{ hits: ResourceHit[] }>> {
   try {
     const q = query.trim().slice(0, 200);
@@ -451,7 +451,18 @@ export async function setResourceSharingEnabled(courseId: string, id: string, en
 
 // ---------- Library tags (admins) ----------
 
-export type LibraryTags = { programmeId: string | null; boardId: string | null; subjectId: string | null; level: string | null; unit: string | null };
+export type LibraryTags = {
+  programmeId: string | null;
+  boardId: string | null;
+  subjectId: string | null;
+  level: string | null;
+  unit: string | null;
+  /** Optional: type, textbook, chapter and lesson (the chapter and lesson must belong to the file's course). */
+  category?: string;
+  bookTitle?: string | null;
+  chapterId?: string | null;
+  lessonId?: string | null;
+};
 
 /**
  * Sets a library file's tags. With a subject, the file reaches every course
@@ -483,7 +494,28 @@ export async function updateLibraryTags(id: string, tags: LibraryTags): Promise<
     if (!next.subjectId && (next.programmeId || next.boardId || next.level)) {
       return { ok: false, error: "Choose a subject first: programme, board and level only narrow a subject." };
     }
-    await db.update(t.courseResources).set(next).where(eq(t.courseResources.id, id));
+    const more: Partial<typeof t.courseResources.$inferInsert> = {};
+    if (tags.category !== undefined) {
+      if (!isCategory(tags.category)) return { ok: false, error: "Choose a type from the list." };
+      more.category = tags.category;
+    }
+    if (tags.bookTitle !== undefined) more.bookTitle = clean(tags.bookTitle, 200);
+    if (tags.chapterId !== undefined) {
+      const chapterId = clean(tags.chapterId, 60);
+      if (chapterId) {
+        const ch = await db.select({ id: t.chapters.id }).from(t.chapters).where(and(eq(t.chapters.id, chapterId), eq(t.chapters.courseId, r.courseId))).get();
+        if (!ch) return { ok: false, error: "That chapter isn't part of this file's course." };
+      }
+      more.chapterId = chapterId;
+      more.lessonId = null;
+    }
+    if (tags.lessonId) {
+      const lesson = await db.select({ chapterId: t.lessons.chapterId, courseId: t.lessons.courseId }).from(t.lessons).where(eq(t.lessons.id, tags.lessonId)).get();
+      const chapterId = more.chapterId !== undefined ? more.chapterId : r.chapterId;
+      if (!lesson || lesson.courseId !== r.courseId || lesson.chapterId !== chapterId) return { ok: false, error: "Pick a lesson from the chosen chapter." };
+      more.lessonId = tags.lessonId;
+    }
+    await db.update(t.courseResources).set({ ...next, ...more }).where(eq(t.courseResources.id, id));
     if (isR2Configured()) await enqueue({ type: "resource.retag", resourceId: id, fromPage: 0 });
     revalidatePath("/admin/resources/courses");
     revalidatePath("/teach/courses", "layout");

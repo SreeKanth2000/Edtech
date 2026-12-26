@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import { EmptyState, PageHeader } from "@/components/app-shell";
 import { Card } from "@/components/ui";
 import { CourseUploadForm } from "@/components/resources/upload-form";
@@ -14,6 +14,7 @@ import { canManageCourseResources } from "@/lib/permissions";
 import { isR2Configured } from "@/lib/r2";
 import { getCatalogue } from "@/lib/programmes";
 import { tagOptions } from "@/lib/resources/tag-options";
+import { visibleInCourse } from "@/lib/resources/visibility";
 
 export const metadata: Metadata = { title: "Resources" };
 
@@ -29,18 +30,25 @@ export default async function CourseResources({
   const db = getDb();
   if (!(await canManageCourseResources(db, { id: user.id, role: user.role }, courseId))) notFound();
   const viewer = { id: user.id, role: user.role };
-  const [course, chapters, rows, levels, catalogue] = await Promise.all([
+  const [course, chapters, rows, levels, catalogue, libraryCount] = await Promise.all([
     db.select({ title: t.courses.title }).from(t.courses).where(eq(t.courses.id, courseId)).get(),
     db.select({ id: t.chapters.id, title: t.chapters.title }).from(t.chapters).where(eq(t.chapters.courseId, courseId)).orderBy(asc(t.chapters.position)),
     listCourseResources(db, courseId, viewer),
     courseLevels(db, courseId),
     getCatalogue(),
+    // How many admin Library files the AI can use for this course (teachers don't see or open them).
+    db
+      .select({ n: count() })
+      .from(t.courseResources)
+      .where(and(eq(t.courseResources.scope, "library"), eq(t.courseResources.status, "ready"), visibleInCourse("course_resources", courseId, null)))
+      .get(),
   ]);
   const tags = tagOptions(catalogue);
   if (!course) notFound();
+  // A teacher's list holds only their own uploads (listCourseResources).
   const ready = rows.filter((r) => r.status === "ready").length;
-  const library = rows.filter((r) => r.scope === "library");
-  const mine = rows.filter((r) => r.scope !== "library");
+  const mine = rows;
+  const library = libraryCount?.n ?? 0;
 
   return (
     <>
@@ -49,13 +57,13 @@ export default async function CourseResources({
       </nav>
       <PageHeader
         title="Resources"
-        description="The course library and your own files. The AI assistant answers only from these, and you can share any of them with your batches."
+        description="Your own files for this course: upload, search and share them with your batches. The AI also uses the course library for you."
       />
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="font-display text-xl font-semibold">Search</h2>
         {rows.length > 0 && (
           <p className="text-sm text-muted">
-            {ready} of {rows.length} ready for the assistant ·{" "}
+            {ready} of {rows.length} of your files ready ·{" "}
             <Link href={`/teach/courses/${courseId}`} className="font-semibold text-brand-strong hover:underline">
               Back to the course to Ask or generate →
             </Link>
@@ -68,16 +76,14 @@ export default async function CourseResources({
         </div>
       )}
 
-      <section className="mb-10">
-        <div className="mb-3">
-          <h2 className="font-display text-xl font-semibold">Library</h2>
-          <p className="text-sm text-muted">Books the admin added for this course or tagged with its subject. You have them because you teach it.</p>
-        </div>
-        {library.length ? (
-          <ResourceTable rows={library} tags={tags} shareCourseId={courseId} />
-        ) : (
-          <EmptyState title="The library is empty" body="Files the admin adds for this course appear here." />
-        )}
+      <section className="mb-10 rounded-2xl border border-line bg-surface p-5">
+        <h2 className="font-display text-xl font-semibold">Course library</h2>
+        <p className="mt-1 text-sm text-muted">
+          {library > 0
+            ? `${library.toLocaleString("en-IN")} admin file${library === 1 ? "" : "s"} (textbooks, past papers, mark schemes and notes) for ${course.title}. `
+            : `The admin hasn't added library files for ${course.title} yet. `}
+          The AI uses them when you generate quizzes, tests, notes, slides, flashcards and lesson plans, and names them as sources (title, chapter, page). Only admins can open or download them.
+        </p>
       </section>
 
       <section id="mine" className="scroll-mt-24">
