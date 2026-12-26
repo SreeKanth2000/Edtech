@@ -1247,6 +1247,13 @@ export const aiUsage = sqliteTable(
     model: text("model"),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
+    /** Prompt-cache reads and writes (billed at a fraction / a premium of input). */
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    /** What the request cost, in US dollars, from the model's price list. */
+    costUsd: real("cost_usd").notNull().default(0),
+    /** Served from the result cache: no request reached Claude and nothing was paid. */
+    cached: bool("cached").notNull().default(false),
     ok: bool("ok").notNull(),
     createdAt: createdAt(),
   },
@@ -1257,6 +1264,18 @@ export const aiUsage = sqliteTable(
  * The AI budget (one row, id "default"): a monthly token budget for the whole school, default
  * request limits per teacher, and the last time Claude refused a request for lack of credits.
  */
+/** AI results by request (model + prompt), so the same request is never paid for twice. Kept 30 days. */
+export const aiCache = sqliteTable(
+  "ai_cache",
+  {
+    key: text("key").primaryKey(),
+    model: text("model").notNull(),
+    value: text("value").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ai_cache_created_idx").on(t.createdAt)],
+);
+
 export const aiSettings = sqliteTable("ai_settings", {
   id: text("id").primaryKey(),
   /** Input + output tokens all teachers may use in a calendar month (India time). 0 = no AI this month. */
@@ -1264,7 +1283,11 @@ export const aiSettings = sqliteTable("ai_settings", {
   /** AI requests one teacher may make in a month, unless they have their own limit. */
   teacherMonthlyRequests: integer("teacher_monthly_requests").notNull().default(300),
   /** AI requests one teacher may make in any 24 hours. */
-  teacherDailyRequests: integer("teacher_daily_requests").notNull().default(40),
+  teacherDailyRequests: integer("teacher_daily_requests").notNull().default(10),
+  /** The most the school may ever spend on AI, in US dollars (the credits bought, less a buffer). */
+  totalBudgetUsd: real("total_budget_usd").notNull().default(4),
+  /** The most the school may spend on AI in one day (India time), in US dollars. */
+  dailyBudgetUsd: real("daily_budget_usd").notNull().default(0.5),
   /** Set when Claude says the account has no credits; cleared by the next request that works. */
   creditErrorAt: ts("credit_error_at"),
   creditErrorMessage: text("credit_error_message"),

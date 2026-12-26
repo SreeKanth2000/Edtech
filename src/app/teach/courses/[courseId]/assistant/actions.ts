@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { and, count as countRows, eq } from "drizzle-orm";
 import { t, type Db } from "@/db";
-import { askCourse, generateCourseTool, NotCoveredError, type AiDifficulty, type AiTool, type DraftContent, type ToolResult } from "@/lib/ai-course";
+import { askCourse, generateCourseTool, NotCoveredError, toolMaxTokens, toolModel, type AiDifficulty, type AiTool, type DraftContent, type ToolResult } from "@/lib/ai-course";
+import { maxCallCostUsd } from "@/lib/ai-pricing";
 import { visibleInCourse } from "@/lib/resources/visibility";
-import { aiModelFor, isAiConfigured, AiCreditError, type AiUsage } from "@/lib/ai";
+import { isAiConfigured, AiCreditError, type AiUsage } from "@/lib/ai";
 import { logAiUsage } from "@/lib/ai-usage";
 import { checkAiGate, clearCreditError, CREDITS_MESSAGE, recordCreditError } from "@/lib/ai-budget";
 import { canEditAiDraft } from "@/lib/permissions";
@@ -69,7 +70,9 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     let ai = isAiGeneration();
     let notice: string | undefined;
     if (ai) {
-      const gate = isAiConfigured() ? await checkAiGate(db, user.id) : ({ ok: false, message: "AI isn't set up yet, so this was built from the question bank and your course files, without AI." } as const);
+      // The gate counts this request's worst case: every output token it may use.
+      const worstCase = maxCallCostUsd(toolModel(input.tool), toolMaxTokens(input.tool, input.count));
+      const gate = isAiConfigured() ? await checkAiGate(db, user.id, new Date(), worstCase) : ({ ok: false, message: "AI isn't set up yet, so this was built from the question bank and your course files, without AI." } as const);
       if (!gate.ok) {
         ai = false;
         notice = gate.message;
@@ -105,7 +108,8 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     // Only this course's library and this teacher's own files (and, when chosen, this chapter's) ever reach the prompt.
     const passages = await searchCourse(db, courseId, input.tool === "ask" ? question : topic, {
       owner: user.id,
-      limit: input.tool === "ask" ? 8 : 14,
+      // Only the few most relevant passages are sent (each cut to a page excerpt).
+      limit: input.tool === "ask" ? 5 : 8,
       chapterId: input.chapterId,
       bookTitle,
       lessonId: lesson?.id ?? null,
@@ -195,7 +199,7 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
 
     let usage: AiUsage | null = null;
     const onUsage = (u: AiUsage) => (usage = u);
-    const model = aiModelFor(input.tool === "ask" ? "ask" : "generate");
+    const model = toolModel(input.tool);
     const avoid = fromBank && (fromBank.content.tool === "quiz" || fromBank.content.tool === "test") ? fromBank.content.questions.map((q) => q.prompt) : undefined;
     // The AI writes only the marks the bank's questions don't already cover.
     const bankMarks = fromBank?.content.tool === "test" ? fromBank.content.questions.reduce((n, q) => n + q.marks, 0) : 0;
@@ -231,12 +235,15 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           model: u?.model ?? model,
           inputTokens: u?.inputTokens ?? 0,
           outputTokens: u?.outputTokens ?? 0,
+          cacheReadTokens: u?.cacheReadTokens,
+          cacheWriteTokens: u?.cacheWriteTokens,
+          cached: u?.cached,
           ok: u !== null && result !== undefined,
         });
       }
     }
 
-    await clearCreditError(db);
+    if (!(usage as AiUsage | null)?.cached) await clearCreditError(db);
     // An Ask the resources can't answer isn't worth keeping as a draft.
     if (result.content.tool === "ask" && !result.content.covered) return notCoveredResult("");
 

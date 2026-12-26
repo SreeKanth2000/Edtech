@@ -1,5 +1,6 @@
 import "server-only";
-import { AiError, evaluateAttempt, isAiConfigured, type AnswerPage, type AttemptQuestion } from "@/lib/ai";
+import { AiError, aiModel, evaluateAttempt, evaluateMaxTokens, isAiConfigured, type AnswerPage, type AttemptQuestion } from "@/lib/ai";
+import { meteredAi } from "@/lib/ai-run";
 import { readStoredFile } from "@/lib/student-uploads";
 import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { getDb, t } from "@/db";
@@ -15,7 +16,7 @@ export const AI_REVIEW_NOT_SET_UP = "AI isn't set up yet, so this attempt wasn't
  * server's own access, so callers must check who is asking first. Never throws: a
  * problem is saved as the review's error for the teacher to see.
  */
-export async function runAiReview(attemptId: string): Promise<void> {
+export async function runAiReview(attemptId: string, teacherId: string | null = null): Promise<void> {
   const db = getDb();
   const R = t.attemptAiReviews;
 
@@ -45,8 +46,9 @@ export async function runAiReview(attemptId: string): Promise<void> {
 
   try {
     const attempt = await db
-      .select({ id: t.assessmentAttempts.id, assessment_id: t.assessmentAttempts.assessmentId, answers: t.assessmentAttempts.answers })
+      .select({ id: t.assessmentAttempts.id, assessment_id: t.assessmentAttempts.assessmentId, answers: t.assessmentAttempts.answers, course_id: t.assessments.courseId })
       .from(t.assessmentAttempts)
+      .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
       .where(eq(t.assessmentAttempts.id, attemptId))
       .get();
     if (!attempt) throw new AiError("The attempt no longer exists.");
@@ -66,6 +68,13 @@ export async function runAiReview(attemptId: string): Promise<void> {
         .orderBy(asc(F.storagePath)),
     ]);
 
+    // Multiple choice and true/false only: marked from the answer key, no AI request.
+    if (!questions.some((q) => q.type === "short_answer")) {
+      await finish({ status: "skipped", error: "Every question is multiple choice or true/false, so it was marked from the answer key without AI." });
+      await publishAutoGrade(attemptId, null);
+      return;
+    }
+
     const pages: AnswerPage[] = [];
     const notRead: string[] = [];
     let total = 0;
@@ -84,11 +93,14 @@ export async function runAiReview(attemptId: string): Promise<void> {
       pages.push({ name: f.file_name as string, mediaType: f.content_type as string, data });
     }
 
-    const review = await evaluateAttempt({
-      questions: questions as AttemptQuestion[],
-      answers: (attempt.answers as Record<string, string>) ?? {},
-      pages,
-    });
+    // Each page image or PDF adds roughly 1,600 prompt tokens to the worst case.
+    const run = await meteredAi(
+      db,
+      { teacherId, courseId: attempt.course_id, tool: "marking", model: aiModel(), maxTokens: evaluateMaxTokens(questions.length), promptTokens: 3000 + 1600 * pages.length },
+      (onUsage) => evaluateAttempt({ questions: questions as AttemptQuestion[], answers: (attempt.answers as Record<string, string>) ?? {}, pages, onUsage }),
+    );
+    if (!run.ok) throw new AiError(`${run.message} Mark this attempt by hand.`);
+    const review = run.value;
     // For a finished review, "error" holds notes for the teacher only.
     const skipped = [...review.notRead, ...notRead];
     await finish({

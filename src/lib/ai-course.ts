@@ -1,7 +1,8 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { AiError, aiClient, aiErrorFrom, aiModelFor, generate as baseGenerate, type AiUsage } from "@/lib/ai";
+import { AiError, aiClient, aiErrorFrom, aiModelFor, cachedSystem, generate as baseGenerate, thinkingFor, usageOf, type AiUsage } from "@/lib/ai";
+import { aiCacheGet, aiCacheKey, aiCachePut } from "@/lib/ai-cache";
 import type { AiSource } from "@/db/schema";
 import { quoteIsInText } from "@/lib/teaching/lesson-text";
 import type { Passage } from "@/lib/resources/search";
@@ -81,8 +82,41 @@ export function examplesBlock(examples: ToolOptions["examples"]): string {
   return `\n\nReal past-paper questions from this board and paper, with their mark schemes:\n\n${list}\n\nWrite the test in exactly this exam's format: the same structure and numbering (parts and sub-parts), the same mark allocations for each kind of question, the same command words (e.g. Define, Explain, Analyse, Evaluate, Discuss, Calculate) and a mark scheme in the same style (points or level descriptors, as these use). Do not copy or lightly reword these questions: write new ones on the topic from the passages.`;
 }
 
-/** Teaching material is written with the generation model. */
+/** Teaching material is written with the generation model (Haiku); tests pass the test model (Sonnet). */
 const generate: typeof baseGenerate = (opts) => baseGenerate({ model: aiModelFor("generate"), ...opts });
+
+/** The model each tool uses: Sonnet only for board-format written tests. */
+export function toolModel(tool: AiTool): string {
+  return aiModelFor(tool === "ask" ? "ask" : tool === "test" ? "test" : "generate");
+}
+
+/**
+ * Output limits per tool, sized for the items asked for, so a request can never
+ * run long (and its worst case is known before it's sent).
+ */
+export function toolMaxTokens(tool: AiTool, count: number, audience: "teacher" | "student" = "teacher"): number {
+  const n = Math.min(Math.max(Math.round(count) || 1, 1), 30);
+  switch (tool) {
+    case "ask":
+      return audience === "student" ? 500 : 700;
+    case "quiz":
+      return 230 * n + 300;
+    case "test":
+      return Math.min(10_000, 600 * n + 800);
+    case "slides":
+      return 200 * n + 300;
+    case "flashcards":
+      return 90 * n + 250;
+    case "notes":
+      return 380 * n + 300;
+    case "lesson_plan":
+      return 1800;
+  }
+}
+
+/** Each passage sent to the AI is cut to this many characters. */
+export const PASSAGE_CHARS = 1500;
+const clip = (text: string) => (text.length > PASSAGE_CHARS ? `${text.slice(0, PASSAGE_CHARS)}…` : text);
 
 /** "Don't repeat these" for the questions the bank already supplied. */
 function avoidLine(avoid: string[] | undefined): string {
@@ -142,18 +176,18 @@ class SourceList {
 
 function passagesBlock(passages: Passage[]) {
   return passages
-    .map((p, i) => `<passage n="${i + 1}" document="${p.title.replace(/"/g, "'")}" location="${p.pageLabel}">\n${p.text}\n</passage>`)
+    .map((p, i) => `<passage n="${i + 1}" document="${p.title.replace(/"/g, "'")}" location="${p.pageLabel}">\n${clip(p.text)}\n</passage>`)
     .join("\n\n");
 }
 
 const SourcesField = z.array(z.object({ passage: z.number().int(), quote: z.string() }));
-const SOURCE_RULE = `Every item lists its "sources": the passage number(s) it is based on, each with a short quote (one sentence or phrase, at least a few words) copied EXACTLY, word for word, from that passage. Items without a correct quote are thrown away.`;
+const SOURCE_RULE = `Every item lists its "sources": the passage number(s) it is based on, each with a short quote (a phrase of 5 to 20 words) copied EXACTLY, word for word, from that passage. Items without a correct quote are thrown away. Be concise: no preamble, short explanations.`;
 
 // ---------- Ask (citations) ----------
 
 /** Splits a passage into citable paragraphs (the minimal unit a citation can point at). */
 function citableBlocks(text: string): Anthropic.TextBlockParam[] {
-  const paras = text
+  const paras = clip(text)
     .split(/\n{2,}/)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -171,6 +205,7 @@ export async function askCourse(
   }
   const client = aiClient();
   const model = aiModelFor("ask");
+  const student = input.audience === "student";
   const results: Anthropic.SearchResultBlockParam[] = input.passages.map((p, i) => ({
     type: "search_result",
     source: `resource:${p.resourceId}#${p.page}:${i}`,
@@ -179,22 +214,37 @@ export async function askCourse(
     citations: { enabled: true },
   }));
 
+  const maxTokens = toolMaxTokens("ask", 1, student ? "student" : "teacher");
+  const system = `${
+    student
+      ? "You answer a student's doubt about their course, clearly and simply, as their teacher would. Keep it short: at most about 120 words, step by step only where it helps."
+      : "You answer a teacher's question about their course material. Keep it short: at most about 180 words."
+  } ${RULES} Cite the search results for every statement. If the search results don't answer the question, reply with one sentence saying the course resources don't cover it, and nothing else. Course: ${input.ctx.courseTitle}${input.level ? `, ${input.level}` : ""}.`;
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: [...results, { type: "text", text: question }] }];
+
+  // The same question on the same passages is answered from the cache, not paid for again.
+  const key = await aiCacheKey({ ask: 1, model, maxTokens, system, messages });
+  const hit = await aiCacheGet<ToolResult>(key);
+  if (hit) {
+    onUsage?.({ inputTokens: 0, outputTokens: 0, cached: true, model });
+    return hit;
+  }
+
+  const thinking = thinkingFor(model);
   let response: Anthropic.Message;
   try {
     response = await client.messages.create({
       model,
-      max_tokens: 2500,
-      system: `${
-        input.audience === "student"
-          ? "You answer a student's doubt about their course, clearly and simply, as their teacher would. Explain step by step where it helps."
-          : "You answer a teacher's question about their course material."
-      } ${RULES} Cite the search results for every statement. If the search results don't answer the question, reply with one sentence saying the course resources don't cover it, and nothing else. Course: ${input.ctx.courseTitle}${input.level ? `, ${input.level}` : ""}.`,
-      messages: [{ role: "user", content: [...results, { type: "text", text: question }] }],
+      max_tokens: maxTokens,
+      system: cachedSystem(system),
+      ...(thinking ? { thinking } : {}),
+      output_config: { effort: "low" },
+      messages,
     });
   } catch (err) {
     throw aiErrorFrom(err);
   }
-  onUsage?.({ inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens, model });
+  onUsage?.(usageOf(model, response.usage));
   if (response.stop_reason === "refusal") throw new AiError("The AI declined this request.");
 
   const sources = new SourceList(input.passages);
@@ -214,10 +264,12 @@ export async function askCourse(
   }
 
   // No citations means the answer isn't backed by the resources: don't show it.
-  if (cited === 0) {
-    return { title, content: { tool: "ask", question, covered: false, note: NOT_COVERED, answer: [] }, sources: [] };
-  }
-  return { title, content: { tool: "ask", question, covered: true, note: "", answer }, sources: sources.list };
+  const result: ToolResult =
+    cited === 0
+      ? { title, content: { tool: "ask", question, covered: false, note: NOT_COVERED, answer: [] }, sources: [] }
+      : { title, content: { tool: "ask", question, covered: true, note: "", answer }, sources: sources.list };
+  await aiCachePut(key, model, result);
+  return result;
 }
 
 // ---------- Structured tools ----------
@@ -256,8 +308,8 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
       const r = await generate({
         system,
         onUsage,
-        maxTokens: 12000,
-        prompt: `${head}\n\nWrite ${count} multiple-choice questions. ${difficultyLine(input.opts.difficulty)} Each has exactly ${options} options, one correct answer (0-based "correct"), and an explanation of why it is right, from the passages.${avoidLine(input.opts.avoid)}`,
+        maxTokens: toolMaxTokens("quiz", count),
+        prompt: `${head}\n\nWrite ${count} multiple-choice questions. ${difficultyLine(input.opts.difficulty)} Each has exactly ${options} options, one correct answer (0-based "correct"), and a one-sentence explanation of why it is right, from the passages.${avoidLine(input.opts.avoid)}`,
         schema: z.object({
           ...Envelope,
           questions: z.array(
@@ -286,8 +338,9 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
       const r = await generate({
         system,
         onUsage,
-        effort: "medium",
-        maxTokens: 16000,
+        // Written tests in the board's format: the only tool on the stronger (dearer) model.
+        model: toolModel("test"),
+        maxTokens: toolMaxTokens("test", count),
         prompt: `${head}\n\nWrite an exam-style test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)} Number the questions like a real paper (1, 2(a), 2(b)…). Give each question its marks and a mark scheme listing the points or levels that earn the marks. For multiple-choice questions give 4 options and the 0-based "correct" option; otherwise "options" is empty and "correct" is null.${avoidLine(input.opts.avoid)}${examplesBlock(input.opts.examples)}`,
         schema: z.object({
           ...Envelope,
@@ -328,7 +381,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
       const r = await generate({
         system,
         onUsage,
-        maxTokens: 12000,
+        maxTokens: toolMaxTokens("slides", count),
         prompt: `${head}\n\nMake a lesson slide deck of about ${count} slides: a title slide's content first, then teaching slides, then a recap. Each slide has a short title, 2–5 short bullets, and speaker notes for the teacher.`,
         schema: z.object({
           ...Envelope,
@@ -343,7 +396,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
       const r = await generate({
         system,
         onUsage,
-        maxTokens: 8000,
+        maxTokens: toolMaxTokens("flashcards", count),
         prompt: `${head}\n\nMake ${count} revision flashcards: a key term or question on the front, a short answer on the back. ${difficultyLine(input.opts.difficulty)}`,
         schema: z.object({ ...Envelope, cards: z.array(z.object({ front: z.string(), back: z.string(), sources: SourcesField })) }),
       });
@@ -355,7 +408,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
       const r = await generate({
         system,
         onUsage,
-        maxTokens: 12000,
+        maxTokens: toolMaxTokens("notes", count),
         prompt: `${head}\n\nWrite structured study notes for students in about ${count} sections. Each section has a heading and a body of short paragraphs or "- " bullet lines, in plain text.`,
         schema: z.object({ ...Envelope, sections: z.array(z.object({ heading: z.string(), body: z.string(), sources: SourcesField })) }),
       });
@@ -368,8 +421,7 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
       const r = await generate({
         system,
         onUsage,
-        effort: "medium",
-        maxTokens: 10000,
+        maxTokens: toolMaxTokens("lesson_plan", 1),
         prompt: `${head}\n\nPlan one ${minutes}-minute lesson: learning objectives, a sequence of timed activities (starter, teaching, practice, plenary) whose minutes add up to ${minutes}, and homework.`,
         schema: z.object({
           ...Envelope,

@@ -8,6 +8,8 @@ import {
   type QuestionType,
 } from "@/lib/ai";
 import { runAiReview } from "@/lib/attempt-review";
+import { aiModel } from "@/lib/ai";
+import { meteredAi } from "@/lib/ai-run";
 import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
 import { t, type Db } from "@/db";
 import { canGradeStudent } from "@/lib/permissions";
@@ -95,15 +97,19 @@ export async function regenerateQuestion(courseId: string, assessmentId: string,
     if (!target) return { ok: false, error: "Question not found." };
 
     const lessons = await loadLessons(db, courseId, assessment.lesson_ids);
-    const q = await regenerateOne({
-      userId: user.id,
-      lessons,
-      type: target.type as QuestionType,
-      difficulty: target.difficulty as Difficulty,
-      replacing: target.prompt as string,
-      others: all.filter((x) => x.id !== questionId).map((x) => x.prompt),
-    });
-    const { source_lesson_id, ...fields } = q;
+    const run = await meteredAi(db, { teacherId: user.id, courseId, tool: "replace_question", model: aiModel(), maxTokens: 1600 }, (onUsage) =>
+      regenerateOne({
+        userId: user.id,
+        lessons,
+        type: target.type as QuestionType,
+        difficulty: target.difficulty as Difficulty,
+        replacing: target.prompt as string,
+        others: all.filter((x) => x.id !== questionId).map((x) => x.prompt),
+        onUsage,
+      }),
+    );
+    if (!run.ok) return { ok: false, error: run.message };
+    const { source_lesson_id, ...fields } = run.value;
     await db.update(Q).set({ ...fields, sourceLessonId: source_lesson_id }).where(and(eq(Q.id, questionId), eq(Q.assessmentId, assessmentId)));
     revalidatePath(path(courseId, assessmentId));
     return { ok: true };
@@ -121,7 +127,11 @@ export async function writeExplanation(courseId: string, assessmentId: string, q
     const answer = q.type === "short_answer" ? (q.answer as string) : (options.find((o) => o.id === q.answer)?.label ?? q.answer);
 
     const lessons = await loadLessons(db, courseId, assessment.lesson_ids);
-    const explanation = await explainAnswer({ userId: user.id, lessons, prompt: q.prompt as string, answer: answer as string });
+    const run = await meteredAi(db, { teacherId: user.id, courseId, tool: "explanation", model: aiModel(), maxTokens: 300 }, (onUsage) =>
+      explainAnswer({ userId: user.id, lessons, prompt: q.prompt as string, answer: answer as string, onUsage }),
+    );
+    if (!run.ok) return { ok: false, error: run.message };
+    const explanation = run.value;
     await db.update(Q).set({ explanation }).where(and(eq(Q.id, questionId), eq(Q.assessmentId, assessmentId)));
     revalidatePath(path(courseId, assessmentId));
     return { ok: true };
@@ -367,7 +377,7 @@ export async function reviewAttempt(courseId: string, assessmentId: string, atte
       const R = t.attemptAiReviews;
       await db.update(R).set({ status: "pending", updatedAt: new Date() }).where(and(eq(R.attemptId, attemptId), ne(R.status, "running")));
     }
-    await runAiReview(attemptId);
+    await runAiReview(attemptId, actor.role === "teacher" ? actor.id : null);
     revalidatePath(`${path(courseId, assessmentId)}/attempts/${attemptId}`);
     revalidatePath("/teach/grading");
     return { ok: true };

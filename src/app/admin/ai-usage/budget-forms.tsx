@@ -14,10 +14,30 @@ function Message({ state }: { state: Awaited<ReturnType<typeof saveAiBudget>> | 
   );
 }
 
-export function BudgetForm({ monthlyTokenBudget, teacherMonthlyRequests, teacherDailyRequests }: { monthlyTokenBudget: number; teacherMonthlyRequests: number; teacherDailyRequests: number }) {
+export function BudgetForm({
+  totalBudgetUsd,
+  dailyBudgetUsd,
+  monthlyTokenBudget,
+  teacherMonthlyRequests,
+  teacherDailyRequests,
+}: {
+  totalBudgetUsd: number;
+  dailyBudgetUsd: number;
+  monthlyTokenBudget: number;
+  teacherMonthlyRequests: number;
+  teacherDailyRequests: number;
+}) {
   const [state, action, pending] = useActionState(saveAiBudget, null);
   return (
     <form action={action} className="grid gap-4 sm:grid-cols-3">
+      <label className="block text-sm font-medium">
+        Total AI budget (US$, whole school)
+        <input name="totalBudgetUsd" inputMode="decimal" defaultValue={totalBudgetUsd} className={`mt-1 ${input}`} />
+      </label>
+      <label className="block text-sm font-medium">
+        Daily AI budget (US$, India time)
+        <input name="dailyBudgetUsd" inputMode="decimal" defaultValue={dailyBudgetUsd} className={`mt-1 ${input}`} />
+      </label>
       <label className="block text-sm font-medium">
         Monthly token budget (whole school)
         <input name="monthlyTokenBudget" inputMode="numeric" defaultValue={monthlyTokenBudget} className={`mt-1 ${input}`} />

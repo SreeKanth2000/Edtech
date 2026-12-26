@@ -13,15 +13,31 @@ const whole = (v: FormDataEntryValue | null, max: number) => {
   return Number.isFinite(n) && n >= 0 && n <= max ? Math.floor(n) : null;
 };
 
-/** The school's monthly AI token budget and the default request limits per teacher. */
+const dollars = (v: FormDataEntryValue | null, max: number) => {
+  const n = Number(String(v ?? "").replace(/[$,\s]/g, ""));
+  return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : null;
+};
+
+/** The school's AI budgets (dollars in total and per day, tokens per month) and the default request limits per teacher. */
 export async function saveAiBudget(_: Result | null, form: FormData): Promise<Result> {
   try {
     const admin = await requireRole("admin");
     const tokens = whole(form.get("monthlyTokenBudget"), 1_000_000_000);
     const month = whole(form.get("teacherMonthlyRequests"), 100_000);
     const day = whole(form.get("teacherDailyRequests"), 10_000);
+    const total = dollars(form.get("totalBudgetUsd"), 100_000);
+    const daily = dollars(form.get("dailyBudgetUsd"), 10_000);
+    if (total === null || daily === null) return { ok: false, error: "Enter the budgets in dollars, e.g. 4 or 0.50 (0 turns AI off)." };
     if (tokens === null || month === null || day === null) return { ok: false, error: "Enter whole numbers (0 turns AI off)." };
-    const values = { monthlyTokenBudget: tokens, teacherMonthlyRequests: month, teacherDailyRequests: day, updatedBy: admin.id, updatedAt: new Date() };
+    const values = {
+      totalBudgetUsd: total,
+      dailyBudgetUsd: daily,
+      monthlyTokenBudget: tokens,
+      teacherMonthlyRequests: month,
+      teacherDailyRequests: day,
+      updatedBy: admin.id,
+      updatedAt: new Date(),
+    };
     await getDb().insert(t.aiSettings).values({ id: "default", ...values }).onConflictDoUpdate({ target: t.aiSettings.id, set: values });
     revalidatePath("/admin/ai-usage");
     return { ok: true, message: "AI budget saved." };

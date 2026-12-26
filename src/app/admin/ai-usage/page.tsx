@@ -3,7 +3,8 @@ import Link from "@/components/app-link";
 import { and, count, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { EmptyState, PageHeader, StatCard } from "@/components/app-shell";
 import { getDb, t } from "@/db";
-import { getAiSettings } from "@/lib/ai-budget";
+import { aiSpend, getAiSettings } from "@/lib/ai-budget";
+import { formatUsd } from "@/lib/ai-pricing";
 import { isAiConfigured } from "@/lib/ai";
 import { isAiGeneration } from "@/lib/ai-mode";
 import { BudgetForm, TeacherLimitForm } from "./budget-forms";
@@ -20,7 +21,29 @@ const TOOL_LABEL: Record<string, string> = {
   notes: "Notes",
   lesson_plan: "Lesson plan",
   doubt: "Doubt answers (students)",
+  marking: "AI marking (students' answers)",
+  lesson_summary: "Lesson summaries",
+  explanation: "Answer explanations",
+  replace_question: "Replace a question",
 };
+
+/** A spend bar: green until 75%, then amber, coral at 90%. */
+function SpendBar({ label, spent, budget }: { label: string; spent: number; budget: number }) {
+  const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 100;
+  return (
+    <div>
+      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span className="font-medium">{label}</span>
+        <span className="tabular-nums text-muted">
+          {formatUsd(spent)} of {formatUsd(budget)} ({pct}%)
+        </span>
+      </div>
+      <div className="h-2.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`h-full rounded-full ${pct >= 90 ? "bg-coral" : "bg-brand"}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
@@ -53,9 +76,12 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
     failed: sql<number>`coalesce(sum(case when ${U.ok} then 0 else 1 end), 0)`,
     input: sum(U.inputTokens),
     output: sum(U.outputTokens),
+    cost: sql<number>`coalesce(sum(${U.costUsd}), 0)`,
+    cached: sql<number>`coalesce(sum(case when ${U.cached} then 1 else 0 end), 0)`,
   };
-  const [settings, teachers, ownLimits] = await Promise.all([
+  const [settings, spend, teachers, ownLimits] = await Promise.all([
     getAiSettings(db),
+    aiSpend(db),
     db.select({ id: t.profiles.id, name: t.profiles.fullName }).from(t.profiles).where(eq(t.profiles.role, "teacher")).orderBy(t.profiles.fullName),
     db.select().from(t.aiTeacherLimits),
   ]);
@@ -79,7 +105,11 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
   ]);
 
   const n = (v: unknown) => Number(v ?? 0);
-  const table = (title: string, rows: { id: string | null; name?: string | null; requests: number; failed: unknown; input: unknown; output: unknown }[], nameOf: (r: { id: string | null; name?: string | null }) => string) => (
+  const table = (
+    title: string,
+    rows: { id: string | null; name?: string | null; requests: number; failed: unknown; input: unknown; output: unknown; cost: unknown; cached: unknown }[],
+    nameOf: (r: { id: string | null; name?: string | null }) => string,
+  ) => (
     <section className="rise-in">
       <h2 className="mb-3 font-display text-xl font-semibold">{title}</h2>
       <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
@@ -88,9 +118,11 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
               <th className="px-4 py-3 font-semibold" />
               <th className="px-4 py-3 text-right font-semibold">Requests</th>
+              <th className="px-4 py-3 text-right font-semibold">From cache</th>
               <th className="px-4 py-3 text-right font-semibold">Failed</th>
               <th className="px-4 py-3 text-right font-semibold">Input tokens</th>
               <th className="px-4 py-3 text-right font-semibold">Output tokens</th>
+              <th className="px-4 py-3 text-right font-semibold">Cost</th>
             </tr>
           </thead>
           <tbody>
@@ -98,9 +130,11 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
               <tr key={r.id ?? "none"} className="border-b border-line transition-colors last:border-0 hover:bg-line/20">
                 <td className="px-4 py-2.5 font-medium">{nameOf(r)}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums">{fmt(r.requests)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums text-muted">{fmt(n(r.cached))}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums text-muted">{fmt(n(r.failed))}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums">{fmt(n(r.input))}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums">{fmt(n(r.output))}</td>
+                <td className="px-4 py-2.5 text-right font-medium tabular-nums">{formatUsd(n(r.cost))}</td>
               </tr>
             ))}
           </tbody>
@@ -119,7 +153,7 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader
           title="AI usage"
-          description="The course assistant's Claude requests and tokens, the school's monthly budget and each teacher's limit. When AI can't be used, teachers still get drafts built from the question bank and course files."
+          description="Every Claude request, what it cost, the school's budgets and each teacher's limit. When AI can't be used, teachers still get drafts built from the question bank and course files."
         />
         <nav className="mt-2 flex items-center gap-1 text-sm" aria-label="Month">
           <Link href={`/admin/ai-usage?month=${key(prev)}`} className="rounded-lg px-2 py-1 text-muted hover:bg-line hover:text-ink" aria-label="Previous month">
@@ -149,16 +183,25 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
       {isCurrent && (
         <section className="rise-in mb-8 rounded-3xl border border-line bg-surface p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold">Monthly AI budget</h2>
+            <h2 className="font-display text-xl font-semibold">AI budget</h2>
             <p className="text-sm text-muted tabular-nums">
-              {fmt(used)} of {fmt(settings.monthlyTokenBudget)} tokens used ({pct}%)
+              {fmt(used)} of {fmt(settings.monthlyTokenBudget)} tokens this month ({pct}%)
             </p>
           </div>
-          <div className="mb-5 h-2.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Monthly AI budget used" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-            <div className={`h-full rounded-full ${pct >= 90 ? "bg-coral" : "bg-brand"}`} style={{ width: `${pct}%` }} />
+          <div className="mb-5 grid gap-4 sm:grid-cols-2">
+            <SpendBar label="Spent in total" spent={spend.total} budget={settings.totalBudgetUsd} />
+            <SpendBar label="Spent today (India time)" spent={spend.today} budget={settings.dailyBudgetUsd} />
           </div>
-          <BudgetForm monthlyTokenBudget={settings.monthlyTokenBudget} teacherMonthlyRequests={settings.teacherMonthlyRequests} teacherDailyRequests={settings.teacherDailyRequests} />
-          <p className="mt-3 text-xs text-muted">Tokens are what Claude charges for (input + output). The Claude Console shows the cost in dollars. When the budget is used up, the assistant builds without AI until next month.</p>
+          <BudgetForm
+            totalBudgetUsd={settings.totalBudgetUsd}
+            dailyBudgetUsd={settings.dailyBudgetUsd}
+            monthlyTokenBudget={settings.monthlyTokenBudget}
+            teacherMonthlyRequests={settings.teacherMonthlyRequests}
+            teacherDailyRequests={settings.teacherDailyRequests}
+          />
+          <p className="mt-3 text-xs text-muted">
+            Costs are worked out from Claude&apos;s price list for each request. Before each request the site checks its worst-case cost against these budgets; when a budget would be passed, AI stops and teachers get drafts without AI. Keep the total budget below the credits bought (e.g. {formatUsd(4)} of {formatUsd(5)}) as a buffer.
+          </p>
         </section>
       )}
 
@@ -197,12 +240,12 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
 
       <div className="mb-8 grid gap-3 sm:grid-cols-3">
         <StatCard index={0} label="Requests" value={fmt(overall?.requests ?? 0)} note={n(overall?.failed) ? `${fmt(n(overall?.failed))} failed` : "None failed"} />
-        <StatCard index={1} label="Input tokens" value={fmt(n(overall?.input))} />
-        <StatCard index={2} label="Output tokens" value={fmt(n(overall?.output))} />
+        <StatCard index={1} label="Cost" value={formatUsd(n(overall?.cost))} note={n(overall?.cached) ? `${fmt(n(overall?.cached))} answered from the cache, free` : undefined} />
+        <StatCard index={2} label="Tokens" value={fmt(n(overall?.input) + n(overall?.output))} note={`${fmt(n(overall?.input))} in, ${fmt(n(overall?.output))} out`} />
       </div>
 
       {!overall?.requests ? (
-        <EmptyState title="No AI requests this month" body="Usage appears here as teachers use the course AI assistant." />
+        <EmptyState title="No AI requests this month" body="Usage appears here as teachers use AI tools and students get AI answers and marks." />
       ) : (
         <div className="space-y-8">
           {table("By course", byCourse, (r) => r.name || "Deleted course")}

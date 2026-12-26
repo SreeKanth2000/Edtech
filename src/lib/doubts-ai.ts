@@ -2,7 +2,8 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { t, type Db } from "@/db";
 import { AiCreditError, aiModelFor, isAiConfigured, type AiUsage } from "@/lib/ai";
-import { askCourse } from "@/lib/ai-course";
+import { askCourse, toolMaxTokens } from "@/lib/ai-course";
+import { maxCallCostUsd } from "@/lib/ai-pricing";
 import { checkSchoolAiGate, clearCreditError, recordCreditError } from "@/lib/ai-budget";
 import { isAiGeneration } from "@/lib/ai-mode";
 import { logAiUsage } from "@/lib/ai-usage";
@@ -17,8 +18,11 @@ import { sourcesForViewer } from "@/lib/resources/source-view";
  * question as "AI answer"; the student's teacher approves, corrects or replies.
  *
  * The AI doesn't guess: if the resources don't cover the question, or AI can't
- * be used (off, out of credits, the month's budget used up), the doubt simply
+ * be used (off, out of credits, a budget used up), the doubt simply
  * waits for the teacher (ai_state not_covered / unavailable).
+ *
+ * Cost: one short answer (Haiku, at most 500 output tokens, the 4 most relevant
+ * passages) per doubt, once. Follow-ups go to the teacher, not the AI.
  */
 
 /** Whether a new doubt should be sent to the AI at all. */
@@ -55,7 +59,7 @@ type Finish = (state: "answered" | "not_covered" | "unavailable", answer?: strin
 
 async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<string> {
   if (!doubtAiEnabled()) return finish("unavailable");
-  if (!(await checkSchoolAiGate(db)).ok) return finish("unavailable");
+  if (!(await checkSchoolAiGate(db, new Date(), maxCallCostUsd(aiModelFor("ask"), toolMaxTokens("ask", 1, "student")))).ok) return finish("unavailable");
 
   const course = await db.select({ title: t.courses.title, offeringId: t.courses.offeringId }).from(t.courses).where(eq(t.courses.id, claimed.courseId)).get();
   if (!course) return finish("unavailable");
@@ -64,9 +68,9 @@ async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<
     : null;
 
   // Library files only (no owner): the student's course and library books tagged for it.
-  let passages = await searchCourse(db, claimed.courseId, claimed.question, { owner: null, limit: 8, chapterId: lesson?.chapterId ?? null, instance: aiSearchBinding() });
+  let passages = await searchCourse(db, claimed.courseId, claimed.question, { owner: null, limit: 4, chapterId: lesson?.chapterId ?? null, instance: aiSearchBinding() });
   if (passages.length === 0 && lesson?.chapterId) {
-    passages = await searchCourse(db, claimed.courseId, claimed.question, { owner: null, limit: 8, instance: aiSearchBinding() });
+    passages = await searchCourse(db, claimed.courseId, claimed.question, { owner: null, limit: 4, instance: aiSearchBinding() });
   }
   if (passages.length === 0) return finish("not_covered");
 
@@ -82,7 +86,7 @@ async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<
       (u) => (usage = u),
     );
     ok = true;
-    await clearCreditError(db);
+    if (!(usage as AiUsage | null)?.cached) await clearCreditError(db);
     if (result.content.tool !== "ask" || !result.content.covered) return finish("not_covered");
     const text = result.content.answer.map((a) => a.text.trim()).filter(Boolean).join("\n\n");
     if (!text) return finish("not_covered");
@@ -104,6 +108,9 @@ async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<
         model: u.model ?? aiModelFor("ask"),
         inputTokens: u.inputTokens,
         outputTokens: u.outputTokens,
+        cacheReadTokens: u.cacheReadTokens,
+        cacheWriteTokens: u.cacheWriteTokens,
+        cached: u.cached,
         ok,
       });
     }

@@ -4,7 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { canManageCourse, canReadLesson } from "@/lib/permissions";
-import { summarizeNotes, type LessonSummary } from "@/lib/ai";
+import { aiModel, summarizeNotes, type LessonSummary } from "@/lib/ai";
+import { meteredAi } from "@/lib/ai-run";
 import { errorMessage } from "./access";
 import { hashText, toLessonText } from "./lesson-text";
 
@@ -45,7 +46,14 @@ export async function getLessonSummary(lessonId: string, refresh = false): Promi
       return { ok: true, summary: JSON.parse(cached.summary) as LessonSummary, generatedAt: cached.generatedAt.toISOString() };
     }
 
-    const summary = await summarizeNotes({ userId: user.id, lesson: text });
+    // Students' requests count against the school's budget; a teacher's against theirs too.
+    const run = await meteredAi(
+      db,
+      { teacherId: user.role === "teacher" ? user.id : null, courseId: lesson.course_id, tool: "lesson_summary", model: aiModel(), maxTokens: 1200 },
+      (onUsage) => summarizeNotes({ userId: user.id, lesson: text, onUsage, fresh: canRefresh }),
+    );
+    if (!run.ok) return { ok: false, error: run.message };
+    const summary = run.value;
     const now = new Date();
     const row = { summary: JSON.stringify(summary), sourceHash: hash, generatedAt: now };
     await db.insert(S).values({ lessonId, ...row }).onConflictDoUpdate({ target: S.lessonId, set: row });
