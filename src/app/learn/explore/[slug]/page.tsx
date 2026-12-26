@@ -7,10 +7,10 @@ import { EnrolButton } from "../../enrol/enrol-button";
 import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { requireRole } from "@/lib/auth";
 import { catalogueEntry } from "@/lib/content/catalogue";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { chaptersWithLessons, courseTeacherNames } from "@/lib/data/courses";
-import { isEnrolled } from "@/lib/permissions";
+import { canReadCourse, isEnrolled } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "Course details" };
 
@@ -30,13 +30,13 @@ export default async function CourseDetails({ params }: { params: Promise<{ slug
   const db = getDb();
   const C = t.courses;
 
-  // Published courses only (canReadCourse).
+  // Published courses, or one this student already joined while it's being prepared (canReadCourse).
   const course = await db
-    .select({ id: C.id, slug: C.slug, title: C.title, summary: C.summary, description: C.description, subject: C.subject, qualification_id: C.qualificationId })
+    .select({ id: C.id, slug: C.slug, title: C.title, summary: C.summary, description: C.description, subject: C.subject, qualification_id: C.qualificationId, status: C.status })
     .from(C)
-    .where(and(eq(C.slug, slug), eq(C.status, "published")))
+    .where(eq(C.slug, slug))
     .get();
-  if (!course) notFound();
+  if (!course || !(await canReadCourse(db, { id: user.id, role: user.role }, course))) notFound();
 
   const [enrolled, syllabus, teacherNames] = await Promise.all([
     isEnrolled(db, { id: user.id, role: user.role }, course.id),

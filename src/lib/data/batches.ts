@@ -68,7 +68,12 @@ export async function courseBatchBase(db: Db, courseId: string): Promise<string>
     .where(eq(t.courses.id, courseId))
     .get();
   if (!course) return "Course";
-  const o = course.offeringId
+  return offeringBase(db, course.offeringId, course.level, course.title);
+}
+
+/** The course part of a name, from its subject page (programme, board, subject, level), else its title. */
+export async function offeringBase(db: Db, offeringId: string | null, level: string | null, title = ""): Promise<string> {
+  const o = offeringId
     ? await db
         .select({
           programmeId: t.offerings.programmeId,
@@ -81,7 +86,7 @@ export async function courseBatchBase(db: Db, courseId: string): Promise<string>
         .innerJoin(t.programmes, eq(t.programmes.id, t.offerings.programmeId))
         .innerJoin(t.boards, eq(t.boards.id, t.offerings.boardId))
         .innerJoin(t.subjects, eq(t.subjects.id, t.offerings.subjectId))
-        .where(eq(t.offerings.id, course.offeringId))
+        .where(eq(t.offerings.id, offeringId))
         .get()
     : undefined;
   const programmeBoards = o
@@ -93,8 +98,8 @@ export async function courseBatchBase(db: Db, courseId: string): Promise<string>
       ).map((r) => r.id)
     : [];
   return batchBase({
-    title: course.title,
-    level: course.level,
+    title,
+    level,
     offering: o ? { programmeName: o.programmeName, boardShortName: o.boardShortName, subjectName: o.subjectName, levels: o.levels, programmeBoards } : null,
   });
 }

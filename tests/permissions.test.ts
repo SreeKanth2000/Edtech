@@ -153,7 +153,7 @@ describe("students' personal data", () => {
 });
 
 describe("courses and lessons", () => {
-  it("published courses are public; drafts only for their staff", async () => {
+  it("published courses are public; drafts only for their staff (and students enrolled in them)", async () => {
     expect(await p.canReadCourse(db, anon, C1)).toBe(true);
     expect(await p.canReadCourse(db, S1, D)).toBe(false);
     expect(await p.canReadCourse(db, T1, D)).toBe(false);

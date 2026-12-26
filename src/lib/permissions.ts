@@ -137,9 +137,10 @@ export const canReadPersonalDetails = canViewStudent;
 
 type CourseLike = { id: string; status: string };
 
-/** courses select: published, or staff of it. Also chapters/syllabus. */
+/** courses select: published, staff of it, or a student enrolled in it. Also chapters/syllabus. */
 export async function canReadCourse(db: Db, a: Actor, course: CourseLike) {
-  return course.status === "published" || (await canManageCourse(db, a, course.id));
+  // Enrolled students too: free enrolment lets them join a course still being prepared.
+  return course.status === "published" || (await canManageCourse(db, a, course.id)) || (await isEnrolled(db, a, course.id));
 }
 export const canCreateCourse = (a: Actor) => isAdmin(a);
 export const canDeleteCourse = (a: Actor) => isAdmin(a);

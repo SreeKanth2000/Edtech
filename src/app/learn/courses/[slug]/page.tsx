@@ -44,9 +44,10 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   const course = await db
     .select({ id: C.id, title: C.title, subject: C.subject, offeringId: C.offeringId, level: C.level, description: C.description })
     .from(C)
-    .where(and(eq(C.slug, slug), eq(C.status, "published")))
+    .where(eq(C.slug, slug))
     .get();
   if (!course) notFound();
+  // Any status: with free enrolment students can join a course still being prepared.
   // Not enrolled (or expired) → 404, so nothing about the course leaks.
   if (!(await isEnrolled(db, { id: user.id, role: user.role }, course.id))) notFound();
   const teacher = alias(t.profiles, "teacher");

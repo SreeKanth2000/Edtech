@@ -6,7 +6,8 @@ import { freshDb } from "./helpers/db";
 /*
  * Free enrolment (FREE_ENROLMENT, on by default): Enrol creates a "free"
  * enrolment, places the student in a batch with a teacher, never duplicates,
- * and is refused for drafts or when the setting is off.
+ * and works for every course: drafts too, and a subject page with no course
+ * yet gets a draft one. Refused only when the setting is off.
  */
 
 let db: Db;
@@ -36,7 +37,7 @@ const enrolmentsOf = (studentId: string) => db.select().from(t.enrolments).where
 
 beforeAll(async () => {
   ({ db, close } = await freshDb());
-  for (const [id, role] of [["s1", "student"], ["s2", "student"], ["tch", "teacher"]] as const) await person(id, role);
+  for (const [id, role] of [["s1", "student"], ["s2", "student"], ["s3", "student"], ["tch", "teacher"]] as const) await person(id, role);
   await db.insert(t.courses).values([
     { id: "hl", slug: "ib-econ-hl", title: "IB Economics HL", subject: "Economics", status: "published", offeringId: "ib-economics", level: "hl" },
     { id: "sl", slug: "ib-econ-sl", title: "IB Economics SL", subject: "Economics", status: "published", offeringId: "ib-economics", level: "sl" },
@@ -76,11 +77,21 @@ describe("Enrol from the dashboard", () => {
     expect(await enrolmentsOf("s1")).toHaveLength(1);
   });
 
-  it("refuses drafts, and everything when FREE_ENROLMENT is off", async () => {
+  it("enrols in a course still being prepared, and the student can open it", async () => {
+    current = { id: "s3", role: "student" };
+    expect(await enrolSelf("draft")).toEqual({ ok: true, slug: "draft" });
+    expect((await enrolmentsOf("s3")).map((e) => [e.courseId, e.source])).toEqual([["draft", "free"]]);
+    const { canReadCourse } = await import("@/lib/permissions");
+    expect(await canReadCourse(db, { id: "s3", role: "student" }, { id: "draft", status: "draft" })).toBe(true);
+    expect(await canReadCourse(db, { id: "s2", role: "student" }, { id: "draft", status: "draft" })).toBe(false);
+    expect((await enrolSelf("no-such-course")).ok).toBe(false);
+  });
+
+  it("refuses everything when FREE_ENROLMENT is off", async () => {
     current = { id: "s2", role: "student" };
-    expect((await enrolSelf("draft")).ok).toBe(false);
     process.env.FREE_ENROLMENT = "false";
     expect((await enrolSelf("sl")).ok).toBe(false);
+    expect((await enrolSelf("draft")).ok).toBe(false);
     expect(await enrolmentsOf("s2")).toHaveLength(0);
   });
 });
@@ -98,9 +109,26 @@ describe("Enrol from a subject page", () => {
     expect((await enrolmentsOf("s2")).map((e) => [e.courseId, e.source])).toEqual([["sl", "free"]]);
   });
 
-  it("says when no course is open, and only students enrol", async () => {
+  it("enrols in a draft course when that's all the subject page has", async () => {
     current = { id: "s2", role: "student" };
-    expect((await enrolInOffering("ib-business-management", "")).ok).toBe(false); // only a draft
+    expect(await enrolInOffering("ib-business-management", "")).toEqual({ ok: true, slug: "draft" });
+  });
+
+  it("makes a draft course, named from the subject page, when there's no course yet", async () => {
+    current = { id: "s2", role: "student" };
+    const res = await enrolInOffering("igcse-economics-cie", "");
+    expect(res.ok).toBe(true);
+    const made = await db.select().from(t.courses).where(eq(t.courses.offeringId, "igcse-economics-cie")).all();
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ status: "draft", title: "IGCSE Cambridge Economics (0455)", subject: "Economics" });
+    expect((await enrolmentsOf("s2")).some((e) => e.courseId === made[0].id && e.source === "free")).toBe(true);
+    // A second student joins the same course; no second draft is made.
+    current = { id: "s3", role: "student" };
+    expect(await enrolInOffering("igcse-economics-cie", "")).toEqual(res);
+    expect(await db.select().from(t.courses).where(eq(t.courses.offeringId, "igcse-economics-cie")).all()).toHaveLength(1);
+  });
+
+  it("only students enrol", async () => {
     current = { id: "tch", role: "teacher" };
     expect((await enrolInOffering("ib-economics", "hl")).ok).toBe(false);
   });
