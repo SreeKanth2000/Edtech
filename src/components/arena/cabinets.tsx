@@ -21,7 +21,7 @@ type G = {
   best: number | null;
 };
 
-const HUE: Record<string, string> = { brand: "#2f80ff", coral: "#ff6b5e", mint: "#3dd6a3", accent: "#ffc83d" };
+export const GAME_TINT: Record<string, string> = { brand: "#2f80ff", coral: "#ff6b5e", mint: "#3dd6a3", accent: "#ffc83d" };
 
 /** A zone's arcade: filters across the top, one cabinet per game. */
 export function Cabinets(p: {
@@ -139,11 +139,11 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 function Cabinet({ g, href, friend }: { g: G; href: string; friend: string }) {
-  const tint = HUE[g.hue] ?? HUE.brand;
+  const tint = GAME_TINT[g.hue] ?? GAME_TINT.brand;
   return (
     <article className="arena-cabinet group relative flex h-full flex-col overflow-hidden rounded-[22px] bg-surface" style={{ ["--tint" as string]: tint }}>
       <div className="arena-cabinet-screen relative mx-3 mt-3 aspect-[16/8] overflow-hidden rounded-2xl">
-        <Preview group={g.group} tint={tint} />
+        <GamePreview group={g.group} tint={tint} />
         {g.best != null && (
           <span className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-surface/90 px-2 py-0.5 text-xs font-semibold text-ink tabular-nums">
             <Glyph name="trophy" size={13} /> Best {g.best.toLocaleString("en-GB")}
@@ -182,7 +182,7 @@ function Cabinet({ g, href, friend }: { g: G; href: string; friend: string }) {
 }
 
 /** A small looping scene on each cabinet's screen; it plays on hover. */
-function Preview({ group, tint }: { group: string; tint: string }) {
+export function GamePreview({ group, tint }: { group: string; tint: string }) {
   return (
     <svg viewBox="0 0 160 80" className="absolute inset-0 h-full w-full" aria-hidden="true" style={{ background: `color-mix(in oklab, ${tint} 14%, white)` }}>
       {group === "quick" && (

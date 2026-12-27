@@ -34,6 +34,8 @@ export type HostProps = {
   /** Mission play replaces checking and saving; free play leaves these out. */
   check?: (item: Item, answer: string) => Promise<Verdict>;
   onFinish?: (s: RoundState) => Promise<Saved | null>;
+  /** A teacher's mission: no right answers shown, the mark goes to Assignments. */
+  mission?: { title: string; course: string; attemptsLeft: number };
 };
 
 export function GameHost(p: HostProps) {
@@ -149,10 +151,16 @@ function Intro(p: HostProps & { onStart: () => void }) {
   return (
     <section className="arena-panel mx-auto max-w-xl p-6 text-center sm:p-8">
       <p className="text-sm font-semibold text-muted">
-        {p.topic ? topicTitle(p.topic) : "Mixed topics"} · {p.mode === "daily" ? "Daily challenge" : p.mode === "boss" ? "Boss level" : p.game.length === "quick" ? "Quick game" : "Long game"}
+        {p.mission ? `Mission · ${p.mission.course}` : p.topic ? topicTitle(p.topic) : "Mixed topics"} · {p.mode === "daily" ? "Daily challenge" : p.mode === "boss" ? "Boss level" : p.game.length === "quick" ? "Quick game" : "Long game"}
       </p>
       <h1 className="mt-1 font-display text-4xl text-ink">{p.game.name}</h1>
       <p className="mx-auto mt-3 max-w-md text-pretty text-muted">{p.game.how}</p>
+      {p.mission && (
+        <p className="mx-auto mt-3 max-w-md rounded-2xl bg-accent/15 px-4 py-2.5 text-pretty text-sm text-ink">
+          <strong>{p.mission.title}</strong>: your teacher&apos;s mission. Your first answer to each question counts, and your mark goes to Assignments.
+          {p.mission.attemptsLeft > 1 ? ` You have ${p.mission.attemptsLeft} attempts; the best one counts.` : " You get one attempt."}
+        </p>
+      )}
       {enough ? (
         <button ref={btn} type="button" onClick={p.onStart} className="arena-btn mt-6 inline-flex items-center gap-2 rounded-full bg-brand px-8 py-3.5 font-display text-xl text-white">
           <Glyph name="play" size={20} /> Start
@@ -316,7 +324,13 @@ function Results({ round, host, saved, error }: { round: Round; host: HostProps;
       )}
       {error && <p className="mt-4 rounded-xl bg-coral/10 p-3 text-center text-sm text-ink">{error}</p>}
 
-      {s.missed.length > 0 && (
+      {host.mission && (
+        <p className="mt-5 rounded-2xl bg-mint/15 p-3 text-center text-sm text-ink">
+          Saved to Assignments{saved && "marks" in saved ? ` (${(saved as { marks: { score: number; max: number } }).marks.score} of ${(saved as { marks: { score: number; max: number } }).marks.max} marks)` : ""}. Your teacher checks it; the full results come after the mission closes.
+        </p>
+      )}
+
+      {s.missed.length > 0 && !host.mission && (
         <details className="mt-6 rounded-2xl bg-bg p-4" open={s.missed.length <= 3}>
           <summary className="cursor-pointer font-semibold text-ink">Right answers to the ones you missed ({s.missed.length})</summary>
           <ul className="mt-3 space-y-3">
@@ -333,9 +347,9 @@ function Results({ round, host, saved, error }: { round: Round; host: HostProps;
 
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         <button type="button" onClick={() => router.push(host.again)} className="arena-btn rounded-full bg-brand px-6 py-3 font-display text-lg text-white">
-          Play again
+          {host.mission ? (host.mission.attemptsLeft > 1 ? "Try again" : "Back to missions") : "Play again"}
         </button>
-        {host.game.multiplayer && (
+        {host.game.multiplayer && !host.mission && (
           <Link href={`/arena/multiplayer?game=${host.game.id}&subject=${host.subject}&level=${host.level}${host.topic ? `&topic=${host.topic}` : ""}`} className="arena-btn rounded-full border-2 border-line bg-surface px-6 py-3 font-display text-lg text-ink">
             Challenge a friend
           </Link>

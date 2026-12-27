@@ -19,6 +19,7 @@ import { bankScope } from "@/lib/bank/scope";
 import { offlineTool } from "@/lib/bank/offline";
 import { formatExamples } from "@/lib/bank/examples";
 import { cleanContent } from "./content";
+import { flashcardQuestions } from "@/lib/arena/mission-games";
 
 /** What the "not covered" card shows: what was asked, where it looked, and the AI's note (if it got that far). */
 export type NotCovered = { query: string; missing: string; chapter: string | null; searched: { library: number; mine: number }; usedRequest: boolean; ai?: boolean };
@@ -320,7 +321,7 @@ async function chapterOf(db: Db, courseId: string, chapterId: string) {
 export async function saveDraftToQuizBuilder(courseId: string, draftId: string, chapterId: string): Promise<Result<{ assessmentId: string }>> {
   try {
     const { db, draft, user } = await draftFor(courseId, draftId);
-    if (draft.tool !== "quiz" && draft.tool !== "test") return { ok: false, error: "Only quizzes and tests go to the quiz builder." };
+    if (draft.tool !== "quiz" && draft.tool !== "test" && draft.tool !== "flashcards") return { ok: false, error: "Only quizzes and tests go to the quiz builder." };
     const chapter = await chapterOf(db, courseId, chapterId);
     const content = draft.content as DraftContent;
     const questions =
@@ -352,8 +353,14 @@ export async function saveDraftToQuizBuilder(courseId: string, draftId: string, 
                 marks: Math.min(Math.max(q.marks, 1), 30),
               };
             })
-          : [];
-    if (!questions.length) return { ok: false, error: "This draft has no questions." };
+          : content.tool === "flashcards"
+            ? // Flashcards posted as a game: one term-matching question per card.
+              flashcardQuestions(content.cards).map((q) => {
+                const options = q.options.map((label, i) => ({ id: OPTION_IDS[i], label }));
+                return { type: "mcq" as const, difficulty: "medium" as const, prompt: q.prompt, options, answer: options[q.correct]?.id ?? "a", explanation: null, marks: 1 };
+              })
+            : [];
+    if (!questions.length) return { ok: false, error: content.tool === "flashcards" ? "A game needs at least four flashcards with different terms." : "This draft has no questions." };
 
     const assessmentId = crypto.randomUUID();
     await db.batch([

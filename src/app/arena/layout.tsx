@@ -26,6 +26,7 @@ export default async function ArenaLayout({ children }: { children: React.ReactN
   }
   const db = getDb();
   await ensureArenaContent(db);
+  // Missions open now and not yet played: the HUD bell and the nav badge.
   const [h, missions] = await Promise.all([hud(db, user.id), openMissionCount(db, user.id)]);
 
   return (

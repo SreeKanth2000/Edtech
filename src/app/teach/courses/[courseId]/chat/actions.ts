@@ -205,7 +205,8 @@ export async function shareChatDraft(courseId: string, draftId: string, input: P
       return { ok: false, error: batchIds.length ? "Choose batches of this course that you teach." : "Choose at least one batch." };
     }
     let assessmentId: string | undefined;
-    if (draft.tool === "quiz" || draft.tool === "test") {
+    // Flashcards posted as a game become a term-matching quiz played in Brain Arena.
+    if (draft.tool === "quiz" || draft.tool === "test" || (draft.tool === "flashcards" && input.games?.length)) {
       assessmentId = await ensureAssessment(db, courseId, draft);
       const res = await publishAssessmentTo(db, actor, courseId, assessmentId, { ...input, batchIds });
       if (!res.ok) return res;

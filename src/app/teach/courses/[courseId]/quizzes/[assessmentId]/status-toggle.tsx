@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PublishPanel, type PublishBatch } from "@/components/publish-panel";
+import type { GameOption } from "@/lib/arena/mission-games";
 import { publishAssessment, setAssessmentStatus } from "../actions";
 
 /**
@@ -16,13 +17,19 @@ export function StatusToggle({
   batches,
   totalQuestions,
   current,
+  gameOptions,
+  gameBlocker,
+  quizLabel,
 }: {
+  gameOptions: GameOption[];
+  gameBlocker: string | null;
+  quizLabel: string;
   courseId: string;
   assessmentId: string;
   status: "draft" | "published";
   batches: PublishBatch[];
   totalQuestions: number;
-  current: { batchIds: string[]; opensAt: Date | null; closesAt: Date | null; timeLimitMinutes: number | null; questionsPerStudent: number | null };
+  current: { batchIds: string[]; opensAt: Date | null; closesAt: Date | null; timeLimitMinutes: number | null; questionsPerStudent: number | null; games: string[]; attemptsAllowed: number | null };
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -61,7 +68,10 @@ export function StatusToggle({
           batches={batches}
           withTimes
           totalQuestions={totalQuestions}
-          initial={status === "published" ? current : undefined}
+          gameOptions={gameOptions}
+          gameBlocker={gameBlocker}
+          quizLabel={quizLabel}
+          initial={status === "published" ? current : { games: current.games }}
           submitLabel={status === "draft" ? "Publish" : "Save"}
           onSubmit={(v) => publishAssessment(courseId, assessmentId, v)}
           onDone={() => {

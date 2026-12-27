@@ -14,6 +14,7 @@ export default async function ArenaHub() {
   const user = await requireRole("student");
   const db = getDb();
   const def = await playerDefaults(db, user.id);
+  // Missions waiting for this student (teacher-posted games).
   const [a, daily, missions] = await Promise.all([analytics(db, user.id), dailyChallenge(db, user.id, def.subject, def.level), openMissionCount(db, user.id)]);
   const weak = a.weakest[0];
   const fix = weak ? GAMES.find((g) => !g.hidden && PLAYABLE.has(g.id) && g.subjects.includes(weak.subject as Subject) && g.accepts.length) : null;

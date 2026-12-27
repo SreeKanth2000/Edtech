@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
+import type { GameOption } from "@/lib/arena/mission-games";
+import { GAME_TINT, GamePreview } from "@/components/arena/cabinets";
 
 export type PublishBatch = { id: string; name: string };
 export type PublishValues = {
@@ -9,6 +11,9 @@ export type PublishValues = {
   closesAt: string;
   timeLimitMinutes: number | null;
   questionsPerStudent: number | null;
+  /** Posted as a Brain Arena game (a mission): the games chosen. */
+  games?: string[];
+  attemptsAllowed?: number | null;
 };
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -35,11 +40,19 @@ export function PublishPanel({
   onSubmit,
   onDone,
   onCancel,
+  gameOptions,
+  gameBlocker,
+  quizLabel = "Quiz",
 }: {
+  /** Offer "Post as game": the games that fit (worked out from the questions, no AI). */
+  gameOptions?: GameOption[];
+  /** Why it can't be a game (e.g. written questions), shown instead of the games. */
+  gameBlocker?: string | null;
+  quizLabel?: string;
   batches: PublishBatch[];
   withTimes: boolean;
   totalQuestions?: number;
-  initial?: Partial<{ batchIds: string[]; opensAt: Date | null; closesAt: Date | null; timeLimitMinutes: number | null; questionsPerStudent: number | null }>;
+  initial?: Partial<{ batchIds: string[]; opensAt: Date | null; closesAt: Date | null; timeLimitMinutes: number | null; questionsPerStudent: number | null; games: string[]; attemptsAllowed: number | null }>;
   submitLabel: string;
   onSubmit: (v: PublishValues) => Promise<Result>;
   onDone?: (v: PublishValues) => void;
@@ -53,6 +66,11 @@ export function PublishPanel({
   const [per, setPer] = useState(initial?.questionsPerStudent ? String(initial.questionsPerStudent) : "");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  const offerGames = gameOptions !== undefined;
+  const [asGame, setAsGame] = useState(Boolean(initial?.games?.length));
+  const [games, setGames] = useState<string[]>(initial?.games?.filter((g) => gameOptions?.some((o) => o.id === g)) ?? []);
+  const [attempts, setAttempts] = useState(String(initial?.attemptsAllowed ?? 1));
+  const toggleGame = (id: string) => setGames((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
   const all = batches.length > 0 && chosen.length === batches.length;
 
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
@@ -66,8 +84,11 @@ export function PublishPanel({
       closesAt: new Date(closes).toISOString(),
       timeLimitMinutes: limit.trim() ? Number(limit) : null,
       questionsPerStudent: per.trim() ? Number(per) : null,
+      games: offerGames && asGame ? games : [],
+      attemptsAllowed: offerGames && asGame ? Number(attempts) : null,
     };
-    if (withTimes && !(new Date(closes) > new Date(opens))) return setError("The close time must be after the open time.");
+    if (offerGames && asGame && !games.length) return setError("Choose at least one game, or post it as a quiz.");
+    if ((withTimes || (offerGames && asGame)) && !(new Date(closes) > new Date(opens))) return setError("The close time must be after the open time.");
     start(async () => {
       const res = await onSubmit(v);
       if (!res.ok) return setError(res.error);
@@ -81,6 +102,66 @@ export function PublishPanel({
 
   return (
     <div className="chat-unfold space-y-4 rounded-2xl border border-line bg-surface p-4 text-sm">
+      {offerGames && (
+        <fieldset className="space-y-3">
+          <legend className="mb-1 font-semibold">Post as</legend>
+          <div role="radiogroup" className="inline-flex rounded-xl bg-bg p-1">
+            {[
+              { v: false, label: quizLabel },
+              { v: true, label: "Game" },
+            ].map((o) => (
+              <button
+                key={o.label}
+                type="button"
+                role="radio"
+                aria-checked={asGame === o.v}
+                onClick={() => setAsGame(o.v)}
+                className="rounded-lg px-4 py-1.5 font-semibold text-muted transition-[background-color,color,scale] duration-[var(--dur-ui)] active:scale-[0.97] aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-sm"
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          {asGame &&
+            (gameBlocker ? (
+              <p className="rounded-xl bg-accent/15 px-3 py-2 text-ink">{gameBlocker}</p>
+            ) : (
+              <div className="chat-unfold space-y-2">
+                <p className="text-muted">Students play it in Brain Arena (Missions Board) and it&apos;s listed in their Assignments. Their mark comes to your Grading queue. Pick one or more games:</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {gameOptions!.map((g) => {
+                    const on = games.includes(g.id);
+                    return (
+                      <label key={g.id} className="group relative flex cursor-pointer gap-3 rounded-xl border-2 border-line p-2 transition-[border-color,background-color] duration-[var(--dur-ui)] has-[:checked]:border-brand has-[:checked]:bg-brand/5">
+                        <input type="checkbox" checked={on} onChange={() => toggleGame(g.id)} className="sr-only" />
+                        <span className="relative h-14 w-24 shrink-0 overflow-hidden rounded-lg">
+                          <GamePreview group={g.group} tint={GAME_TINT[g.hue] ?? GAME_TINT.brand} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5 font-semibold text-ink">
+                            {g.name}
+                            {on && <span aria-hidden className="text-brand-strong">✓</span>}
+                          </span>
+                          <span className="block text-xs text-muted">{g.blurb}</span>
+                          <span className="block text-xs text-brand-strong">{g.why}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <label className="flex items-center gap-2" htmlFor={`${uid}-attempts`}>
+                  <span className="font-semibold">Attempts</span>
+                  <select id={`${uid}-attempts`} value={attempts} onChange={(e) => setAttempts(e.target.value)} className="rounded-xl border border-line bg-bg px-2 py-1.5">
+                    <option value="1">1 (recommended)</option>
+                    <option value="2">2, best counts</option>
+                    <option value="3">3, best counts</option>
+                  </select>
+                </label>
+              </div>
+            ))}
+        </fieldset>
+      )}
+
       <fieldset className="space-y-2">
         <legend className="mb-1 font-semibold">Batches</legend>
         <label className="flex min-h-10 items-center gap-2 rounded-xl px-2 hover:bg-line/30">
@@ -97,7 +178,7 @@ export function PublishPanel({
         </div>
       </fieldset>
 
-      {withTimes && (
+      {(withTimes || (offerGames && asGame)) && (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1" htmlFor={`${uid}-opens`}>
             <span className="font-semibold">Opens</span>
@@ -129,7 +210,9 @@ export function PublishPanel({
               <span className="block text-xs text-muted">Fewer than {totalQuestions}: each student gets a different random set.</span>
             </label>
           )}
-          <p className="text-xs text-muted sm:col-span-2">One attempt per student. Question order and answer options are shuffled for each student.</p>
+          <p className="text-xs text-muted sm:col-span-2">
+            {offerGames && asGame ? "Each student's first answer to each question counts." : "One attempt per student."} Question order and answer options are shuffled for each student.
+          </p>
         </div>
       )}
 

@@ -110,6 +110,10 @@ export type PublishInput = {
   closesAt: string;
   timeLimitMinutes: number | null;
   questionsPerStudent: number | null;
+  /** Post as a Brain Arena game (a mission): the games students can play it as. Empty or left out: a quiz. */
+  games?: string[];
+  /** A mission's attempts (1–3; the best is kept). Quizzes always have one. */
+  attemptsAllowed?: number | null;
 };
 
 /** Checks what the teacher chose when publishing; returns the cleaned values or a plain-English problem. */

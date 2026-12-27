@@ -6,6 +6,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { studentAssessmentOverview } from "@/lib/data/assessments";
 import { kindLabel } from "@/lib/assessment-kinds";
+import { gameById } from "@/lib/arena/games";
 
 export const metadata: Metadata = { title: "Assignments" };
 
@@ -152,14 +153,16 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
       </div>
       <ul className="space-y-3">
         {papers.map((p, i) => {
-          const href = `/learn/courses/${p.course.slug}/assessments/${p.id}`;
+          const game = p.games.length ? gameById.get(p.games[0]) : null;
+          // A mission is played in Brain Arena; its grade and feedback still show here.
+          const href = game && !p.submittedAt ? `/arena/missions` : `/learn/courses/${p.course.slug}/assessments/${p.id}`;
           return (
             <li key={p.id} className="rise-in rounded-2xl border border-line bg-surface p-5" style={{ "--i": Math.min(i, 10) } as React.CSSProperties}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs text-muted">
                     <Link href={`/learn/courses/${p.course.slug}`} className="hover:text-ink hover:underline">{p.course.title}</Link>
-                    {p.chapter && <> · {p.chapter}</>} · {kindLabel(p.kind)}
+                    {p.chapter && <> · {p.chapter}</>} · {game ? `Game: ${p.games.map((g) => gameById.get(g)?.name ?? g).join(", ")}` : kindLabel(p.kind)}
                   </p>
                   <Link href={href} className="mt-0.5 block font-semibold hover:underline">{p.title}</Link>
                 </div>
@@ -182,9 +185,15 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
                     <span className="text-xs font-semibold text-muted">Closed · not submitted</span>
                   ) : (
                     <>
-                      <Link href={href} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-[scale] duration-[var(--dur-ui)] active:scale-95">
-                        Start {kindLabel(p.kind).toLowerCase()}
-                      </Link>
+                      {game ? (
+                        <Link prefetch={false} href={`/arena/mission/${p.id}?game=${game.id}`} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-ink transition-[scale] duration-[var(--dur-ui)] active:scale-95">
+                          Play in Brain Arena
+                        </Link>
+                      ) : (
+                        <Link href={href} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-[scale] duration-[var(--dur-ui)] active:scale-95">
+                          Start {kindLabel(p.kind).toLowerCase()}
+                        </Link>
+                      )}
                       <p className="mt-1.5 text-xs text-muted">
                         {p.closesAt ? `Closes ${when(p.closesAt)}` : "Open"}
                         {p.timeLimitMinutes ? ` · ${p.timeLimitMinutes} min` : ""}

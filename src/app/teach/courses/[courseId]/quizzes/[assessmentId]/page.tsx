@@ -15,6 +15,8 @@ import { DetailsForm } from "./details-form";
 import { QuestionList } from "./question-list";
 import type { AssessmentKind } from "@/lib/assessment-kinds";
 import { StatusToggle } from "./status-toggle";
+import { missionBlocker, missionGameOptions } from "@/lib/arena/mission-games";
+import { gameById } from "@/lib/arena/games";
 import { publishTargets } from "@/lib/data/publish";
 import { quizState, wholeQuestions } from "@/lib/quiz-window";
 
@@ -46,6 +48,8 @@ export default async function AssessmentEditor({
       timeLimitMinutes: A.timeLimitMinutes,
       questionsPerStudent: A.questionsPerStudent,
       resultsReleasedAt: A.resultsReleasedAt,
+      games: A.games,
+      attemptsAllowed: A.attemptsAllowed,
     })
     .from(A)
     .innerJoin(T.chapters, eq(T.chapters.id, A.chapterId))
@@ -125,7 +129,7 @@ export default async function AssessmentEditor({
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <PageHeader
           title={a.title}
-          description={`${kindLabel(a.kind)} · ${chapter?.title ?? "Whole course"} · ${audience.length ? audience.map((b) => b.name).join(", ") : "Not published to a batch yet"}`}
+          description={`${a.games.length ? `Game: ${a.games.map((g) => gameById.get(g)?.name ?? g).join(", ")}` : kindLabel(a.kind)} · ${chapter?.title ?? "Whole course"} · ${audience.length ? audience.map((b) => b.name).join(", ") : "Not published to a batch yet"}`}
         />
         <StatusToggle
           courseId={courseId}
@@ -133,7 +137,10 @@ export default async function AssessmentEditor({
           status={a.status as "draft" | "published"}
           batches={batches}
           totalQuestions={wholeQuestions(questions)}
-          current={{ batchIds: audience.map((b) => b.id), opensAt: a.opensAt, closesAt: a.closesAt, timeLimitMinutes: a.timeLimitMinutes, questionsPerStudent: a.questionsPerStudent }}
+          current={{ batchIds: audience.map((b) => b.id), opensAt: a.opensAt, closesAt: a.closesAt, timeLimitMinutes: a.timeLimitMinutes, questionsPerStudent: a.questionsPerStudent, games: a.games, attemptsAllowed: a.attemptsAllowed }}
+          gameOptions={missionGameOptions(qs)}
+          gameBlocker={missionBlocker(qs)}
+          quizLabel={kindLabel(a.kind)}
         />
       </div>
 

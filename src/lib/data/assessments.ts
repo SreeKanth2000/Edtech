@@ -41,6 +41,8 @@ export async function studentAssessments(db: Db, studentId: string, courseId: st
       closesAt: A.closesAt,
       timeLimitMinutes: A.timeLimitMinutes,
       resultsReleasedAt: A.resultsReleasedAt,
+      games: A.games,
+      attemptsAllowed: A.attemptsAllowed,
       chapter: { title: t.chapters.title },
     })
     .from(A)
@@ -87,6 +89,7 @@ async function loadAssessment(db: Db, assessmentId: string) {
       timeLimitMinutes: t.assessments.timeLimitMinutes,
       questionsPerStudent: t.assessments.questionsPerStudent,
       resultsReleasedAt: t.assessments.resultsReleasedAt,
+      games: t.assessments.games,
     })
     .from(t.assessments)
     .where(eq(t.assessments.id, assessmentId))
@@ -111,7 +114,8 @@ export async function paperQuestionIds(db: Db, assessmentId: string, studentId: 
 export async function startPaper(db: Db, actor: Actor, assessmentId: string, now = new Date()) {
   const a = await loadAssessment(db, assessmentId);
   if (!actor || !a || !(await canTakeAssessment(db, actor, a)) || (await hasAttempted(db, actor, assessmentId))) return null;
-  if (quizState(a, now) !== "open") return null;
+  // A mission is played in Brain Arena, where its answers are checked one by one.
+  if (a.games.length || quizState(a, now) !== "open") return null;
   const P = t.assessmentPapers;
   const rows = await db.select().from(t.assessmentQuestions).where(eq(t.assessmentQuestions.assessmentId, assessmentId)).orderBy(ascOrder(t.assessmentQuestions.position));
   let paper = await db.select().from(P).where(and(eq(P.assessmentId, assessmentId), eq(P.studentId, actor.id))).get();
@@ -204,6 +208,7 @@ export async function submitAttempt(
 ): Promise<string> {
   const a = await loadAssessment(db, assessmentId);
   if (!actor || !a || !(await canTakeAssessment(db, actor, a))) throw new SubmitError("This assessment is not available to you");
+  if (a.games.length) throw new SubmitError("Play this one in Brain Arena: it's a game your teacher set.");
   if (await hasAttempted(db, actor, assessmentId)) throw new SubmitError("You have already submitted this assessment");
   const now = new Date();
   const paper = await db
@@ -291,6 +296,7 @@ export async function studentAssessmentOverview(db: Db, studentId: string) {
       id: a.id,
       title: a.title,
       kind: a.kind,
+      games: a.games,
       chapter: a.chapter?.title ?? null,
       course: a.course,
       state: quizState(a, new Date()),

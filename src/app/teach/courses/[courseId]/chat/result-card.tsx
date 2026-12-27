@@ -11,6 +11,7 @@ import { sectionPath } from "../assistant/tools";
 import { TOOL_NAME } from "@/lib/chat/intent";
 import { approveChatDraft, keepChatDraft, shareChatDraft } from "./actions";
 import { PublishPanel } from "@/components/publish-panel";
+import { flashcardQuestions, missionBlocker, missionGameOptions } from "@/lib/arena/mission-games";
 import type { ChatDraftView, ChatMessageView } from "./data";
 import { Typed } from "./typed";
 import { RichText, tableText } from "@/components/rich-text";
@@ -323,6 +324,16 @@ export function ResultCard({
 
   const isAsk = draft.tool === "ask";
   const toQuiz = draft.tool === "quiz" || draft.tool === "test";
+  // What "Post as game" would play: the questions (or flashcards as term-matching questions).
+  const c = draft.content;
+  const gameQuestions =
+    c.tool === "quiz"
+      ? c.questions.map((q) => ({ type: "mcq", prompt: q.prompt, options: q.options }))
+      : c.tool === "test"
+        ? c.questions.map((q) => ({ type: q.type === "mcq" && q.correct !== null ? "mcq" : "short_answer", prompt: q.prompt, options: q.options }))
+        : c.tool === "flashcards"
+          ? flashcardQuestions(c.cards, () => 0.5).map((q) => ({ type: "mcq", prompt: q.prompt, options: q.options }))
+          : null;
   const shareable = SHAREABLE.has(draft.tool) && batches.length > 0;
   const full = `${sectionPath(courseId, draft.tool)}?draft=${draft.id}#draft`;
   const quizHref = (id: string) => `/teach/courses/${courseId}/quizzes/${id}`;
@@ -424,6 +435,9 @@ export function ResultCard({
           <PublishPanel
             batches={batches}
             withTimes={toQuiz}
+            gameOptions={gameQuestions ? missionGameOptions(gameQuestions) : undefined}
+            gameBlocker={gameQuestions ? missionBlocker(gameQuestions) : null}
+            quizLabel={draft.tool === "flashcards" ? "Flashcards" : draft.tool === "test" ? "Test" : "Quiz"}
             totalQuestions={draft.content.tool === "quiz" || draft.content.tool === "test" ? draft.content.questions.length : 0}
             initial={{ batchIds: draft.batchIds }}
             submitLabel={toQuiz ? "Publish" : "Share"}
