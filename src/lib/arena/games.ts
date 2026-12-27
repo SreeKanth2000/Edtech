@@ -95,9 +95,9 @@ export const GAMES: Game[] = [
   { id: "exchange-express", name: "Exchange express", group: "thinking", blurb: "Convert currencies and call what an appreciation does.", how: "Work out the conversion, then predict the effect on exports, imports and prices.", accepts: [], subjects: ["economics", "business"], minItems: 0, length: "quick", generated: true, hue: "brand" },
 
   // Story and adventure
-  { id: "escape-room", name: "Escape room", group: "story", blurb: "Five locked doors. Each one opens with a different kind of puzzle.", how: "Solve the lock on each door to escape the unit. Hints cost time.", accepts: ["mcq", "tf", "gap", "numeric", "order"], subjects: ALL, minItems: 5, length: "long", hue: "coral" },
+  { id: "escape-room", name: "Escape room", group: "story", blurb: "Five locked doors. Each one opens with a different kind of puzzle.", how: "Solve the lock on each door to escape. A wrong answer costs 15 seconds; a hint costs 20.", accepts: ["mcq", "tf", "gap", "numeric", "order"], subjects: ALL, minItems: 5, length: "long", hue: "coral" },
   { id: "case-detective", name: "Case detective", group: "story", blurb: "Read the case, weigh the evidence, make the call.", how: "Each case unfolds in steps. Choose the best decision and see why.", accepts: ["scenario"], subjects: ALL, minItems: 1, length: "long", hue: "brand" },
-  { id: "market-tycoon", name: "Market Tycoon", group: "story", blurb: "Roll, answer and build a business empire around the board.", how: "Land on a square, answer to earn cash, buy firms and collect rent. Richest after 20 turns wins.", accepts: CHOICE, subjects: ALL, minItems: 15, length: "long", mission: true, hue: "accent" },
+  { id: "market-tycoon", name: "Market Tycoon", group: "story", blurb: "Roll, answer and build a business empire around the board.", how: "Roll, answer to earn cash, buy firms and collect rent. Richest after 12 rounds wins.", accepts: CHOICE, subjects: ALL, minItems: 15, length: "long", mission: true, hue: "accent" },
   { id: "endless-runner", name: "Endless runner", group: "story", blurb: "Run through the right gate. Wrong gate, you trip.", how: "Switch lanes into the gate with the right answer. The pace keeps rising.", accepts: CHOICE, subjects: ALL, minItems: 10, length: "quick", mission: true, hue: "mint" },
 
   // Exam skills

@@ -51,4 +51,9 @@ export const GAME_COMPONENTS: Record<string, ComponentType<GameProps>> = {
   "invoice-inspector": load(() => import("./invoice-inspector")),
   "market-mayor": load(() => import("./market-mayor")),
   "run-the-business": load(() => import("./run-the-business")),
+  "escape-room": load(() => import("./escape-room")),
+  "case-detective": load(() => import("./case-detective")),
+  "market-tycoon": load(() => import("./market-tycoon")),
+  "endless-runner": load(() => import("./endless-runner")),
+  "boss-battle": load(() => import("./boss-battle")),
 };

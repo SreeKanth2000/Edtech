@@ -1160,3 +1160,15 @@ html.has-custom-cursor .custom-cursor {
   .arena-place { animation-name: arena-fade; }
   .arena-ripple, .arena-wobble { animation: none; }
 }
+
+/* ── Brain Arena: story games ── */
+/* Runner gates travel the whole approach at a steady pace: the clock is the motion, so linear. */
+.arena-gate { animation-name: arena-gate; animation-timing-function: linear; animation-fill-mode: both; transform-origin: top center; }
+@keyframes arena-gate { from { transform: translateY(0) scale(0.72); opacity: 0.6; } 12% { opacity: 1; } to { transform: translateY(150px) scale(1); opacity: 1; } }
+.arena-runner { transition: transform 180ms var(--ease-out); }
+.arena-door { transition: transform 520ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .arena-gate { animation-name: arena-gate-calm; }
+  @keyframes arena-gate-calm { from { opacity: 0.5; } to { opacity: 1; } }
+  .arena-runner, .arena-door { transition-duration: 1ms; }
+}
