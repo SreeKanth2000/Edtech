@@ -7,6 +7,7 @@ import type { Job } from "./types";
 import { retagResource } from "@/lib/resources/retag";
 import { runBankStep } from "@/lib/bank/run";
 import { answerDoubt } from "@/lib/doubts-ai";
+import { releaseDueResults } from "@/lib/data/assessments";
 import { enqueue } from "./queue";
 
 /** Runs one job. Throwing makes the queue retry it (with backoff, then the dead-letter queue). */
@@ -27,6 +28,8 @@ export async function runJob(job: Job): Promise<void> {
         db.delete(t.verification).where(lt(t.verification.expiresAt, now)),
         db.delete(t.webhookEvents).where(and(isNotNull(t.webhookEvents.processedAt), lt(t.webhookEvents.receivedAt, ninetyDaysAgo))),
       ]);
+      // Quizzes that have closed: confirmed marks reach students.
+      await releaseDueResults(db, now);
       return;
     }
     case "resource.retag": {

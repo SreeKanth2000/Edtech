@@ -1,5 +1,6 @@
 import "server-only";
-import { and, asc as ascOrder, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc as ascOrder, desc, eq, exists, inArray, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
+import { buildPaper, paperDeadline, quizState, relabel, SUBMIT_GRACE_MS, partGroup } from "@/lib/quiz-window";
 import { canSeeAnswerKey, canTakeAssessment, hasAttempted, toPaperQuestion, type Actor } from "@/lib/permissions";
 import type { Db } from "@/db";
 import { t } from "@/db";
@@ -11,6 +12,7 @@ import { t } from "@/db";
  */
 export async function studentAssessments(db: Db, studentId: string, courseId: string) {
   const A = t.assessments;
+  const AB = t.assessmentBatches;
   const [batches, attempted] = await Promise.all([
     db
       .select({ id: t.enrolments.batchId })
@@ -20,19 +22,30 @@ export async function studentAssessments(db: Db, studentId: string, courseId: st
   ]);
   const batchIds = batches.map((b) => b.id as string);
   const takenIds = attempted.map((a) => a.id);
+  const listed = db.select({ x: sql`1` }).from(AB).where(eq(AB.assessmentId, A.id));
+  // Published to one of the student's batches (assessment_batches); older quizzes with no list use their single batch.
+  const forMe = batchIds.length
+    ? or(
+        exists(db.select({ x: sql`1` }).from(AB).where(and(eq(AB.assessmentId, A.id), inArray(AB.batchId, batchIds)))),
+        and(notExists(listed), or(isNull(A.batchId), inArray(A.batchId, batchIds))),
+      )
+    : and(notExists(listed), isNull(A.batchId));
   return db
-    .select({ id: A.id, title: A.title, kind: A.kind, batch_id: A.batchId, chapter: { title: t.chapters.title } })
+    .select({
+      id: A.id,
+      title: A.title,
+      kind: A.kind,
+      status: A.status,
+      batch_id: A.batchId,
+      opensAt: A.opensAt,
+      closesAt: A.closesAt,
+      timeLimitMinutes: A.timeLimitMinutes,
+      resultsReleasedAt: A.resultsReleasedAt,
+      chapter: { title: t.chapters.title },
+    })
     .from(A)
     .innerJoin(t.chapters, eq(t.chapters.id, A.chapterId))
-    .where(
-      and(
-        eq(A.courseId, courseId),
-        or(
-          and(eq(A.status, "published"), batchIds.length ? or(isNull(A.batchId), inArray(A.batchId, batchIds)) : isNull(A.batchId)),
-          takenIds.length ? inArray(A.id, takenIds) : undefined,
-        ),
-      ),
-    )
+    .where(and(eq(A.courseId, courseId), or(and(eq(A.status, "published"), forMe), takenIds.length ? inArray(A.id, takenIds) : undefined)))
     .orderBy(desc(A.publishedAt));
 }
 
@@ -64,10 +77,86 @@ export async function studentAttemptsWithPublishedGrades(db: Db, studentId: stri
 
 async function loadAssessment(db: Db, assessmentId: string) {
   return db
-    .select({ id: t.assessments.id, courseId: t.assessments.courseId, status: t.assessments.status, batchId: t.assessments.batchId })
+    .select({
+      id: t.assessments.id,
+      courseId: t.assessments.courseId,
+      status: t.assessments.status,
+      batchId: t.assessments.batchId,
+      opensAt: t.assessments.opensAt,
+      closesAt: t.assessments.closesAt,
+      timeLimitMinutes: t.assessments.timeLimitMinutes,
+      questionsPerStudent: t.assessments.questionsPerStudent,
+      resultsReleasedAt: t.assessments.resultsReleasedAt,
+    })
     .from(t.assessments)
     .where(eq(t.assessments.id, assessmentId))
     .get();
+}
+
+/** The question ids on a student's own paper, in their order (null: no paper, so every question). */
+export async function paperQuestionIds(db: Db, assessmentId: string, studentId: string): Promise<string[] | null> {
+  const p = await db
+    .select({ ids: t.assessmentPapers.questionIds })
+    .from(t.assessmentPapers)
+    .where(and(eq(t.assessmentPapers.assessmentId, assessmentId), eq(t.assessmentPapers.studentId, studentId)))
+    .get();
+  return p?.ids ?? null;
+}
+
+/**
+ * Starts (or reopens) a student's own paper while the quiz is open: their own question set and
+ * order, each question's options shuffled, and their deadline. Returns null when they may not
+ * take it now (not for them, not open, or already submitted).
+ */
+export async function startPaper(db: Db, actor: Actor, assessmentId: string, now = new Date()) {
+  const a = await loadAssessment(db, assessmentId);
+  if (!actor || !a || !(await canTakeAssessment(db, actor, a)) || (await hasAttempted(db, actor, assessmentId))) return null;
+  if (quizState(a, now) !== "open") return null;
+  const P = t.assessmentPapers;
+  const rows = await db.select().from(t.assessmentQuestions).where(eq(t.assessmentQuestions.assessmentId, assessmentId)).orderBy(ascOrder(t.assessmentQuestions.position));
+  let paper = await db.select().from(P).where(and(eq(P.assessmentId, assessmentId), eq(P.studentId, actor.id))).get();
+  if (!paper) {
+    const built = buildPaper(rows.map((q) => ({ id: q.id, prompt: q.prompt, type: q.type, options: (q.options as { id: string }[]) ?? [] })), a.questionsPerStudent);
+    const values = { id: crypto.randomUUID(), assessmentId, studentId: actor.id, questionIds: built.questionIds, optionOrder: built.optionOrder, startedAt: now, deadlineAt: paperDeadline(a, now) };
+    await db.insert(P).values(values).onConflictDoNothing();
+    paper = await db.select().from(P).where(and(eq(P.assessmentId, assessmentId), eq(P.studentId, actor.id))).get();
+  }
+  if (!paper) return null;
+  if (paper.deadlineAt && now.getTime() > paper.deadlineAt.getTime() + SUBMIT_GRACE_MS) return null;
+  const byId = new Map(rows.map((q) => [q.id, q]));
+  const groups: string[] = [];
+  const questions = paper.questionIds.flatMap((id) => {
+    const q = byId.get(id);
+    if (!q) return [];
+    const g = partGroup(q.prompt, q.id);
+    if (!groups.includes(g)) groups.push(g);
+    const pq = toPaperQuestion(q);
+    const order = paper!.optionOrder[id];
+    type Opt = { id: string; label: string };
+    const all = (pq.options as Opt[] | null) ?? [];
+    const options = order ? order.map((oid) => all.find((o) => o.id === oid)).filter((o): o is Opt => Boolean(o)) : all;
+    return [{ ...pq, prompt: relabel(pq.prompt, groups.indexOf(g) + 1), options }];
+  });
+  return { questions, deadlineAt: paper.deadlineAt, closesAt: a.closesAt, startedAt: paper.startedAt };
+}
+
+/**
+ * Releases results that are due: confirmed marks (checked by a teacher) of quizzes that have closed
+ * for everyone, or that the teacher released early. Run by the hourly job and when a results page loads.
+ */
+export async function releaseDueResults(db: Db, now = new Date(), assessmentId?: string) {
+  const G = t.attemptGrades;
+  const due = db
+    .select({ id: t.assessmentAttempts.id })
+    .from(t.assessmentAttempts)
+    .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
+    .where(
+      and(
+        assessmentId ? eq(t.assessments.id, assessmentId) : undefined,
+        or(lte(t.assessments.closesAt, now), isNotNull(t.assessments.resultsReleasedAt)),
+      ),
+    );
+  await db.update(G).set({ publishedAt: now }).where(and(isNull(G.publishedAt), isNotNull(G.gradedBy), inArray(G.attemptId, due)));
 }
 
 /**
@@ -116,11 +205,26 @@ export async function submitAttempt(
   const a = await loadAssessment(db, assessmentId);
   if (!actor || !a || !(await canTakeAssessment(db, actor, a))) throw new SubmitError("This assessment is not available to you");
   if (await hasAttempted(db, actor, assessmentId)) throw new SubmitError("You have already submitted this assessment");
+  const now = new Date();
+  const paper = await db
+    .select()
+    .from(t.assessmentPapers)
+    .where(and(eq(t.assessmentPapers.assessmentId, assessmentId), eq(t.assessmentPapers.studentId, actor.id)))
+    .get();
+  if (!paper) throw new SubmitError("Open the quiz first to get your paper.");
+  const latest = (paper.deadlineAt ?? a.closesAt)?.getTime();
+  if (a.opensAt && now < a.opensAt) throw new SubmitError("This quiz hasn't opened yet.");
+  if (latest && now.getTime() > latest + SUBMIT_GRACE_MS) throw new SubmitError("Time is up: this quiz can't be submitted any more.");
 
-  const questions = await db
-    .select({ id: t.assessmentQuestions.id, type: t.assessmentQuestions.type, answer: t.assessmentQuestions.answer, marks: t.assessmentQuestions.marks })
-    .from(t.assessmentQuestions)
-    .where(eq(t.assessmentQuestions.assessmentId, assessmentId));
+  // Only the questions on this student's own paper count.
+  const mine = new Set(paper.questionIds);
+  const questions = (
+    await db
+      .select({ id: t.assessmentQuestions.id, type: t.assessmentQuestions.type, answer: t.assessmentQuestions.answer, marks: t.assessmentQuestions.marks })
+      .from(t.assessmentQuestions)
+      .where(eq(t.assessmentQuestions.assessmentId, assessmentId))
+  ).filter((q) => mine.has(q.id));
+  answers = Object.fromEntries(Object.entries(answers).filter(([k]) => mine.has(k)));
   let score = 0;
   let max = 0;
   for (const q of questions) {
@@ -189,6 +293,10 @@ export async function studentAssessmentOverview(db: Db, studentId: string) {
       kind: a.kind,
       chapter: a.chapter?.title ?? null,
       course: a.course,
+      state: quizState(a, new Date()),
+      opensAt: a.opensAt,
+      closesAt: a.closesAt,
+      timeLimitMinutes: a.timeLimitMinutes,
       submittedAt: at?.submittedAt ?? null,
       // Only a published grade reaches the student (canReadGrade).
       grade:

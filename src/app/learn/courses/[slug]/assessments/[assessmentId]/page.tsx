@@ -9,10 +9,13 @@ import { attemptFilesFor } from "@/lib/attempt-files";
 import { requireRole } from "@/lib/auth";
 import { and, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
-import { assessmentPaper, studentAssessments } from "@/lib/data/assessments";
+import { assessmentPaper, paperQuestionIds, releaseDueResults, startPaper, studentAssessments } from "@/lib/data/assessments";
+import { quizState } from "@/lib/quiz-window";
 import { isEnrolled } from "@/lib/permissions";
 import { kindLabel } from "@/lib/assessment-kinds";
-import { TakeForm, type PaperQuestion } from "./take-form";
+import { StartPaper, TakeForm, type PaperQuestion } from "./take-form";
+
+const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "");
 
 export const metadata: Metadata = { title: "Assessment" };
 
@@ -25,6 +28,8 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
   const course = await db.select({ id: t.courses.id, title: t.courses.title }).from(t.courses).where(eq(t.courses.slug, slug)).get();
   if (!course || !(await isEnrolled(db, actor, course.id))) notFound();
 
+  // Results that are due (quiz closed, or released early) reach students now.
+  await releaseDueResults(db, new Date(), assessmentId);
   // Visible only if published for this student (or already attempted).
   const a = (await studentAssessments(db, user.id, course.id)).find((x) => x.id === assessmentId);
   if (!a) notFound();
@@ -69,38 +74,27 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
     );
 
     if (!grade?.published_at) {
-      // Results pending: show what they submitted, with no marks or correct answers.
-      const questions = (await assessmentPaper(db, actor, assessmentId)) as PaperQuestion[];
+      // Until results are released: only "Submitted". No marks, answers or feedback, so nothing can be passed on.
       return (
         <>
-          <PageHeader
-            title={a.title}
-            description={`Submitted ${attempt.submitted_at.toLocaleString()}. Your answers are being marked: your grade and feedback appear here and in Assignments.`}
-          />
+          <PageHeader title={a.title} description={`${kindLabel(a.kind)} · ${course.title}`} />
           <div className="mb-6">{back}</div>
-          {handwritten}
-          {questions.length > 0 && (
-            <div className="rounded-2xl border border-line bg-surface p-6 space-y-4">
-              <h2 className="font-semibold">Your answers</h2>
-              {questions.map((q, i) => {
-                const given = answers[q.id] ?? "";
-                const shown = q.type === "short_answer" ? given : (q.options.find((o) => o.id === given)?.label ?? given);
-                return (
-                  <div key={q.id} className="space-y-1">
-                    <QuestionHead n={i + 1} prompt={q.prompt} marks={q.marks} />
-                    <p className="text-sm whitespace-pre-wrap text-muted">{shown || "—"}</p>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <div className="rounded-2xl border border-line bg-surface p-6 space-y-1">
+            <h2 className="font-semibold">Submitted</h2>
+            <p className="text-sm text-muted">
+              Sent {when(attempt.submitted_at)}. Your mark and feedback appear here and in Assignments
+              {a.closesAt ? ` after the quiz closes on ${when(a.closesAt)}` : " once your teacher releases the results"}.
+            </p>
+          </div>
         </>
       );
     }
 
     // Published: the score, each question's marks and feedback, and the student's own answers.
     // Never the answer key or the reasons: those stay with the teacher (canSeeAnswerKey).
-    const questions = (await assessmentPaper(db, actor, assessmentId)) as PaperQuestion[];
+    const all = (await assessmentPaper(db, actor, assessmentId)) as PaperQuestion[];
+    const own = await paperQuestionIds(db, assessmentId, user.id);
+    const questions = own ? own.flatMap((id) => all.filter((q) => q.id === id)) : all;
     const marks = (grade.question_marks as Record<string, QuestionGrade>) ?? {};
     return (
       <>
@@ -140,13 +134,45 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
     );
   }
 
-  const paper = await assessmentPaper(db, actor, assessmentId);
+  const now = new Date();
+  const state = quizState(a, now);
+  const header = (text: string) => (
+    <>
+      <PageHeader title={a.title} description={`${kindLabel(a.kind)} · ${course.title} · ${text}`} />
+      <div className="mb-6">{back}</div>
+    </>
+  );
+  const notice = (title: string, body: string) => (
+    <div className="rounded-2xl border border-line bg-surface p-6 space-y-1">
+      <h2 className="font-semibold">{title}</h2>
+      <p className="text-sm text-muted">{body}</p>
+    </div>
+  );
+  if (state === "upcoming") return <>{header(`opens ${when(a.opensAt)}`)}{notice("Not open yet", `This ${kindLabel(a.kind).toLowerCase()} opens ${when(a.opensAt)}${a.closesAt ? ` and closes ${when(a.closesAt)}` : ""}.`)}</>;
+  if (state !== "open") return <>{header("closed")}{notice("Closed", `This ${kindLabel(a.kind).toLowerCase()} closed ${when(a.closesAt)}. You didn't submit an attempt.`)}</>;
+
+  const rules = `one attempt${a.timeLimitMinutes ? ` · ${a.timeLimitMinutes} minutes once you start` : ""}${a.closesAt ? ` · closes ${when(a.closesAt)}` : ""}`;
+  // A timed paper starts only when the student presses Start, so opening the page doesn't run their clock.
+  if (a.timeLimitMinutes && !(await paperQuestionIds(db, assessmentId, user.id))) {
+    return (
+      <>
+        {header(rules)}
+        <StartPaper slug={slug} assessmentId={assessmentId} minutes={a.timeLimitMinutes} closesAt={a.closesAt ? when(a.closesAt) : null} />
+      </>
+    );
+  }
+  const paper = await startPaper(db, actor, assessmentId, now);
+  if (!paper) return <>{header("time's up")}{notice("Time's up", "Your time for this paper has run out.")}</>;
 
   return (
     <>
-      <PageHeader title={a.title} description={`${kindLabel(a.kind)}: you can submit once.`} />
-      <div className="mb-6">{back}</div>
-      <TakeForm slug={slug} assessmentId={assessmentId} questions={paper as PaperQuestion[]} />
+      {header(rules)}
+      <TakeForm
+        slug={slug}
+        assessmentId={assessmentId}
+        questions={paper.questions as PaperQuestion[]}
+        deadline={paper.deadlineAt ? paper.deadlineAt.toISOString() : null}
+      />
     </>
   );
 }

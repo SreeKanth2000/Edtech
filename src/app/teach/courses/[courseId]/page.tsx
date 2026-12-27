@@ -6,11 +6,12 @@ import { requireRole } from "@/lib/auth";
 import { getDb, t } from "@/db";
 import { getCatalogue } from "@/lib/programmes";
 import { courseContext } from "@/lib/course-label";
-import { canShareDraftWithBatch, teaches } from "@/lib/permissions";
+import { teaches } from "@/lib/permissions";
 import { teacherRoster } from "@/lib/data/roster";
 import { chatSuggestions } from "@/lib/chat/suggestions";
 import { loadAiSection } from "./assistant/ai-section";
 import { ChatWorkspace } from "./chat/chat-workspace";
+import { courseTabCounts } from "@/lib/data/badges";
 import { loadChat, recentTools, shareTargets } from "./chat/data";
 
 export const metadata: Metadata = { title: "Course" };
@@ -49,12 +50,11 @@ export default async function TeacherCourse({
     .get();
   if (!course) notFound();
 
-  const [{ students, lessons }, ai, history, batches, canShareAll, recent, catalogue] = await Promise.all([
+  const [{ students, lessons }, ai, history, batches, recent, catalogue] = await Promise.all([
     teacherRoster(db, user.id, courseId),
     loadAiSection(db, user.id, courseId, ["ask"], undefined, { limit: 1 }),
     loadChat(db, courseId, user.id),
     shareTargets(db, courseId, user.id),
-    canShareDraftWithBatch(db, actor, { courseId, batchId: null }),
     recentTools(db, courseId, user.id),
     getCatalogue(),
   ]);
@@ -65,13 +65,14 @@ export default async function TeacherCourse({
   const avgProgress = students.length && lessons ? Math.round((100 * students.reduce((n, s) => n + s.completed, 0)) / (students.length * lessons)) : null;
   const base = `/teach/courses/${courseId}`;
 
+  const tabs = await courseTabCounts(db, user.id, courseId);
   const sections = [
     { href: `${base}/content`, label: "Content" },
-    { href: `${base}/quizzes`, label: "Quizzes" },
-    { href: `${base}/slides`, label: "Slides" },
-    { href: `${base}/flashcards`, label: "Flashcards" },
-    { href: `${base}/notes`, label: "Notes" },
-    { href: `${base}/lesson-plans`, label: "Lesson planner" },
+    { href: `${base}/quizzes`, label: "Quizzes", count: tabs.quizzes },
+    { href: `${base}/slides`, label: "Slides", count: tabs.slides },
+    { href: `${base}/flashcards`, label: "Flashcards", count: tabs.flashcards },
+    { href: `${base}/notes`, label: "Notes", count: tabs.notes },
+    { href: `${base}/lesson-plans`, label: "Lesson planner", count: tabs.lessonPlans },
     { href: `${base}/resources`, label: "Resources" },
     { href: `/teach/grading?course=${courseId}`, label: "Grading", count: toGrade },
     { href: `/teach/doubts?course=${courseId}`, label: "Doubts", count: waiting },
@@ -155,7 +156,6 @@ export default async function TeacherCourse({
         initialMessages={history}
         initialSuggestions={chatSuggestions(ctx, recent, history.length)}
         batches={batches}
-        canShareAll={canShareAll}
         status={status}
         prefill={prefill}
       />

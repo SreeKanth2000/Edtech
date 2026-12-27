@@ -4,6 +4,7 @@ import { meteredAi } from "@/lib/ai-run";
 import { readStoredFile } from "@/lib/student-uploads";
 import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { getDb, t } from "@/db";
+import { paperQuestionIds } from "@/lib/data/assessments";
 
 /** Keeps one request well under the API's 32 MB limit once files are base64-encoded. */
 const MAX_TOTAL_PAGE_BYTES = 18 * 1024 * 1024;
@@ -46,7 +47,7 @@ export async function runAiReview(attemptId: string, teacherId: string | null = 
 
   try {
     const attempt = await db
-      .select({ id: t.assessmentAttempts.id, assessment_id: t.assessmentAttempts.assessmentId, answers: t.assessmentAttempts.answers, course_id: t.assessments.courseId })
+      .select({ id: t.assessmentAttempts.id, assessment_id: t.assessmentAttempts.assessmentId, student_id: t.assessmentAttempts.studentId, answers: t.assessmentAttempts.answers, course_id: t.assessments.courseId })
       .from(t.assessmentAttempts)
       .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
       .where(eq(t.assessmentAttempts.id, attemptId))
@@ -55,7 +56,8 @@ export async function runAiReview(attemptId: string, teacherId: string | null = 
 
     const Q = t.assessmentQuestions;
     const F = t.assessmentAttemptFiles;
-    const [questions, files] = await Promise.all([
+    const mine = await paperQuestionIds(db, attempt.assessment_id, attempt.student_id);
+    const [allQuestions, files] = await Promise.all([
       db
         .select({ id: Q.id, type: Q.type, prompt: Q.prompt, options: Q.options, answer: Q.answer, marks: Q.marks })
         .from(Q)
@@ -67,6 +69,8 @@ export async function runAiReview(attemptId: string, teacherId: string | null = 
         .where(eq(F.attemptId, attemptId))
         .orderBy(asc(F.storagePath)),
     ]);
+    // Only the questions on this student's own paper.
+    const questions = mine ? allQuestions.filter((q) => mine.includes(q.id)) : allQuestions;
 
     // Multiple choice and true/false only: marked from the answer key, no AI request.
     if (!questions.some((q) => q.type === "short_answer")) {
@@ -125,22 +129,25 @@ export async function runAiReview(attemptId: string, teacherId: string | null = 
 }
 
 /**
- * Gives the student their grade straight away, marked by the AI against the
- * mark scheme (or, without an AI review, only when every question is
- * multiple choice or true/false, from the answer key). Stored with no
- * grader ("Marked by AI") and published. A teacher's own grade is never
- * replaced: once a teacher marks the attempt, it stays theirs.
+ * Marks the attempt automatically: by the AI against the mark scheme (or, without an AI review,
+ * only when every question is multiple choice or true/false, from the answer key). Stored with no
+ * grader ("Marked by AI") and NOT released: it waits in the grading queue for the teacher to
+ * confirm or change, and students see it only after the quiz closes (or results are released).
+ * A teacher's own grade is never replaced.
  */
 export async function publishAutoGrade(attemptId: string, aiMarks: Record<string, { marks: number; comment: string }> | null = null): Promise<boolean> {
   const db = getDb();
   const attempt = await db
-    .select({ assessmentId: t.assessmentAttempts.assessmentId, answers: t.assessmentAttempts.answers })
+    .select({ assessmentId: t.assessmentAttempts.assessmentId, studentId: t.assessmentAttempts.studentId, answers: t.assessmentAttempts.answers })
     .from(t.assessmentAttempts)
     .where(eq(t.assessmentAttempts.id, attemptId))
     .get();
   if (!attempt) return false;
   const Q = t.assessmentQuestions;
-  const questions = await db.select({ id: Q.id, type: Q.type, answer: Q.answer, marks: Q.marks }).from(Q).where(eq(Q.assessmentId, attempt.assessmentId));
+  const mine = await paperQuestionIds(db, attempt.assessmentId, attempt.studentId);
+  const questions = (await db.select({ id: Q.id, type: Q.type, answer: Q.answer, marks: Q.marks }).from(Q).where(eq(Q.assessmentId, attempt.assessmentId))).filter(
+    (q) => !mine || mine.includes(q.id),
+  );
   if (questions.length === 0) return false;
   const answers = (attempt.answers as Record<string, string>) ?? {};
   const objective = (type: string) => type === "mcq" || type === "true_false";
@@ -159,7 +166,7 @@ export async function publishAutoGrade(attemptId: string, aiMarks: Record<string
   }
   const G = t.attemptGrades;
   const now = new Date();
-  const values = { questionMarks, finalScore: score, finalMax: max, teacherComment: null, gradedBy: null, gradedAt: now, publishedAt: now };
+  const values = { questionMarks, finalScore: score, finalMax: max, teacherComment: null, gradedBy: null, gradedAt: now, publishedAt: null };
   await db
     .insert(G)
     .values({ attemptId, ...values })

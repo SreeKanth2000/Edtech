@@ -152,6 +152,14 @@ describe("the course chat", () => {
     expect(runs.at(-1)).toMatchObject({ tool: "quiz", count: 10, optionCount: 4, fresh: true });
   });
 
+  const win = (batchIds: string[]) => ({
+    batchIds,
+    opensAt: new Date(Date.now() - 60_000).toISOString(),
+    closesAt: new Date(Date.now() + 86_400_000).toISOString(),
+    timeLimitMinutes: 20,
+    questionsPerStudent: null,
+  });
+
   it("saves, approves and shares a quiz with one batch", async () => {
     const quiz = (await loadChat(db, "c", "tch")).find((m) => m.draft?.tool === "quiz")!.draft!;
     expect(await chat.keepChatDraft("c", quiz.id)).toEqual({ ok: true, status: "draft" });
@@ -163,20 +171,23 @@ describe("the course chat", () => {
     const assessmentId = approved.assessmentId!;
     expect((await db.select().from(t.assessments).where(eq(t.assessments.id, assessmentId)).get())?.status).toBe("draft");
 
-    // Not to everyone (another teacher's students), nor to another teacher's batch.
-    expect((await chat.shareChatDraft("c", quiz.id, null)).ok).toBe(false);
-    expect((await chat.shareChatDraft("c", quiz.id, "b2")).ok).toBe(false);
-    expect(await chat.shareChatDraft("c", quiz.id, "b1")).toEqual({ ok: true, status: "published" });
+    // Never without a choice of batch, nor to another teacher's batch.
+    expect((await chat.shareChatDraft("c", quiz.id, win([]))).ok).toBe(false);
+    expect((await chat.shareChatDraft("c", quiz.id, win(["b2"]))).ok).toBe(false);
+    expect((await chat.shareChatDraft("c", quiz.id, win(["b1", "b2"]))).ok).toBe(false);
+    expect(await chat.shareChatDraft("c", quiz.id, win(["b1"]))).toEqual({ ok: true, status: "published", assessmentId });
     const [draft, assessment] = await Promise.all([
       db.select().from(t.aiDrafts).where(eq(t.aiDrafts.id, quiz.id)).get(),
       db.select().from(t.assessments).where(eq(t.assessments.id, assessmentId)).get(),
     ]);
-    expect([draft?.status, draft?.batchId, assessment?.status, assessment?.batchId]).toEqual(["published", "b1", "published", "b1"]);
+    expect([draft?.status, draft?.batchId, assessment?.status, assessment?.batchId, assessment?.timeLimitMinutes]).toEqual(["published", "b1", "published", "b1", 20]);
+    expect(await db.select().from(t.assessmentBatches).where(eq(t.assessmentBatches.assessmentId, assessmentId))).toEqual([{ assessmentId, batchId: "b1" }]);
+    expect(await db.select().from(t.aiDraftBatches).where(eq(t.aiDraftBatches.draftId, quiz.id))).toEqual([{ draftId: quiz.id, batchId: "b1" }]);
   });
 
   it("keeps slides with teachers", async () => {
     const slides = (await loadChat(db, "c", "tch")).find((m) => m.draft?.tool === "slides")!.draft!;
-    const res = await chat.shareChatDraft("c", slides.id, "b1");
+    const res = await chat.shareChatDraft("c", slides.id, win(["b1"]));
     expect(res.ok).toBe(false);
   });
 

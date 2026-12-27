@@ -4,7 +4,7 @@ import Link from "@/components/app-link";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 
-export type NavItem = { href: string; label: string };
+export type NavItem = { href: string; label: string; count?: number };
 
 /**
  * Area navigation. One highlight pill slides to the active item (transform
@@ -50,6 +50,11 @@ export function NavLinks({ items }: { items: NavItem[] }) {
               }`}
             >
               {item.label}
+              {item.count ? (
+                <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-coral/25 px-1.5 text-xs font-semibold tabular-nums text-ink">
+                  {item.count > 99 ? "99+" : item.count}
+                </span>
+              ) : null}
             </Link>
           </li>
         ))}

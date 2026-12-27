@@ -177,10 +177,20 @@ export const canWriteOwnProgress = (a: Actor, studentId: string) => a?.role === 
 
 type AssessmentLike = { id: string; courseId: string; status: string; batchId: string | null };
 
-/** public.can_take_assessment: published, enrolled, and in its batch if it has one. */
+/**
+ * public.can_take_assessment: published, enrolled, and in one of the batches it was published to
+ * (assessment_batches). Older quizzes with no batch list fall back to their single batch, or the
+ * whole course when they had none. Whether it is open right now is quizState's job.
+ */
 export async function canTakeAssessment(db: Db, a: Actor, x: AssessmentLike) {
   if (!a || x.status !== "published") return false;
   if (!(await isEnrolled(db, a, x.courseId))) return false;
+  const AB = t.assessmentBatches;
+  const listed = await db.select({ batchId: AB.batchId }).from(AB).where(eq(AB.assessmentId, x.id));
+  if (listed.length) {
+    for (const b of listed) if (await inBatch(db, a, b.batchId)) return true;
+    return false;
+  }
   return x.batchId == null || (await inBatch(db, a, x.batchId));
 }
 
@@ -459,10 +469,29 @@ export async function canEditAiDraft(db: Db, a: Actor, d: { courseId: string }) 
  * ai_drafts a student may see: published notes and flashcards of a course they're enrolled in,
  * and, when shared with one batch, only if they're in it.
  */
-export async function canReadPublishedAiDraft(db: Db, a: Actor, d: { courseId: string; tool: string; status: string; batchId?: string | null }) {
+export async function canReadPublishedAiDraft(db: Db, a: Actor, d: { id?: string; courseId: string; tool: string; status: string; batchId?: string | null }) {
   if (await canManageCourse(db, a, d.courseId)) return true;
   if (d.status !== "published" || (d.tool !== "notes" && d.tool !== "flashcards") || !(await isEnrolled(db, a, d.courseId))) return false;
+  // Shared with one or more batches (ai_draft_batches); older shares keep their single batch.
+  if (d.id) {
+    const listed = await db.select({ batchId: t.aiDraftBatches.batchId }).from(t.aiDraftBatches).where(eq(t.aiDraftBatches.draftId, d.id));
+    if (listed.length) {
+      for (const b of listed) if (await inBatch(db, a, b.batchId)) return true;
+      return false;
+    }
+  }
   return !d.batchId || (await inBatch(db, a, d.batchId));
+}
+
+/**
+ * Publishing a quiz, test or assessment (or sharing notes and flashcards) to batches: at least one
+ * batch must be chosen, every one must belong to the course, and a teacher may only choose their
+ * own batches (admins any). Never "everyone" without a choice.
+ */
+export async function canPublishToBatches(db: Db, a: Actor, x: { courseId: string; batchIds: string[] }) {
+  if (!x.batchIds.length || !(await canManageCourse(db, a, x.courseId))) return false;
+  for (const batchId of x.batchIds) if (!(await canShareDraftWithBatch(db, a, { courseId: x.courseId, batchId }))) return false;
+  return true;
 }
 
 /**

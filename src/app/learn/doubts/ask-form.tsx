@@ -12,7 +12,7 @@ import {
 import { uploadFiles, type UploadedFiles } from "@/lib/upload-client";
 import { postDoubt } from "./actions";
 
-type Course = { id: string; title: string; teacher: string | null; lessons: { id: string; title: string }[] };
+type Course = { id: string; title: string; teacher: string | null; lessons: { id: string; title: string; chapter: string }[] };
 
 const input = "rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
 
@@ -122,8 +122,14 @@ export function AskDoubtForm({ courses, initialCourseId, initialLessonId }: { co
         </select>
         <select value={lessonId} onChange={(e) => setLessonId(e.target.value)} className={input} aria-label="Lesson" disabled={busy}>
           <option value="">Whole course (no specific lesson)</option>
-          {(course?.lessons ?? []).map((l) => (
-            <option key={l.id} value={l.id}>{l.title}</option>
+          {chaptersOf(course?.lessons ?? []).map(([chapter, list]) => (
+            <optgroup key={chapter} label={chapter}>
+              {list.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.title}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </div>
@@ -163,4 +169,11 @@ export function AskDoubtForm({ courses, initialCourseId, initialLessonId }: { co
       </div>
     </div>
   );
+}
+
+/** The course's lessons grouped under their chapters, in course order. */
+function chaptersOf(lessons: Course["lessons"]) {
+  const groups = new Map<string, Course["lessons"]>();
+  for (const l of lessons) groups.set(l.chapter, [...(groups.get(l.chapter) ?? []), l]);
+  return [...groups.entries()];
 }

@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { t, type Db } from "@/db";
-import { canShareDraftWithBatch } from "@/lib/permissions";
+import { canPublishToBatches } from "@/lib/permissions";
+import { publishAssessmentTo } from "@/lib/data/publish";
+import type { PublishInput } from "@/lib/quiz-window";
 import { parseChat, TOOL_NAME, type ChatIntent, type ChatScope } from "@/lib/chat/intent";
 import { chatSuggestions, type Suggestion } from "@/lib/chat/suggestions";
 import { errorMessage, teacherForCourse, UserError } from "@/lib/teaching/access";
@@ -187,25 +189,37 @@ export async function approveChatDraft(courseId: string, draftId: string): Promi
  * Share with batch: students of that batch (or, for null, everyone enrolled) see it. Notes and
  * flashcards are published to it; a quiz or test is saved to the quiz builder and published to it.
  */
-export async function shareChatDraft(courseId: string, draftId: string, batchId: string | null): Promise<Result<{ status: string }>> {
+/**
+ * Shares a result with the batches the teacher picked (never "everyone" without a choice). Quizzes and
+ * tests go to the quiz builder and are published there with their open and close times, so students
+ * take them in Assignments; notes and flashcards appear on the course page of students in those batches.
+ */
+export async function shareChatDraft(courseId: string, draftId: string, input: PublishInput): Promise<Result<{ status: string; assessmentId?: string }>> {
   try {
     const { db, draft, actor } = await chatDraft(courseId, draftId);
     if (!["notes", "flashcards", "quiz", "test"].includes(draft.tool)) {
       return { ok: false, error: "Slides and lesson plans stay with teachers. Download slides as PowerPoint to use them in class." };
     }
-    if (!(await canShareDraftWithBatch(db, actor, { courseId, batchId }))) {
-      return { ok: false, error: batchId ? "Choose one of your batches of this course." : "Choose one of your batches." };
+    const batchIds = [...new Set(input.batchIds ?? [])];
+    if (!(await canPublishToBatches(db, actor, { courseId, batchIds }))) {
+      return { ok: false, error: batchIds.length ? "Choose batches of this course that you teach." : "Choose at least one batch." };
     }
-    const now = new Date();
+    let assessmentId: string | undefined;
     if (draft.tool === "quiz" || draft.tool === "test") {
-      const assessmentId = await ensureAssessment(db, courseId, draft);
-      await db.update(t.assessments).set({ batchId, status: "published", publishedAt: now }).where(and(eq(t.assessments.id, assessmentId), eq(t.assessments.courseId, courseId)));
+      assessmentId = await ensureAssessment(db, courseId, draft);
+      const res = await publishAssessmentTo(db, actor, courseId, assessmentId, { ...input, batchIds });
+      if (!res.ok) return res;
       revalidatePath(`/teach/courses/${courseId}/quizzes/${assessmentId}`);
+      revalidatePath("/learn/assignments");
     }
-    await db.update(t.aiDrafts).set({ status: "published", batchId, publishedAt: now }).where(eq(t.aiDrafts.id, draftId));
+    await db.batch([
+      db.update(t.aiDrafts).set({ status: "published", batchId: batchIds.length === 1 ? batchIds[0] : null, publishedAt: new Date() }).where(eq(t.aiDrafts.id, draftId)),
+      db.delete(t.aiDraftBatches).where(eq(t.aiDraftBatches.draftId, draftId)),
+      ...batchIds.map((batchId) => db.insert(t.aiDraftBatches).values({ draftId, batchId })),
+    ]);
     revalidate(courseId, draft.tool);
     revalidatePath("/learn", "layout");
-    return { ok: true, status: "published" };
+    return { ok: true, status: "published", assessmentId };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }

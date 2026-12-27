@@ -104,13 +104,14 @@ describe("automatic grading", () => {
   }
   const grade = (id: string) => db.select().from(t.attemptGrades).where(eq(t.attemptGrades.attemptId, id)).get();
 
-  it("multiple choice is marked from the answer key and published at once", async () => {
+  it("multiple choice is marked from the answer key at once, but held back for the teacher", async () => {
     await paper("mc", ["mcq", "mcq"]);
     await attempt("at-mc", "mc", { "mc-q0": "a", "mc-q1": "b" });
     expect(await publishAutoGrade("at-mc")).toBe(true);
     const g = await grade("at-mc");
     expect([g?.finalScore, g?.finalMax, g?.gradedBy]).toEqual([1, 2, null]);
-    expect(g?.publishedAt).toBeTruthy();
+    // Results reach students only after the teacher confirms them and the quiz closes (or is released).
+    expect(g?.publishedAt).toBeNull();
   });
   it("written answers wait for the AI or the teacher", async () => {
     await paper("wr", ["mcq", "short_answer"]);
@@ -133,7 +134,8 @@ describe("automatic grading", () => {
 });
 
 describe("the student's Assignments list", () => {
-  it("shows shared quizzes with their grade and who marked it", async () => {
+  it("shows shared quizzes with their grade and who marked it, once released", async () => {
+    await db.update(t.attemptGrades).set({ publishedAt: new Date() });
     const list = await studentAssessmentOverview(db, "s1");
     const mc = list.find((p) => p.id === "mc");
     const wr = list.find((p) => p.id === "wr");

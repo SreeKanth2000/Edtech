@@ -19,6 +19,8 @@ export type ChatDraftView = {
   sources: ReturnType<typeof sourcesForViewer>;
   assessmentId: string | null;
   batchId: string | null;
+  /** The batches it's shared with (published notes, flashcards, quizzes and tests). */
+  batchIds: string[];
   chapterId: string | null;
   createdAt: string;
 };
@@ -42,6 +44,11 @@ export async function chatViews(db: Db, rows: Row[]): Promise<ChatMessageView[]>
   const ids = rows.map((r) => r.draftId).filter((x): x is string => Boolean(x));
   const drafts = ids.length ? await db.select().from(t.aiDrafts).where(inArray(t.aiDrafts.id, ids)) : [];
   const byId = new Map(drafts.map((d) => [d.id, d]));
+  const shares = ids.length ? await db.select().from(t.aiDraftBatches).where(inArray(t.aiDraftBatches.draftId, ids)) : [];
+  const sharedWith = (d: { id: string; batchId: string | null }) => {
+    const own = shares.filter((x) => x.draftId === d.id).map((x) => x.batchId);
+    return own.length ? own : d.batchId ? [d.batchId] : [];
+  };
   return rows.map((r) => {
     const d = r.draftId ? byId.get(r.draftId) : undefined;
     const data = r.data as { intent?: { chapterId?: string | null; lessonId?: string | null }; scopeLabel?: string };
@@ -64,6 +71,7 @@ export async function chatViews(db: Db, rows: Row[]): Promise<ChatMessageView[]>
             sources: sourcesForViewer(d.sources),
             assessmentId: d.assessmentId,
             batchId: d.batchId,
+            batchIds: sharedWith(d),
             chapterId: d.chapterId,
             createdAt: d.createdAt.toISOString(),
           }

@@ -14,6 +14,12 @@ import { freshDb } from "./helpers/db";
 const calls: { kind: "parse" | "create"; body: Record<string, unknown> }[] = [];
 let parsed: unknown = null;
 let created: unknown = null;
+// The result cache lives in the local database: never let an earlier run's cached reply stand in for a call here.
+vi.mock("@/lib/ai-cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai-cache")>()),
+  aiCacheGet: async () => null,
+  aiCachePut: async () => {},
+}));
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
     messages = {

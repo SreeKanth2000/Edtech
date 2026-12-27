@@ -30,7 +30,7 @@ export default async function CourseResources({
   const db = getDb();
   if (!(await canManageCourseResources(db, { id: user.id, role: user.role }, courseId))) notFound();
   const viewer = { id: user.id, role: user.role };
-  const [course, chapters, lessons, rows, levels, catalogue, libraryCount] = await Promise.all([
+  const [course, chapters, lessons, rows, levels, catalogue, libraryCount, myCourses] = await Promise.all([
     db.select({ title: t.courses.title }).from(t.courses).where(eq(t.courses.id, courseId)).get(),
     db.select({ id: t.chapters.id, title: t.chapters.title }).from(t.chapters).where(eq(t.chapters.courseId, courseId)).orderBy(asc(t.chapters.position)),
     db.select({ id: t.lessons.id, title: t.lessons.title, chapterId: t.lessons.chapterId }).from(t.lessons).where(eq(t.lessons.courseId, courseId)).orderBy(asc(t.lessons.position)),
@@ -43,6 +43,13 @@ export default async function CourseResources({
       .from(t.courseResources)
       .where(and(eq(t.courseResources.scope, "library"), eq(t.courseResources.status, "ready"), visibleInCourse("course_resources", courseId, null)))
       .get(),
+    // The teacher's courses, for the upload form's Course choice (this one pre-selected).
+    db
+      .select({ id: t.courses.id, title: t.courses.title })
+      .from(t.courseTeachers)
+      .innerJoin(t.courses, eq(t.courses.id, t.courseTeachers.courseId))
+      .where(eq(t.courseTeachers.teacherId, user.id))
+      .orderBy(asc(t.courses.title)),
   ]);
   const tags = tagOptions(catalogue);
   if (!course) notFound();
@@ -93,7 +100,14 @@ export default async function CourseResources({
           <p className="text-sm text-muted">Only you and admins see these, and only your AI assistant uses them.</p>
         </div>
         <Card className="mb-4">
-          <CourseUploadForm courseId={courseId} chapters={chapters} lessons={lessons} levels={levels} storageReady={isR2Configured()} />
+          <CourseUploadForm
+            courseId={courseId}
+            courses={myCourses.map((c) => ({ ...c, href: `/teach/courses/${c.id}/resources#upload` }))}
+            chapters={chapters}
+            lessons={lessons}
+            levels={levels}
+            storageReady={isR2Configured()}
+          />
         </Card>
         {mine.length ? (
           <ResourceTable rows={mine} tags={tags} shareCourseId={courseId} />

@@ -12,6 +12,8 @@ import { getCatalogue } from "@/lib/programmes";
 import { AddBatchForm, BatchRow, BatchSelect, EnrolStudentForm } from "./student-forms";
 import { courseBatchBase } from "@/lib/data/batches";
 import { batchName } from "@/lib/batch-names";
+import { lastOutlineImport } from "@/lib/outline/import";
+import { OutlinePanel } from "./outline-panel";
 
 export const metadata: Metadata = { title: "Edit course" };
 
@@ -23,6 +25,7 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
   const course = await db.select().from(t.courses).where(eq(t.courses.id, courseId)).get();
   if (!course) notFound();
 
+  const outlineRun = await lastOutlineImport(db, courseId);
   const [sections, teachers, teacherRows, students, waitingDoubts, batchRows] = await Promise.all([
     chaptersWithLessons(db, courseId),
     courseTeacherNames(db, courseId),
@@ -230,6 +233,17 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
             </table>
           </div>
         )}
+      </section>
+      <section className="mt-6 rounded-2xl border border-line bg-surface p-6 space-y-3">
+        <h2 className="font-semibold">Chapters and lessons from the textbook</h2>
+        <OutlinePanel
+          courseId={courseId}
+          last={
+            outlineRun
+              ? `Last filled ${outlineRun.createdAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })} from "${outlineRun.bookTitle}": ${outlineRun.chaptersAdded} chapters and ${outlineRun.lessonsAdded} lessons added.`
+              : null
+          }
+        />
       </section>
     </>
   );

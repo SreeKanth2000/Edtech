@@ -56,7 +56,7 @@ export default async function TeacherDashboard() {
           .from(t.assessmentAttempts)
           .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
           .leftJoin(t.attemptGrades, eq(t.attemptGrades.attemptId, t.assessmentAttempts.id))
-          .where(and(inArray(t.assessments.courseId, myCourseIds), isNull(t.attemptGrades.publishedAt), taughtBy(db, user.id, t.assessmentAttempts.studentId, t.assessments.courseId))),
+          .where(and(inArray(t.assessments.courseId, myCourseIds), isNull(t.attemptGrades.gradedBy), taughtBy(db, user.id, t.assessmentAttempts.studentId, t.assessments.courseId))),
       ]);
   const counts = none ? null : await teacherCourseCounts(db, user.id);
   const toGrade = ungraded[0]?.n ?? 0;

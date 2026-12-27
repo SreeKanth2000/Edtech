@@ -15,6 +15,8 @@ import { DetailsForm } from "./details-form";
 import { QuestionList } from "./question-list";
 import type { AssessmentKind } from "@/lib/assessment-kinds";
 import { StatusToggle } from "./status-toggle";
+import { publishTargets } from "@/lib/data/publish";
+import { quizState, wholeQuestions } from "@/lib/quiz-window";
 
 export const metadata: Metadata = { title: "Assessment" };
 
@@ -31,17 +33,35 @@ export default async function AssessmentEditor({
 
   const A = T.assessments;
   const aRow = await db
-    .select({ id: A.id, title: A.title, kind: A.kind, status: A.status, lesson_ids: A.lessonIds, batch_id: A.batchId, chapter_title: T.chapters.title, batch_name: T.batches.name })
+    .select({
+      id: A.id,
+      title: A.title,
+      kind: A.kind,
+      status: A.status,
+      lesson_ids: A.lessonIds,
+      batch_id: A.batchId,
+      chapter_title: T.chapters.title,
+      opensAt: A.opensAt,
+      closesAt: A.closesAt,
+      timeLimitMinutes: A.timeLimitMinutes,
+      questionsPerStudent: A.questionsPerStudent,
+      resultsReleasedAt: A.resultsReleasedAt,
+    })
     .from(A)
     .innerJoin(T.chapters, eq(T.chapters.id, A.chapterId))
-    .leftJoin(T.batches, eq(T.batches.id, A.batchId))
     .where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)))
     .get();
   if (!aRow) notFound();
-  const a = { ...aRow, chapter: { title: aRow.chapter_title }, batch: aRow.batch_name ? { name: aRow.batch_name } : null };
+  const audience = await db
+    .select({ id: T.batches.id, name: T.batches.name })
+    .from(T.assessmentBatches)
+    .innerJoin(T.batches, eq(T.batches.id, T.assessmentBatches.batchId))
+    .where(eq(T.assessmentBatches.assessmentId, assessmentId))
+    .orderBy(asc(T.batches.number));
+  const a = { ...aRow, chapter: { title: aRow.chapter_title } };
 
   const Q = T.assessmentQuestions;
-  const [questions, lessons, attemptRows, batches] = await Promise.all([
+  const [questions, lessons, attemptRows, batches, papers] = await Promise.all([
     db
       .select({ id: Q.id, position: Q.position, type: Q.type, difficulty: Q.difficulty, prompt: Q.prompt, options: Q.options, answer: Q.answer, explanation: Q.explanation, marks: Q.marks, source_lesson_id: Q.sourceLessonId })
       .from(Q)
@@ -51,7 +71,9 @@ export default async function AssessmentEditor({
     db
       .select({
         id: T.assessmentAttempts.id,
+        student_id: T.assessmentAttempts.studentId,
         answers: T.assessmentAttempts.answers,
+        graded_by: T.attemptGrades.gradedBy,
         score: T.assessmentAttempts.score,
         max_score: T.assessmentAttempts.maxScore,
         submitted_at: T.assessmentAttempts.submittedAt,
@@ -70,10 +92,14 @@ export default async function AssessmentEditor({
       // Only this teacher's own students' attempts (their batches).
       .where(and(eq(T.assessmentAttempts.assessmentId, assessmentId), taughtBy(db, user.id, T.assessmentAttempts.studentId, T.assessments.courseId)))
       .orderBy(desc(T.assessmentAttempts.submittedAt)),
-    db.select({ id: T.batches.id, name: T.batches.name }).from(T.batches).where(and(eq(T.batches.courseId, courseId), eq(T.batches.teacherId, user.id))).orderBy(asc(T.batches.number)),
+    publishTargets(db, { id: user.id, role: user.role }, courseId),
+    db.select({ studentId: T.assessmentPapers.studentId, ids: T.assessmentPapers.questionIds }).from(T.assessmentPapers).where(eq(T.assessmentPapers.assessmentId, assessmentId)),
   ]);
+  const paperOf = new Map(papers.map((p) => [p.studentId, p.ids]));
   const attempts = attemptRows.map((r) => ({
     id: r.id,
+    paper: paperOf.get(r.student_id) ?? null,
+    confirmed: r.graded_by != null,
     answers: r.answers,
     score: r.score,
     max_score: r.max_score,
@@ -90,20 +116,34 @@ export default async function AssessmentEditor({
   const lessonTitles = Object.fromEntries(lessons.map((l) => [l.id, l.title]));
   const qs = questions as (KeyQuestion & { position: number; difficulty: string; source_lesson_id: string | null })[];
   const chapter = one(a.chapter as { title: string } | { title: string }[] | null);
-  const batch = one(a.batch as { name: string } | { name: string }[] | null);
+  const state = quizState(a, new Date());
+  const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "");
+  const unconfirmed = attempts.filter((x) => x.grade && !x.confirmed).length;
 
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <PageHeader
           title={a.title}
-          description={`${kindLabel(a.kind)} · ${chapter?.title ?? "Whole course"} · ${batch?.name ?? "All batches of this course"}`}
+          description={`${kindLabel(a.kind)} · ${chapter?.title ?? "Whole course"} · ${audience.length ? audience.map((b) => b.name).join(", ") : "Not published to a batch yet"}`}
         />
-        <StatusToggle courseId={courseId} assessmentId={assessmentId} status={a.status as "draft" | "published"} />
+        <StatusToggle
+          courseId={courseId}
+          assessmentId={assessmentId}
+          status={a.status as "draft" | "published"}
+          batches={batches}
+          totalQuestions={wholeQuestions(questions)}
+          current={{ batchIds: audience.map((b) => b.id), opensAt: a.opensAt, closesAt: a.closesAt, timeLimitMinutes: a.timeLimitMinutes, questionsPerStudent: a.questionsPerStudent }}
+        />
       </div>
 
       <p className="mb-6 text-sm text-muted">
-        {a.status === "draft" ? "Draft: students can't see this yet." : "Published: visible to students."} Source lessons:{" "}
+        {state === "draft"
+          ? "Draft: students can't see this yet."
+          : !a.opensAt && !a.closesAt
+            ? "Published with no open or close time: use Change batches or times to set them."
+            : `${state === "upcoming" ? "Opens" : "Opened"} ${when(a.opensAt) || "now"} · ${state === "closed" ? "closed" : "closes"} ${when(a.closesAt) || "never"}${a.timeLimitMinutes ? ` · ${a.timeLimitMinutes}-minute limit` : ""}${a.questionsPerStudent ? ` · ${a.questionsPerStudent} random questions per student` : ""}.`}{" "}
+        Source lessons:{" "}
         {Object.values(lessonTitles).join(", ") || "—"}.{" "}
         <Link href={`/teach/courses/${courseId}/quizzes`} className="text-brand-strong hover:underline">All quizzes</Link>
       </p>
@@ -111,8 +151,7 @@ export default async function AssessmentEditor({
       <DetailsForm
         courseId={courseId}
         assessmentId={assessmentId}
-        initial={{ title: a.title as string, kind: a.kind as AssessmentKind, batchId: (a.batch_id as string | null) ?? null }}
-        batches={(batches ?? []) as { id: string; name: string }[]}
+        initial={{ title: a.title as string, kind: a.kind as AssessmentKind }}
         attempts={attempts?.length ?? 0}
       />
 
@@ -124,10 +163,9 @@ export default async function AssessmentEditor({
           <PublishResults
             courseId={courseId}
             assessmentId={assessmentId}
-            ready={(attempts ?? []).filter((t) => {
-              const g = one(t.grade as { published_at: string | null } | { published_at: string | null }[] | null);
-              return g && !g.published_at;
-            }).length}
+            submitted={attempts.length}
+            unconfirmed={unconfirmed}
+            released={Boolean(a.resultsReleasedAt) || state === "closed"}
           />
         </div>
         {!attempts || attempts.length === 0 ? (
@@ -140,8 +178,8 @@ export default async function AssessmentEditor({
               type Grade = { final_score: number; final_max: number; question_marks: Record<string, QuestionGrade>; published_at: string | null };
               const grade = one(t.grade as Grade | Grade[] | null);
               const review = one(t.review as { status: string } | { status: string }[] | null);
-              const state = grade
-                ? `${grade.published_at ? "Published" : "Marked, not published"}: ${Number(grade.final_score)} / ${Number(grade.final_max)}`
+              const status = grade
+                ? `${grade.published_at ? "Released" : t.confirmed ? "Confirmed, not released yet" : "AI marked, needs your confirmation"}: ${Number(grade.final_score)} / ${Number(grade.final_max)}`
                 : review?.status === "done"
                   ? "AI reviewed · needs your marks"
                   : review?.status === "running" || review?.status === "pending"
@@ -153,7 +191,7 @@ export default async function AssessmentEditor({
                     <summary className="flex cursor-pointer flex-wrap justify-between gap-2 px-5 py-4">
                       <span className="font-medium">{profile?.full_name || "Student"}</span>
                       <span className="text-sm text-muted">
-                        {state} · {new Date(t.submitted_at).toLocaleString()}
+                        {status} · {new Date(t.submitted_at).toLocaleString()}
                       </span>
                     </summary>
                     <div className="border-t border-line p-5 space-y-4">
@@ -161,10 +199,10 @@ export default async function AssessmentEditor({
                         href={`/teach/courses/${courseId}/quizzes/${assessmentId}/attempts/${t.id}`}
                         className="inline-block rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand/90 transition"
                       >
-                        {grade ? "Change marks" : "Mark this attempt"}
+                        {grade ? (t.confirmed ? "Change marks" : "Confirm or change marks") : "Mark this attempt"}
                       </Link>
                       <AnswerKey
-                        questions={qs}
+                        questions={t.paper ? t.paper.flatMap((id) => qs.filter((q) => q.id === id)) : qs}
                         answers={(t.answers as Record<string, string>) ?? {}}
                         grades={grade ? (grade.question_marks ?? {}) : undefined}
                       />

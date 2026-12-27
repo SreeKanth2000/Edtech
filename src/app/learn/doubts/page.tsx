@@ -9,6 +9,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { getDb, t } from "@/db";
 import { doubtThreads } from "@/lib/data/doubts";
 import { AskDoubtForm } from "./ask-form";
+import { markSeen } from "@/lib/data/badges";
 
 export const metadata: Metadata = { title: "Doubts" };
 
@@ -17,6 +18,8 @@ export default async function DoubtsPage({ searchParams }: { searchParams: Promi
   const user = await requireRole("student");
   const db = getDb();
   const teacher = alias(t.profiles, "teacher");
+  // Opening Doubts clears the "new answers" badge.
+  await markSeen(db, user.id, "doubts");
 
   // Only their own doubts, and only the courses they're enrolled in right now.
   const [doubts, courseList] = await Promise.all([
@@ -40,16 +43,17 @@ export default async function DoubtsPage({ searchParams }: { searchParams: Promi
   // The optional lesson picker lists each course's lessons.
   const lessons = courseList.length
     ? await db
-        .select({ id: t.lessons.id, title: t.lessons.title, course_id: t.lessons.courseId })
+        .select({ id: t.lessons.id, title: t.lessons.title, course_id: t.lessons.courseId, chapter: t.chapters.title })
         .from(t.lessons)
+        .innerJoin(t.chapters, eq(t.chapters.id, t.lessons.chapterId))
         .where(inArray(t.lessons.courseId, courseList.map((c) => c.id)))
-        .orderBy(asc(t.lessons.position))
+        .orderBy(asc(t.chapters.position), asc(t.lessons.position))
     : [];
   const courses = courseList.map((c) => ({
     id: c.id,
     title: c.title,
     teacher: c.teacherId ? c.teacherName || "your teacher" : null,
-    lessons: lessons.filter((l) => l.course_id === c.id).map((l) => ({ id: l.id, title: l.title })),
+    lessons: lessons.filter((l) => l.course_id === c.id).map((l) => ({ id: l.id, title: l.title, chapter: l.chapter })),
   }));
 
   const files = await attachmentsFor(db, doubts.map((d) => d.id));

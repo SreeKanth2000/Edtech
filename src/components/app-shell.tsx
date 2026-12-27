@@ -38,8 +38,8 @@ const NAV: Record<Role, NavItem[]> = {
 
 const ROLE_LABEL: Record<Role, string> = { student: "Student", teacher: "Teacher", admin: "Admin" };
 
-export function AppShell({ user, children }: { user: CurrentUser; children: React.ReactNode }) {
-  const items = NAV[user.role];
+export function AppShell({ user, counts, children }: { user: CurrentUser; counts?: Record<string, number>; children: React.ReactNode }) {
+  const items = NAV[user.role].map((i) => ({ ...i, count: counts?.[i.href] }));
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
       <aside className="border-b border-line bg-surface [view-transition-name:app-sidebar] lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">

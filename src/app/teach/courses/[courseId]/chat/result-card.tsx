@@ -10,6 +10,7 @@ import { DraftEditor } from "../assistant/draft-editor";
 import { sectionPath } from "../assistant/tools";
 import { TOOL_NAME } from "@/lib/chat/intent";
 import { approveChatDraft, keepChatDraft, shareChatDraft } from "./actions";
+import { PublishPanel } from "@/components/publish-panel";
 import type { ChatDraftView, ChatMessageView } from "./data";
 import { Typed } from "./typed";
 import { RichText, tableText } from "@/components/rich-text";
@@ -297,7 +298,6 @@ export function ResultCard({
   message,
   chapters,
   batches,
-  canShareAll,
   animate,
   busy,
   onRegenerate,
@@ -307,7 +307,6 @@ export function ResultCard({
   message: ChatMessageView;
   chapters: { id: string; title: string }[];
   batches: Batch[];
-  canShareAll: boolean;
   /** A new result (not one loaded with the page): its text types in. */
   animate: boolean;
   /** Another request is running. */
@@ -320,17 +319,17 @@ export function ResultCard({
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [batchId, setBatchId] = useState(draft.batchId ?? batches[0]?.id ?? "");
   const [note, setNote] = useState<{ ok: boolean; text: string; href?: string } | null>(null);
 
   const isAsk = draft.tool === "ask";
   const toQuiz = draft.tool === "quiz" || draft.tool === "test";
-  const shareable = SHAREABLE.has(draft.tool) && (batches.length > 0 || canShareAll);
+  const shareable = SHAREABLE.has(draft.tool) && batches.length > 0;
   const full = `${sectionPath(courseId, draft.tool)}?draft=${draft.id}#draft`;
   const quizHref = (id: string) => `/teach/courses/${courseId}/quizzes/${id}`;
   const status = STATUS[draft.status];
-  const sharedWith =
-    draft.status === "published" ? (draft.batchId ? (batches.find((b) => b.id === draft.batchId)?.name ?? "one batch") : "all students on this course") : null;
+  const names = (ids: string[]) =>
+    ids.length === 0 ? "no batch" : ids.length === batches.length && batches.length > 1 ? "all your batches" : ids.map((id) => batches.find((b) => b.id === id)?.name ?? "a batch").join(", ");
+  const sharedWith = draft.status === "published" ? names(draft.batchIds) : null;
 
   const run = <T extends object>(fn: () => Promise<({ ok: true } & T) | { ok: false; error: string }>, done: (res: T) => void) =>
     start(async () => {
@@ -359,16 +358,15 @@ export function ResultCard({
         );
       },
     );
-  const share = () =>
-    run(
-      () => shareChatDraft(courseId, draft.id, batchId || null),
-      () => {
-        onChange(draft.id, { status: "published", batchId: batchId || null });
-        setSharing(false);
-        const who = batchId ? (batches.find((b) => b.id === batchId)?.name ?? "the batch") : "all students on this course";
-        setNote({ ok: true, text: `Shared with ${who}. Students see it on their course page.` });
-      },
+  const onShared = (v: { batchIds: string[] }, assessmentId?: string) => {
+    onChange(draft.id, { status: "published", batchIds: v.batchIds, assessmentId: assessmentId ?? draft.assessmentId });
+    setSharing(false);
+    setNote(
+      toQuiz && assessmentId
+        ? { ok: true, text: `Published to ${names(v.batchIds)}. Students take it in Assignments.`, href: quizHref(assessmentId) }
+        : { ok: true, text: `Shared with ${names(v.batchIds)}. Students see it on their course page.` },
     );
+  };
   const openFull = () => {
     if (draft.status !== "chat") return router.push(full);
     run(
@@ -422,24 +420,20 @@ export function ResultCard({
       </div>
 
       {sharing && (
-        <div className="chat-unfold flex flex-wrap items-center gap-2 border-t border-line/70 bg-brand/5 px-5 py-3 text-sm">
-          <label htmlFor={`share-${draft.id}`} className="font-semibold">
-            Share with
-          </label>
-          <select id={`share-${draft.id}`} value={batchId} onChange={(e) => setBatchId(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 py-2 sm:flex-none">
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-            {canShareAll && <option value="">All students on this course</option>}
-          </select>
-          <Button type="button" onClick={share} disabled={pending}>
-            {pending ? "Sharing…" : "Share"}
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => setSharing(false)}>
-            Cancel
-          </Button>
+        <div className="chat-unfold border-t border-line/70 bg-brand/5 px-5 py-4">
+          <PublishPanel
+            batches={batches}
+            withTimes={toQuiz}
+            totalQuestions={draft.content.tool === "quiz" || draft.content.tool === "test" ? draft.content.questions.length : 0}
+            initial={{ batchIds: draft.batchIds }}
+            submitLabel={toQuiz ? "Publish" : "Share"}
+            onSubmit={async (v) => {
+              const res = await shareChatDraft(courseId, draft.id, v);
+              if (res.ok) onShared(v, res.assessmentId);
+              return res.ok ? { ok: true } : res;
+            }}
+            onCancel={() => setSharing(false)}
+          />
         </div>
       )}
 

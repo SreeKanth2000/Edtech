@@ -7,25 +7,22 @@ import { deleteAssessment, updateAssessment } from "../actions";
 
 const input = "rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
 
-/** Edit the title, quiz/test and audience of an assessment, or delete it. */
+/** Edit the title and quiz/test/assessment type, or delete it. Batches and times are set with Publish. */
 export function DetailsForm({
   courseId,
   assessmentId,
   initial,
-  batches,
   attempts,
 }: {
   courseId: string;
   assessmentId: string;
-  initial: { title: string; kind: AssessmentKind; batchId: string | null };
-  batches: { id: string; name: string }[];
+  initial: { title: string; kind: AssessmentKind };
   attempts: number;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(initial.title);
   const [kind, setKind] = useState(initial.kind);
-  const [batchId, setBatchId] = useState(initial.batchId ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "delete">("");
   const [isPending, startTransition] = useTransition();
@@ -34,7 +31,7 @@ export function DetailsForm({
     setError("");
     setBusy("save");
     startTransition(async () => {
-      const res = await updateAssessment(courseId, assessmentId, { title, kind, batchId: batchId || null });
+      const res = await updateAssessment(courseId, assessmentId, { title, kind });
       setBusy("");
       if (!res.ok) return setError(res.error);
       setOpen(false);
@@ -85,15 +82,6 @@ export function DetailsForm({
             {ASSESSMENT_KIND_LABEL[k]}
           </label>
         ))}
-      </div>
-      <div className="space-y-1">
-        <label className="text-sm font-medium">Class / batch</label>
-        <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className={`w-full ${input}`}>
-          <option value="">All batches of this course</option>
-          {batches.map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
-        </select>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex gap-3">

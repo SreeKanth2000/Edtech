@@ -11,9 +11,12 @@ export function CourseUploadForm({
   chapters,
   lessons = [],
   levels = [],
+  courses = [],
   storageReady,
 }: {
   courseId: string;
+  /** The uploader's other courses, to switch where the file goes (each opens its own Resources page). */
+  courses?: { id: string; title: string; href: string }[];
   chapters: { id: string; title: string }[];
   /** The course's lessons, so a file can sit under one lesson of its chapter. */
   lessons?: { id: string; title: string; chapterId: string }[];
@@ -101,10 +104,30 @@ export function CourseUploadForm({
         <span className="mt-1 text-xs text-muted">PDF, Word (.docx), PowerPoint (.pptx) or text, up to 50 MB</span>
       </label>
 
+      {courses.length > 1 && (
+        <Field label="Course" hint="Students in batches of this course see it once you share it.">
+          <select
+            className={inputClass}
+            name="course"
+            value={courseId}
+            onChange={(e) => {
+              const to = courses.find((c) => c.id === e.target.value);
+              if (to) router.push(to.href);
+            }}
+            disabled={busy}
+          >
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field label="Title">
         <input className={inputClass} name="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} disabled={busy} />
       </Field>
-      <Field label="Chapter" hint="Optional. Students find it under this chapter, and the assistant can work from one chapter's material.">
+      <Field label="Chapter" hint="Students find it under this chapter in Lessons, and the assistant can work from one chapter's material.">
         <select
           className={inputClass}
           name="chapter"
@@ -124,7 +147,7 @@ export function CourseUploadForm({
         </select>
       </Field>
       {chapterLessons.length > 0 && (
-        <Field label="Lesson" hint="Optional. Students see it right under this lesson.">
+        <Field label="Lesson" hint="Students see it inside this lesson's folder in Lessons.">
           <select className={inputClass} name="lesson" value={lessonId} onChange={(e) => setLessonId(e.target.value)} disabled={busy}>
             <option value="">Whole chapter</option>
             {chapterLessons.map((l) => (

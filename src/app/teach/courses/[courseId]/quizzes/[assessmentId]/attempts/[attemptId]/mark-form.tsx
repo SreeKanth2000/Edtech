@@ -60,7 +60,6 @@ export function MarkForm({
   const total = questions.reduce((n, q) => n + (Number(marks[q.id]) || 0), 0);
 
   const save = (publish: boolean) => {
-    if (publish && !published && !confirm("Publish this result? The student will see their mark, your comments and the answer key.")) return;
     setError("");
     setSaved("");
     const blank = questions.findIndex((q) => marks[q.id].trim() === "");
@@ -158,14 +157,18 @@ export function MarkForm({
         {error && <p className="text-sm text-red-600">{error}</p>}
         {saved && (
           <p className="text-sm text-brand-strong">
-            {saved === "published" ? "Saved and published: the student can now see their result." : "Saved as a draft: the student can't see it yet."}{" "}
+            {saved === "published"
+              ? published
+                ? "Saved: the student sees the updated marks."
+                : "Confirmed. The student sees their mark and feedback once the quiz closes for everyone, or when you release results."
+              : "Saved, not confirmed yet: the student can't see it."}{" "}
             <Link href="/teach/grading" className="font-semibold hover:underline">Back to the grading queue</Link>
           </p>
         )}
         <p className="text-xs text-muted">
           {published
-            ? "This result is published. Changes you save are shown to the student straight away."
-            : "The student sees nothing (marks, comments or answer key) until you publish."}
+            ? "This result has been released. Changes you save are shown to the student straight away."
+            : "The AI's marks are a suggestion: confirm them or change them. Students see their mark and feedback only after the quiz closes for everyone (or you release results), and never the answer key."}
         </p>
         <div className="flex flex-wrap gap-3">
           {published ? (
@@ -174,7 +177,7 @@ export function MarkForm({
               disabled={isPending || questions.length === 0}
               className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 hover:bg-brand/90 transition"
             >
-              {isPending ? "Saving…" : "Update published marks"}
+              {isPending ? "Saving…" : "Update released marks"}
             </button>
           ) : (
             <>
@@ -183,14 +186,14 @@ export function MarkForm({
                 disabled={isPending || questions.length === 0}
                 className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40 hover:bg-line/30 transition"
               >
-                {isPending ? "Saving…" : "Save draft"}
+                {isPending ? "Saving…" : "Save without confirming"}
               </button>
               <button
                 onClick={() => save(true)}
                 disabled={isPending || questions.length === 0}
                 className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 hover:bg-brand/90 transition"
               >
-                Save &amp; publish to student
+                Confirm marks
               </button>
             </>
           )}

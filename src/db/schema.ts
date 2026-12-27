@@ -906,8 +906,53 @@ export const assessments = sqliteTable(
     createdBy: text("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     publishedAt: ts("published_at"),
+    /** Students can start it from opensAt and must submit by closesAt (set when publishing). */
+    opensAt: ts("opens_at"),
+    closesAt: ts("closes_at"),
+    /** Optional: minutes from when a student starts (capped by closesAt). */
+    timeLimitMinutes: integer("time_limit_minutes"),
+    /** Optional: each student gets this many questions, drawn at random from the whole set. */
+    questionsPerStudent: integer("questions_per_student"),
+    /** Set when the teacher clicks "Release results" before the quiz closes. */
+    resultsReleasedAt: ts("results_released_at"),
   },
   (t) => [index("assessments_course_chapter_idx").on(t.courseId, t.chapterId)],
+);
+
+/** The batches a published quiz, test or assessment is for (one or more, chosen when publishing). */
+export const assessmentBatches = sqliteTable(
+  "assessment_batches",
+  {
+    assessmentId: text("assessment_id")
+      .notNull()
+      .references(() => assessments.id, { onDelete: "cascade" }),
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => batches.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.assessmentId, t.batchId] }), index("assessment_batches_batch_idx").on(t.batchId)],
+);
+
+/**
+ * One student's own paper: made when they start, with their question set and order and each
+ * question's option order (shuffled per student), and the time they must submit by.
+ */
+export const assessmentPapers = sqliteTable(
+  "assessment_papers",
+  {
+    id: id(),
+    assessmentId: text("assessment_id")
+      .notNull()
+      .references(() => assessments.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    questionIds: json<string[]>("question_ids").notNull(),
+    optionOrder: json<Record<string, string[]>>("option_order").notNull().default({}),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).default(nowMs).notNull(),
+    deadlineAt: ts("deadline_at"),
+  },
+  (t) => [uniqueIndex("assessment_papers_one").on(t.assessmentId, t.studentId)],
 );
 
 export const assessmentQuestions = sqliteTable(
@@ -1214,6 +1259,34 @@ export type AiSource = {
  * and flashcards reach students only once published, quizzes and tests only
  * once saved to the quiz builder and published there.
  */
+/** When someone last looked at something, for the "new" counts on badges (key e.g. "doubts", "course:<id>:resources"). */
+export const seenMarks = sqliteTable(
+  "seen_marks",
+  {
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    seenAt: integer("seen_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.profileId, t.key] })],
+);
+
+/** Each time an admin filled a course's chapters and lessons from its textbooks. */
+export const outlineImports = sqliteTable("outline_imports", {
+  id: id(),
+  courseId: text("course_id")
+    .notNull()
+    .references(() => courses.id, { onDelete: "cascade" }),
+  resourceId: text("resource_id").references(() => courseResources.id, { onDelete: "set null" }),
+  bookTitle: text("book_title").notNull(),
+  method: text("method", { enum: ["contents", "ai"] }).notNull(),
+  chaptersAdded: integer("chapters_added").notNull().default(0),
+  lessonsAdded: integer("lessons_added").notNull().default(0),
+  ranBy: text("ran_by").references(() => profiles.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
 export const aiDrafts = sqliteTable(
   "ai_drafts",
   {
@@ -1415,3 +1488,17 @@ export const bankImports = sqliteTable("bank_imports", {
   createdAt: createdAt(),
   finishedAt: ts("finished_at"),
 });
+
+/** The batches a published note or flashcard set is for (one or more, or none = the whole course). */
+export const aiDraftBatches = sqliteTable(
+  "ai_draft_batches",
+  {
+    draftId: text("draft_id")
+      .notNull()
+      .references(() => aiDrafts.id, { onDelete: "cascade" }),
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => batches.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.draftId, t.batchId] }), index("ai_draft_batches_batch_idx").on(t.batchId)],
+);

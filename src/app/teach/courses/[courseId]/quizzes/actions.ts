@@ -14,6 +14,9 @@ import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
 import { t, type Db } from "@/db";
 import { canGradeStudent } from "@/lib/permissions";
 import { myStudentIds } from "@/lib/data/batches";
+import { publishAssessmentTo } from "@/lib/data/publish";
+import { releaseDueResults } from "@/lib/data/assessments";
+import { resultsDue, type PublishInput } from "@/lib/quiz-window";
 import { defaultAssessmentTitle, isAssessmentKind, type AssessmentKind } from "@/lib/assessment-kinds";
 import { errorMessage, loadLessons, teacherForCourse, UserError } from "@/lib/teaching/access";
 
@@ -216,34 +219,47 @@ export async function deleteQuestion(courseId: string, assessmentId: string, que
   }
 }
 
-export async function setAssessmentStatus(courseId: string, assessmentId: string, status: "draft" | "published"): Promise<Result> {
+/** Back to draft: students no longer see it (attempts already made stay). Publishing goes through publishAssessment. */
+export async function setAssessmentStatus(courseId: string, assessmentId: string, status: "draft"): Promise<Result> {
   try {
     const { db } = await loadAssessment(courseId, assessmentId);
-    if (status === "published") {
-      const [n] = await db.select({ n: count() }).from(Q).where(eq(Q.assessmentId, assessmentId));
-      if (!n?.n) return { ok: false, error: "Add at least one question before publishing." };
-    }
-    if (status !== "published" && status !== "draft") return { ok: false, error: "Unknown status." };
-    await db.update(A).set({ status, publishedAt: status === "published" ? new Date() : null }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
+    if (status !== "draft") return { ok: false, error: "Choose batches and times to publish." };
+    await db.update(A).set({ status, publishedAt: null }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
+    await db.delete(t.assessmentBatches).where(eq(t.assessmentBatches.assessmentId, assessmentId));
     revalidatePath(path(courseId, assessmentId));
+    revalidatePath(`/teach/courses/${courseId}/quizzes`);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }
 }
 
-/** Title, quiz/test and who it is for. */
+/** Publish to the chosen batches, open from/until the chosen times, with an optional time limit and pool. */
+export async function publishAssessment(courseId: string, assessmentId: string, input: PublishInput): Promise<Result> {
+  try {
+    const { db, actor } = await loadAssessment(courseId, assessmentId);
+    const res = await publishAssessmentTo(db, actor, courseId, assessmentId, input);
+    if (!res.ok) return res;
+    revalidatePath(path(courseId, assessmentId));
+    revalidatePath(`/teach/courses/${courseId}/quizzes`);
+    revalidatePath("/learn", "layout");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** Title and quiz/test/assessment type (batches and times are chosen with Publish). */
 export async function updateAssessment(
   courseId: string,
   assessmentId: string,
-  input: { title: string; kind: AssessmentKind; batchId: string | null },
+  input: { title: string; kind: AssessmentKind },
 ): Promise<Result> {
   try {
     const { db } = await loadAssessment(courseId, assessmentId);
     if (!input.title.trim()) return { ok: false, error: "Give the assessment a title." };
     if (!isAssessmentKind(input.kind)) return { ok: false, error: "Choose quiz, test or assessment." };
-    const batchId = await checkBatch(db, courseId, input.batchId);
-    await db.update(A).set({ title: input.title.trim().slice(0, 200), kind: input.kind, batchId }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
+    await db.update(A).set({ title: input.title.trim().slice(0, 200), kind: input.kind }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
     revalidatePath(path(courseId, assessmentId));
     revalidatePath(`/teach/courses/${courseId}/quizzes`);
     return { ok: true };
@@ -265,8 +281,9 @@ export async function deleteAssessment(courseId: string, assessmentId: string): 
 }
 
 /**
- * Saves a teacher's marks and comments for one attempt; with publish, the
- * student can then see their mark, the comments and the answer key.
+ * Saves a teacher's marks and comments for one attempt. With publish ("Confirm marks"), the marks
+ * are confirmed: the student sees them once the quiz has closed for everyone (or results are
+ * released), straight away if that has already happened. Never the answer key.
  * loadAssessment checks the teacher teaches this course; each question's
  * marks must be within its maximum.
  */
@@ -316,10 +333,14 @@ export async function gradeAttempt(
       gradedBy: user.id,
       gradedAt: new Date(),
     };
+    // Saved without confirming: kept as the teacher's draft marks (not counted as confirmed).
+    const confirmed = publish ? values : { ...values, gradedBy: null };
+    const times = await db.select({ status: A.status, opensAt: A.opensAt, closesAt: A.closesAt, resultsReleasedAt: A.resultsReleasedAt }).from(A).where(eq(A.id, assessmentId)).get();
+    const releaseNow = publish && times && resultsDue(times, new Date()) ? new Date() : null;
     await db
       .insert(G)
-      .values({ attemptId, ...values, publishedAt: publish ? new Date() : null })
-      .onConflictDoUpdate({ target: G.attemptId, set: publish ? { ...values, publishedAt: new Date() } : values });
+      .values({ attemptId, ...confirmed, publishedAt: releaseNow })
+      .onConflictDoUpdate({ target: G.attemptId, set: { ...confirmed, publishedAt: releaseNow } });
     revalidatePath(`${path(courseId, assessmentId)}/attempts/${attemptId}`);
     revalidatePath(path(courseId, assessmentId));
     revalidatePath("/teach/grading");
@@ -331,27 +352,33 @@ export async function gradeAttempt(
   }
 }
 
-/** Publishes every marked attempt of this assessment, from this teacher's batches, that isn't published yet. */
-export async function publishResults(courseId: string, assessmentId: string): Promise<Result<{ count: number }>> {
+/**
+ * "Release results": confirms the marks of this teacher's students that are still waiting (as the
+ * AI marked them) and releases this quiz's results to students now, before it closes.
+ */
+export async function releaseResults(courseId: string, assessmentId: string): Promise<Result<{ count: number }>> {
   try {
     const { db, user } = await loadAssessment(courseId, assessmentId);
     const G = t.attemptGrades;
-    // Only this teacher's own batches' students.
     const mine = await myStudentIds(db, user.id, courseId);
     const ids = mine.length
-      ? await db
-          .select({ id: t.assessmentAttempts.id })
-          .from(t.assessmentAttempts)
-          .where(and(eq(t.assessmentAttempts.assessmentId, assessmentId), inArray(t.assessmentAttempts.studentId, mine)))
+      ? (
+          await db
+            .select({ id: t.assessmentAttempts.id })
+            .from(t.assessmentAttempts)
+            .where(and(eq(t.assessmentAttempts.assessmentId, assessmentId), inArray(t.assessmentAttempts.studentId, mine)))
+        ).map((r) => r.id)
       : [];
-    const data = ids.length
-      ? (await db.update(G).set({ publishedAt: new Date() }).where(and(inArray(G.attemptId, ids.map((r) => r.id)), isNull(G.publishedAt))).returning({ id: G.attemptId })).length
-      : 0;
+    const now = new Date();
+    if (ids.length) await db.update(G).set({ gradedBy: user.id }).where(and(inArray(G.attemptId, ids), isNull(G.gradedBy)));
+    await db.update(A).set({ resultsReleasedAt: now }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
+    await releaseDueResults(db, now, assessmentId);
+    const [released] = ids.length ? await db.select({ n: count() }).from(G).where(and(inArray(G.attemptId, ids), eq(G.publishedAt, now))) : [{ n: 0 }];
     revalidatePath(path(courseId, assessmentId));
     revalidatePath("/teach/grading");
     revalidatePath("/teach");
     revalidatePath("/learn", "layout");
-    return { ok: true, count: Number(data ?? 0) };
+    return { ok: true, count: Number(released?.n ?? 0) };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }

@@ -145,7 +145,6 @@ export function ChatWorkspace({
   initialMessages,
   initialSuggestions,
   batches,
-  canShareAll,
   status,
   prefill,
 }: {
@@ -156,7 +155,6 @@ export function ChatWorkspace({
   initialMessages: ChatMessageView[];
   initialSuggestions: Suggestion[];
   batches: { id: string; name: string }[];
-  canShareAll: boolean;
   /** AI requests left, or why results are being built without AI. */
   status: { tone: "ok" | "warn"; text: string; link?: { href: string; label: string } };
   prefill: { prompt: string; scope: ChatScope | null };
@@ -333,7 +331,6 @@ export function ChatWorkspace({
                 message={m}
                 chapters={chapters}
                 batches={batches}
-                canShareAll={canShareAll}
                 animate={fresh.has(m.id)}
                 busy={busy}
                 onRegenerate={regenerate}

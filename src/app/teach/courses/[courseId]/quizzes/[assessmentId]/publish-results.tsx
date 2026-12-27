@@ -2,22 +2,38 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { publishResults } from "../actions";
+import { releaseResults } from "../actions";
 
-/** Publishes every marked result of this assessment that students can't see yet. */
-export function PublishResults({ courseId, assessmentId, ready }: { courseId: string; assessmentId: string; ready: number }) {
+/**
+ * "Release results": students see their scores and feedback now instead of when the quiz closes.
+ * Marks the teacher hasn't confirmed yet are released as the AI marked them.
+ */
+export function PublishResults({
+  courseId,
+  assessmentId,
+  submitted,
+  unconfirmed,
+  released,
+}: {
+  courseId: string;
+  assessmentId: string;
+  submitted: number;
+  unconfirmed: number;
+  released: boolean;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
 
-  if (ready === 0 && !message) return null;
+  if (submitted === 0 && !message) return null;
 
-  const publish = () => {
-    if (!confirm(`Publish ${ready} marked result${ready === 1 ? "" : "s"}? Those students will see their marks, your comments and the answer key.`)) return;
+  const release = () => {
+    const warn = unconfirmed > 0 ? ` ${unconfirmed} result${unconfirmed === 1 ? " hasn't" : "s haven't"} been confirmed yet and will be released as the AI marked ${unconfirmed === 1 ? "it" : "them"}.` : "";
+    if (!confirm(`Release results now? Students see their scores and feedback (never the answer key).${warn}`)) return;
     setMessage("");
     startTransition(async () => {
-      const res = await publishResults(courseId, assessmentId);
-      setMessage(res.ok ? `Published ${res.count} result${res.count === 1 ? "" : "s"}.` : res.error);
+      const res = await releaseResults(courseId, assessmentId);
+      setMessage(res.ok ? `Released ${res.count} result${res.count === 1 ? "" : "s"}.` : res.error);
       router.refresh();
     });
   };
@@ -25,13 +41,15 @@ export function PublishResults({ courseId, assessmentId, ready }: { courseId: st
   return (
     <div className="flex flex-wrap items-center gap-3">
       {message && <p className="text-sm text-muted">{message}</p>}
-      {ready > 0 && (
+      {released ? (
+        <span className="text-sm text-muted">Results released</span>
+      ) : (
         <button
-          onClick={publish}
+          onClick={release}
           disabled={isPending}
-          className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 hover:bg-brand/90 transition"
+          className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-[background-color,scale] duration-[var(--dur-ui)] hover:bg-brand/90 active:scale-[0.97] disabled:opacity-40"
         >
-          {isPending ? "Publishing…" : `Publish ${ready} marked result${ready === 1 ? "" : "s"}`}
+          {isPending ? "Releasing…" : "Release results"}
         </button>
       )}
     </div>

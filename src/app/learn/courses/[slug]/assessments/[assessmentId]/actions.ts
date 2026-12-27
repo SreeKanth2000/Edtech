@@ -7,7 +7,7 @@ import { publishAutoGrade, runAiReview } from "@/lib/attempt-review";
 import { requireRole } from "@/lib/auth";
 import { verifyUploads } from "@/lib/student-uploads";
 import { getDb } from "@/db";
-import { SubmitError, submitAttempt } from "@/lib/data/assessments";
+import { SubmitError, startPaper, submitAttempt } from "@/lib/data/assessments";
 
 /**
  * Submits the student's one attempt. Auto-marking happens on the server
@@ -54,6 +54,21 @@ export async function submitAssessment(
     revalidatePath("/learn/assignments");
     after(() => runAiReview(attemptId));
     return { ok: true, warning };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error(err);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/** Starts the student's timed paper: their clock runs from now (never past the close time). */
+export async function beginPaper(slug: string, assessmentId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const user = await requireRole("student");
+    const paper = await startPaper(getDb(), { id: user.id, role: user.role }, assessmentId);
+    if (!paper) return { ok: false, error: "This quiz isn't open for you right now." };
+    revalidatePath(`/learn/courses/${slug}/assessments/${assessmentId}`);
+    return { ok: true };
   } catch (err) {
     unstable_rethrow(err);
     console.error(err);

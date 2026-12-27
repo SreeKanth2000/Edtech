@@ -9,12 +9,17 @@ import { kindLabel } from "@/lib/assessment-kinds";
 
 export const metadata: Metadata = { title: "Assignments" };
 
+type Overview = Awaited<ReturnType<typeof studentAssessmentOverview>>[number];
+/** Open and not done first, then upcoming, then submitted and graded. */
+const rank = (p: Overview) => (!p.submittedAt && p.state === "open" ? 0 : !p.submittedAt && p.state === "upcoming" ? 1 : p.submittedAt && !p.grade ? 2 : 3);
+const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+
 const DESCRIPTION = "Quizzes, tests, assessments and assignments from your teachers, with your grades and feedback.";
 
 export default async function AssignmentsPage() {
   const user = await requireRole("student");
   const db = getDb();
-  const papers = await studentAssessmentOverview(db, user.id);
+  const papers = (await studentAssessmentOverview(db, user.id)).sort((a, b) => rank(a) - rank(b));
   const graded = papers.filter((p) => p.grade);
   const average = graded.length ? Math.round((graded.reduce((n, p) => n + (p.grade!.max ? p.grade!.score / p.grade!.max : 0), 0) / graded.length) * 100) : null;
   const paperList = <PaperList papers={papers} average={average} />;
@@ -167,11 +172,24 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
                       <p className="text-xs text-muted">{p.grade.byTeacher ? "Checked by your teacher" : "Marked by AI"}</p>
                     </>
                   ) : p.submittedAt ? (
-                    <span className="text-xs font-semibold text-amber-600">Submitted · being marked</span>
+                    <>
+                      <span className="text-xs font-semibold text-amber-600">Submitted</span>
+                      <p className="text-xs text-muted">{p.closesAt && p.state !== "closed" ? `Results after ${when(p.closesAt)}` : "Results soon"}</p>
+                    </>
+                  ) : p.state === "upcoming" ? (
+                    <span className="text-xs font-semibold text-muted">Opens {when(p.opensAt)}</span>
+                  ) : p.state === "closed" ? (
+                    <span className="text-xs font-semibold text-muted">Closed · not submitted</span>
                   ) : (
-                    <Link href={href} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-[scale] duration-[var(--dur-ui)] active:scale-95">
-                      Start {kindLabel(p.kind).toLowerCase()}
-                    </Link>
+                    <>
+                      <Link href={href} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-[scale] duration-[var(--dur-ui)] active:scale-95">
+                        Start {kindLabel(p.kind).toLowerCase()}
+                      </Link>
+                      <p className="mt-1.5 text-xs text-muted">
+                        {p.closesAt ? `Closes ${when(p.closesAt)}` : "Open"}
+                        {p.timeLimitMinutes ? ` · ${p.timeLimitMinutes} min` : ""}
+                      </p>
+                    </>
                   )}
                 </div>
               </div>

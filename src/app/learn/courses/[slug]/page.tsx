@@ -3,7 +3,7 @@ import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app-shell";
 import { requireRole } from "@/lib/auth";
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getCatalogue } from "@/lib/programmes";
@@ -15,6 +15,7 @@ import { CATEGORY, isCategory } from "@/lib/resources/categories";
 import { levelLabel } from "@/lib/resources/tag-options";
 import { kindLabel } from "@/lib/assessment-kinds";
 import { studentAssessments, studentAttemptsWithPublishedGrades } from "@/lib/data/assessments";
+import { markSeen } from "@/lib/data/badges";
 
 export const metadata: Metadata = { title: "Course" };
 
@@ -50,6 +51,8 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   // Any status: with free enrolment students can join a course still being prepared.
   // Not enrolled (or expired) → 404, so nothing about the course leaks.
   if (!(await isEnrolled(db, { id: user.id, role: user.role }, course.id))) notFound();
+  // Opening the course clears its "new resources" badge on the dashboard.
+  await markSeen(db, user.id, `course:${course.id}`);
   const teacher = alias(t.profiles, "teacher");
   const mine = await db
     .select({ batch: t.batches.name, teacher: teacher.fullName })
@@ -98,7 +101,14 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
           eq(t.aiDrafts.courseId, course.id),
           eq(t.aiDrafts.status, "published"),
           inArray(t.aiDrafts.tool, ["notes", "flashcards"]),
-          or(isNull(t.aiDrafts.batchId), eq(t.aiDrafts.batchId, t.enrolments.batchId)),
+          // Shared with this student's batch (older shares: one batch_id, or the whole course).
+          or(
+            sql`exists (select 1 from ai_draft_batches x where x.draft_id = ${t.aiDrafts.id} and x.batch_id = ${t.enrolments.batchId})`,
+            and(
+              sql`not exists (select 1 from ai_draft_batches x where x.draft_id = ${t.aiDrafts.id})`,
+              or(isNull(t.aiDrafts.batchId), eq(t.aiDrafts.batchId, t.enrolments.batchId)),
+            ),
+          ),
         ),
       )
       .orderBy(desc(t.aiDrafts.publishedAt)),

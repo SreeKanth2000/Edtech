@@ -13,6 +13,7 @@ import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { ExploreCard } from "./explore/course-card";
 import { EnrolledNotice } from "./courses/enrolled-notice";
+import { newResourcesByCourse } from "@/lib/data/badges";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -78,6 +79,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   const totals = [...progress.values()].reduce((a, p) => ({ total: a.total + p.total, done: a.done + p.done }), { total: 0, done: 0 });
   const overall = totals.total ? totals.done / totals.total : 0;
   const mine = new Set(courses.map((c) => c.id));
+  const fresh = await newResourcesByCourse(db, user.id, courseIds);
   // Every published course; ones the student is enrolled in are marked.
   const explore = (published as OpenCourse[]).slice(0, 6);
   const joined = enrolled ? courses.find((c) => c.slug === enrolled) : undefined;
@@ -118,7 +120,14 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
                   className="lift group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-brand-strong">{courseContext(cat, c) || c.subject}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-brand-strong">
+                      {courseContext(cat, c) || c.subject}
+                      {fresh.get(c.id) ? (
+                        <span className="rounded-full bg-coral/25 px-1.5 font-semibold text-ink tabular-nums">
+                          {fresh.get(c.id)} new resource{fresh.get(c.id) === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                    </p>
                     <ViewTransition name={`course-${c.slug}`} share="morph" default="none">
                       <p className="mt-1 w-fit font-semibold">{c.title}</p>
                     </ViewTransition>

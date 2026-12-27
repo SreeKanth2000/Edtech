@@ -117,7 +117,7 @@ export async function teacherRoster(db: Db, teacherId: string, courseId: string)
           .from(t.assessmentAttempts)
           .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
           .leftJoin(t.attemptGrades, eq(t.attemptGrades.attemptId, t.assessmentAttempts.id))
-          .where(and(eq(t.assessments.courseId, courseId), isNull(t.attemptGrades.publishedAt), sql`exists ${myEnrolment(t.assessmentAttempts.studentId)}`))
+          .where(and(eq(t.assessments.courseId, courseId), isNull(t.attemptGrades.gradedBy), sql`exists ${myEnrolment(t.assessmentAttempts.studentId)}`))
           .groupBy(t.assessmentAttempts.studentId),
       ]);
 

@@ -20,8 +20,9 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
   const filtered = courseIds.length === 1 && allCourseIds.length > 1;
   const studentProfile = alias(T.profiles, "student_profile");
 
-  // Only this teacher's own students (their batches): ungraded assignment
-  // submissions, and test/quiz attempts whose result isn't published yet.
+  // Only this teacher's own students (their batches): ungraded assignment submissions, and every
+  // quiz/test attempt the teacher hasn't confirmed yet, AI-marked ones included (results reach
+  // students only after the teacher confirms them).
   const [subRows, attemptRows] = courseIds.length
     ? await Promise.all([
         db
@@ -60,16 +61,20 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
             batch_name: T.batches.name,
             student_name: studentProfile.fullName,
             published_at: T.attemptGrades.publishedAt,
+            final_score: T.attemptGrades.finalScore,
+            final_max: T.attemptGrades.finalMax,
             review_status: T.attemptAiReviews.status,
+            review_summary: T.attemptAiReviews.summary,
           })
           .from(T.assessmentAttempts)
           .innerJoin(T.assessments, eq(T.assessments.id, T.assessmentAttempts.assessmentId))
           .innerJoin(T.courses, eq(T.courses.id, T.assessments.courseId))
-          .leftJoin(T.batches, eq(T.batches.id, T.assessments.batchId))
+          .leftJoin(T.enrolments, and(eq(T.enrolments.studentId, T.assessmentAttempts.studentId), eq(T.enrolments.courseId, T.assessments.courseId)))
+          .leftJoin(T.batches, eq(T.batches.id, T.enrolments.batchId))
           .innerJoin(studentProfile, eq(studentProfile.id, T.assessmentAttempts.studentId))
           .leftJoin(T.attemptGrades, eq(T.attemptGrades.attemptId, T.assessmentAttempts.id))
           .leftJoin(T.attemptAiReviews, eq(T.attemptAiReviews.attemptId, T.assessmentAttempts.id))
-          .where(and(inArray(T.assessments.courseId, courseIds), isNull(T.attemptGrades.publishedAt), taughtBy(db, user.id, T.assessmentAttempts.studentId, T.assessments.courseId)))
+          .where(and(inArray(T.assessments.courseId, courseIds), isNull(T.attemptGrades.gradedBy), taughtBy(db, user.id, T.assessmentAttempts.studentId, T.assessments.courseId)))
           .orderBy(asc(T.assessmentAttempts.submittedAt)),
       ])
     : [[], []];
@@ -90,7 +95,8 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
     assessment: { id: r.a_id, title: r.a_title, kind: r.a_kind, course_id: r.course_id, course: { title: r.course_title }, batch: r.batch_name ? { name: r.batch_name } : null },
     student: { profile: { full_name: r.student_name } },
     assessment_attempt_files: [{ count: pagesBy.get(r.id) ?? 0 }],
-    grade: { published_at: null as string | null },
+    ai: r.final_max != null ? { score: Number(r.final_score), max: Number(r.final_max) } : r.score != null && r.max_score ? { score: Number(r.score), max: Number(r.max_score) } : null,
+    feedback: r.review_summary,
     review: r.review_status ? { status: r.review_status } : null,
   }));
   const mine = subRows.map((r) => ({
@@ -109,7 +115,7 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Grading queue"
-        description={`${toMark.length} test${toMark.length === 1 ? "" : "s"} to mark · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"} from your students`}
+        description={`${toMark.length} quiz and test attempt${toMark.length === 1 ? "" : "s"} to confirm · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"} from your students`}
       />
       {filtered && (
         <p className="-mt-5 mb-6 text-sm">
@@ -119,7 +125,7 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
 
       <h2 className="mb-3 font-semibold">Tests and quizzes to mark</h2>
       {toMark.length === 0 ? (
-        <p className="mb-10 text-sm text-muted">No tests waiting to be marked or published.</p>
+        <p className="mb-10 text-sm text-muted">No quiz or test attempts waiting for you to confirm.</p>
       ) : (
         <ul className="mb-10 divide-y divide-line rounded-2xl border border-line bg-surface">
           {toMark.map((t) => {
@@ -129,15 +135,12 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
             const student = one(t.student as { profile: unknown } | { profile: unknown }[] | null);
             const profile = one(student?.profile as { full_name: string } | { full_name: string }[] | null);
             const pages = one(t.assessment_attempt_files as { count: number }[] | null)?.count ?? 0;
-            const grade = one(t.grade as { published_at: string | null } | { published_at: string | null }[] | null);
             const review = one(t.review as { status: string } | { status: string }[] | null);
-            const state = grade
-              ? "Marked · publish →"
-              : review?.status === "done"
-                ? "AI reviewed · mark →"
-                : review?.status === "running" || review?.status === "pending"
-                  ? "AI reviewing… →"
-                  : "Mark →";
+            const state = t.ai
+              ? "Confirm or change →"
+              : review?.status === "running" || review?.status === "pending"
+                ? "AI marking… →"
+                : "Mark →";
             return (
               <li key={t.id}>
                 <Link
@@ -147,10 +150,16 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
                   <div className="min-w-0">
                     <p className="font-semibold">{profile?.full_name || "Student"}</p>
                     <p className="text-xs text-muted">
-                      {course?.title ?? "Course"} › {a.title} · {batch?.name ?? "All students"} · submitted{" "}
+                      {course?.title ?? "Course"} › {a.title} · {batch?.name ?? "No batch yet"} · submitted{" "}
                       {new Date(t.submitted_at).toLocaleDateString()}
                       {pages > 0 ? ` · ${pages} handwritten page${pages === 1 ? "" : "s"}` : ""}
                     </p>
+                    {t.ai && (
+                      <p className="mt-1 text-sm">
+                        <span className="font-semibold tabular-nums">AI score {t.ai.score} / {t.ai.max}</span>
+                        {t.feedback && <span className="text-muted"> · {t.feedback}</span>}
+                      </p>
+                    )}
                   </div>
                   <span className="text-sm font-semibold text-brand-strong">{state}</span>
                 </Link>
