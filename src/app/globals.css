@@ -1055,3 +1055,49 @@ html.has-custom-cursor .custom-cursor {
     repeating-linear-gradient(45deg, rgb(255 255 255 / 0.18) 0 8px, transparent 8px 16px),
     linear-gradient(135deg, var(--brand), #7ac8ff);
 }
+
+/* ── Brain Arena: head-to-head ──────────────────────────────────────────── */
+/* Tug of war: the flag slides with each pull. */
+.arena-tug-flag {
+  transition: transform 360ms var(--ease-out);
+}
+/* Buzzer: a chunky press that sinks into its shadow. */
+.arena-buzzer {
+  transition: transform var(--dur-press) var(--ease-out), box-shadow var(--dur-press) var(--ease-out);
+}
+.arena-buzzer:active {
+  transform: translateY(6px);
+  box-shadow: 0 2px 0 #c94a3f;
+}
+/* Connect four: a counter falls from the top of its column and settles. */
+.arena-c4-drop {
+  animation: arena-c4-drop calc(140ms + var(--rows, 6) * 45ms) cubic-bezier(0.5, 0, 0.75, 0) both, arena-c4-settle 220ms var(--ease-out) calc(140ms + var(--rows, 6) * 45ms) both;
+}
+@keyframes arena-c4-drop {
+  from {
+    transform: translateY(calc(var(--rows, 6) * -118%));
+  }
+}
+@keyframes arena-c4-settle {
+  40% {
+    transform: translateY(-8%) scaleY(0.94);
+  }
+}
+/* Spin the wheel: a long ease-out spin, like a real wheel losing speed. */
+.arena-wheel {
+  transition: transform 2600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .arena-tug-flag,
+  .arena-wheel {
+    transition-duration: 150ms;
+  }
+  .arena-c4-drop {
+    animation: arena-fade 160ms ease-out both;
+  }
+}
+@keyframes arena-fade {
+  from {
+    opacity: 0;
+  }
+}

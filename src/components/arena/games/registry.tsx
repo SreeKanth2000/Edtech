@@ -25,4 +25,10 @@ export const GAME_COMPONENTS: Record<string, ComponentType<GameProps>> = {
   "word-search": load(() => import("./word-search")),
   "crossword": load(() => import("./crossword")),
   "definition-bingo": load(() => import("./definition-bingo")),
+  "tug-of-war": load(() => import("./tug-of-war")),
+  "buzzer-battle": load(() => import("./buzzer-battle")),
+  "quiz-board": load(() => import("./quiz-board")),
+  "connect-four": load(() => import("./connect-four")),
+  "spin-the-wheel": load(() => import("./spin-the-wheel")),
+  "answer-auction": load(() => import("./answer-auction")),
 };

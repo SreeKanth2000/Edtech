@@ -1,4 +1,5 @@
 /** Games with a finished component (see src/components/arena/games/registry.tsx). Cabinets only open these. */
 export const PLAYABLE = new Set<string>(["speed-round", "daily-challenge",
   "survival", "tf-blitz", "flashcard-match", "memory-flip", "odd-one-out", "fill-the-gap", "word-scramble", "term-hangman", "word-search", "crossword", "definition-bingo",
+  "tug-of-war", "buzzer-battle", "quiz-board", "connect-four", "spin-the-wheel", "answer-auction",
 ]);
