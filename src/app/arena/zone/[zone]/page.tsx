@@ -6,7 +6,10 @@ import { isSubject, LEVEL_LABEL, LEVELS, SUBJECT_LABEL } from "@/lib/arena/conte
 import { playerDefaults, topicCounts } from "@/lib/arena/data";
 import { GAMES, GROUP_LABEL, GROUPS } from "@/lib/arena/games";
 import { PLAYABLE } from "@/lib/arena/playable";
-import { readPlayParams } from "@/lib/arena/params";
+import { playHref, readPlayParams } from "@/lib/arena/params";
+import { isMastered } from "@/lib/arena/progress";
+import Link from "next/link";
+import { Glyph } from "@/components/arena/icons";
 import { Cabinets } from "@/components/arena/cabinets";
 import { IslandArt } from "@/components/arena/world-map";
 
@@ -23,10 +26,18 @@ export default async function ZonePage({ params, searchParams }: { params: Promi
   const db = getDb();
   const sp = await searchParams;
   const p = readPlayParams({ ...sp, subject: zone }, await playerDefaults(db, user.id));
-  const [topics, stats] = await Promise.all([
+  const [topics, stats, topicStats] = await Promise.all([
     topicCounts(db, zone, p.level),
     db.select().from(t.arenaGameStats).where(and(eq(t.arenaGameStats.playerId, user.id))),
+    db.select().from(t.arenaTopicStats).where(eq(t.arenaTopicStats.playerId, user.id)),
   ]);
+  const byTopic = new Map(topicStats.map((x) => [x.topic, x]));
+  const bossMin = GAMES.find((g) => g.id === "boss-battle")?.minItems ?? 12;
+  // End-of-unit bosses: one per unit with enough questions to fight.
+  const bosses = topics.filter((x) => x.count >= bossMin).map((x) => {
+    const st = byTopic.get(x.id);
+    return { ...x, correct: st?.correct ?? 0, total: st?.total ?? 0, crowned: st ? isMastered(st.correct, st.total) : false };
+  });
   const best = Object.fromEntries(stats.map((s) => [s.gameId, s.bestScore]));
   const z = ZONE[zone];
   const games = GAMES.filter((g) => !g.hidden && g.subjects.includes(zone)).map((g) => ({
@@ -64,6 +75,29 @@ export default async function ZonePage({ params, searchParams }: { params: Promi
         groups={GROUPS.map((g) => ({ id: g, label: GROUP_LABEL[g] }))}
         initialTopic={p.topic}
       />
+      {bosses.length > 0 && (
+        <section className="mt-12" aria-labelledby="boss-levels">
+          <h2 id="boss-levels" className="font-display text-2xl text-ink">
+            Boss levels
+          </h2>
+          <p className="text-sm text-muted">Every unit ends with a boss. Beat one to earn the Boss slayer badge; master the unit to wear its crown.</p>
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {bosses.map((b) => (
+              <li key={b.id}>
+                <Link href={playHref("boss-battle", { subject: zone, level: p.level, topic: b.id, mode: "boss" })} className="arena-panel lift flex items-center gap-3 p-4">
+                  <span className={`grid size-12 shrink-0 place-items-center rounded-2xl ${b.crowned ? "arena-medal text-ink" : "bg-coral/15 text-coral"}`}>
+                    <Glyph name={b.crowned ? "crown" : "dragon"} size={24} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block font-display text-lg leading-tight text-ink">{b.title}</span>
+                    <span className="block text-sm text-muted tabular-nums">{b.total ? `${b.correct} of ${b.total} right so far${b.crowned ? " · crowned" : ""}` : "Not tried yet"}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
