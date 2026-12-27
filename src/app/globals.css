@@ -1134,3 +1134,29 @@ html.has-custom-cursor .custom-cursor {
   0%, 60% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* ── Brain Arena: thinking games ── */
+/* A curve sliding to its new place, a meter filling, the scales tipping, the racer moving: state changes, retargetable. */
+.arena-curve-shift { transition: transform 420ms var(--ease-out); }
+.arena-meter { transition: transform 520ms var(--ease-out); }
+.arena-scale { transition: transform 480ms var(--ease-pop); }
+.arena-racer { transition: transform 600ms var(--ease-out); }
+/* A placed step or sorted card settles in. */
+.arena-place { animation: arena-place 260ms var(--ease-pop) both; }
+@keyframes arena-place { from { opacity: 0; transform: scale(0.94); } }
+/* Equilibrium candidates: a calm target that grows under a fine pointer or keyboard focus. */
+.arena-dot circle { transition: transform 160ms var(--ease-out); transform-box: fill-box; transform-origin: center; }
+@media (hover: hover) and (pointer: fine) { .arena-dot:hover circle { transform: scale(1.35); } }
+.arena-dot:focus-visible { outline: none; }
+.arena-dot:focus-visible circle { transform: scale(1.35); stroke: var(--color-brand); stroke-width: 3; }
+/* A correct chain sends a ripple through the panel; a wrong call wobbles. */
+.arena-ripple { animation: arena-ripple 520ms var(--ease-out); }
+@keyframes arena-ripple { 30% { transform: scale(1.012); } }
+.arena-wobble { animation: arena-wobble 380ms var(--ease-out); transform-box: fill-box; transform-origin: center; }
+@keyframes arena-wobble { 25% { transform: rotate(-4deg); } 60% { transform: rotate(3deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .arena-curve-shift, .arena-meter, .arena-scale, .arena-racer { transition-duration: 1ms; }
+  .arena-place { animation-name: arena-fade; }
+  .arena-ripple, .arena-wobble { animation: none; }
+}

@@ -88,7 +88,16 @@ afterEach(() => {
   globalThis.Response = RealResponse;
 });
 
-const { ArenaRoom } = await import("../cloudflare/arena-room");
+// Loaded by a path the app's type-check doesn't follow: the file uses Workers-only types and is
+// checked by cloudflare/tsconfig.json instead.
+type Room = {
+  fetch(req: Request): Promise<unknown>;
+  webSocketMessage(ws: unknown, msg: string): Promise<void>;
+  webSocketClose(ws: unknown, code?: number, reason?: string, clean?: boolean): Promise<void>;
+  alarm(): Promise<void>;
+};
+const ROOM_MODULE = "../cloudflare/arena-room";
+const { ArenaRoom } = (await import(/* @vite-ignore */ ROOM_MODULE)) as { ArenaRoom: new (ctx: unknown, env: unknown) => Room };
 
 async function connect(room: InstanceType<typeof ArenaRoom>, pid: string, host = false) {
   const res = (await room.fetch(new Request("https://x/api/arena/room/ABCDEF", { headers: { upgrade: "websocket", "x-ha-seat": JSON.stringify(seat(pid, host)) } }))) as unknown as { status: number };
