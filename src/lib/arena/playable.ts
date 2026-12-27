@@ -4,4 +4,5 @@ export const PLAYABLE = new Set<string>(["speed-round", "daily-challenge",
   "tug-of-war", "buzzer-battle", "quiz-board", "connect-four", "spin-the-wheel", "answer-auction",
   "shift-the-curve", "diagram-builder", "supply-chain", "chain-reaction", "sort-it-out", "balance-it", "ledger-detective", "break-even-challenge", "ratio-racer", "depreciation-drop", "percent-pop", "exchange-express", "elasticity-slider", "pricing-game", "stock-market", "budget-balancer", "cash-flow-river", "invoice-inspector", "market-mayor", "run-the-business",
   "escape-room", "case-detective", "market-tycoon", "endless-runner", "boss-battle",
+  "command-word-dash", "mark-it", "spot-the-mistake", "formula-forge",
 ]);

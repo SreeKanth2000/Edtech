@@ -56,4 +56,8 @@ export const GAME_COMPONENTS: Record<string, ComponentType<GameProps>> = {
   "market-tycoon": load(() => import("./market-tycoon")),
   "endless-runner": load(() => import("./endless-runner")),
   "boss-battle": load(() => import("./boss-battle")),
+  "command-word-dash": load(() => import("./command-word-dash")),
+  "mark-it": load(() => import("./mark-it")),
+  "spot-the-mistake": load(() => import("./spot-the-mistake")),
+  "formula-forge": load(() => import("./formula-forge")),
 };

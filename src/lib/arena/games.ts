@@ -102,9 +102,9 @@ export const GAMES: Game[] = [
 
   // Exam skills
   { id: "command-word-dash", name: "Command word dash", group: "exam", blurb: "Explain, analyse, evaluate: know what each one asks.", how: "Match each task to its command word, fast. Every exam paper starts here.", accepts: ["mcq", "pair"], only: "exam-skills", subjects: ALL, minItems: 6, length: "quick", hue: "brand" },
-  { id: "mark-it", name: "Mark it", group: "exam", blurb: "You're the examiner. How many marks does this answer get?", how: "Read the student answer and award marks. Close to the real mark scores.", accepts: ["mcq"], only: "exam-skills", subjects: ALL, minItems: 4, length: "quick", hue: "coral" },
+  { id: "mark-it", name: "Mark it", group: "exam", blurb: "You're the examiner. How many marks does this answer get?", how: "Read the mark scheme and the student answer, then award the marks. One mark out still scores a little.", accepts: [], subjects: ALL, minItems: 0, length: "quick", generated: true, hue: "coral" },
   { id: "spot-the-mistake", name: "Spot the mistake", group: "exam", blurb: "Four statements. One is wrong. Which?", how: "Three statements are true and one is false. Find the false one.", accepts: ["tf"], subjects: ALL, minItems: 8, length: "quick", mission: true, hue: "mint" },
-  { id: "formula-forge", name: "Formula forge", group: "exam", blurb: "Forge each formula from its parts.", how: "Drag the parts into place to build the formula, then use it once.", accepts: ["order"], only: "formula", subjects: ALL, minItems: 3, length: "quick", hue: "accent" },
+  { id: "formula-forge", name: "Formula forge", group: "exam", blurb: "Forge each formula from its parts.", how: "Tap the parts in order to build each formula. A wrong order shows the right one.", accepts: ["order"], only: "formula", subjects: ALL, minItems: 3, length: "quick", hue: "accent" },
 
   // Motivation
   { id: "daily-challenge", name: "Daily challenge", group: "quick", blurb: "Ten mixed questions, the same for everyone today.", how: "Answer all ten. Every right answer scores; streaks multiply. One go a day counts for the bonus.", accepts: ["mcq", "tf", "gap", "numeric"], subjects: ALL, minItems: 5, length: "quick", hidden: true, hue: "accent" },
