@@ -14,4 +14,15 @@ const load = (f: () => Promise<{ default: ComponentType<GameProps> }>) => dynami
 export const GAME_COMPONENTS: Record<string, ComponentType<GameProps>> = {
   "speed-round": load(() => import("./speed-round")),
   "daily-challenge": load(() => import("./quiz-run")),
+  "survival": load(() => import("./survival")),
+  "tf-blitz": load(() => import("./tf-blitz")),
+  "flashcard-match": load(() => import("./flashcard-match")),
+  "memory-flip": load(() => import("./memory-flip")),
+  "odd-one-out": load(() => import("./odd-one-out")),
+  "fill-the-gap": load(() => import("./fill-the-gap")),
+  "word-scramble": load(() => import("./word-scramble")),
+  "term-hangman": load(() => import("./term-hangman")),
+  "word-search": load(() => import("./word-search")),
+  "crossword": load(() => import("./crossword")),
+  "definition-bingo": load(() => import("./definition-bingo")),
 };
