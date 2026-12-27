@@ -915,6 +915,10 @@ export const assessments = sqliteTable(
     questionsPerStudent: integer("questions_per_student"),
     /** Set when the teacher clicks "Release results" before the quiz closes. */
     resultsReleasedAt: ts("results_released_at"),
+    /** Brain Arena games it's posted as (a "mission"); empty for an ordinary quiz, test or assessment. */
+    games: json<string[]>("games").notNull().default([]),
+    /** Mission plays allowed per student; the best counts (null: one). */
+    attemptsAllowed: integer("attempts_allowed"),
   },
   (t) => [index("assessments_course_chapter_idx").on(t.courseId, t.chapterId)],
 );
@@ -1501,4 +1505,180 @@ export const aiDraftBatches = sqliteTable(
       .references(() => batches.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.draftId, t.batchId] }), index("ai_draft_batches_batch_idx").on(t.batchId)],
+);
+
+// ───────────────────────────── Brain Arena ─────────────────────────────
+
+export const ARENA_MODES = ["solo", "multi", "mission", "daily", "boss"] as const;
+export const ARENA_ROOM_STATUSES = ["open", "playing", "done", "closed"] as const;
+
+/** A student's gamer profile: running totals that grow after every game. */
+export const arenaPlayers = sqliteTable("arena_players", {
+  profileId: text("profile_id")
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  /** Shown on leaderboards and in multiplayer instead of the real name. */
+  gamerTag: text("gamer_tag").notNull(),
+  xp: integer("xp").notNull().default(0),
+  coins: integer("coins").notNull().default(0),
+  totalScore: integer("total_score").notNull().default(0),
+  gamesPlayed: integer("games_played").notNull().default(0),
+  timePlayedMs: integer("time_played_ms").notNull().default(0),
+  streak: integer("streak").notNull().default(0),
+  bestStreak: integer("best_streak").notNull().default(0),
+  lastPlayedDay: text("last_played_day"),
+  multiWins: integer("multi_wins").notNull().default(0),
+  missionsDone: integer("missions_done").notNull().default(0),
+  dailiesDone: integer("dailies_done").notNull().default(0),
+  bossWins: integer("boss_wins").notNull().default(0),
+  perfectRounds: integer("perfect_rounds").notNull().default(0),
+  avatar: json<{ body: string; face: string; hat: string; trail: string }>("avatar").notNull().default({ body: "sky", face: "smile", hat: "none", trail: "none" }),
+  /** Avatar items bought with coins, as "slot:id". */
+  owned: json<string[]>("owned").notNull().default([]),
+  blockInvites: bool("block_invites").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** One game played: what, how well, and what it earned. Teacher missions also link their assessment. */
+export const arenaSessions = sqliteTable(
+  "arena_sessions",
+  {
+    id: id(),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => arenaPlayers.profileId, { onDelete: "cascade" }),
+    gameId: text("game_id").notNull(),
+    subject: text("subject").notNull(),
+    level: text("level"),
+    topic: text("topic"),
+    mode: text("mode", { enum: ARENA_MODES }).notNull(),
+    assessmentId: text("assessment_id").references(() => assessments.id, { onDelete: "set null" }),
+    score: integer("score").notNull(),
+    correct: integer("correct").notNull(),
+    total: integer("total").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    xp: integer("xp").notNull(),
+    coins: integer("coins").notNull(),
+    won: bool("won"),
+    /** The player's calendar day (YYYY-MM-DD) for streaks and the daily challenge. */
+    day: text("day").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("arena_sessions_player_idx").on(t.playerId, t.createdAt), index("arena_sessions_game_idx").on(t.gameId, t.createdAt), index("arena_sessions_day_idx").on(t.day)],
+);
+
+/** Per-game totals and personal bests. */
+export const arenaGameStats = sqliteTable(
+  "arena_game_stats",
+  {
+    playerId: text("player_id")
+      .notNull()
+      .references(() => arenaPlayers.profileId, { onDelete: "cascade" }),
+    gameId: text("game_id").notNull(),
+    plays: integer("plays").notNull().default(0),
+    bestScore: integer("best_score").notNull().default(0),
+    totalScore: integer("total_score").notNull().default(0),
+    lastPlayedAt: ts("last_played_at"),
+  },
+  (t) => [primaryKey({ columns: [t.playerId, t.gameId] })],
+);
+
+/** Answers right and answered per topic: accuracy, strongest and weakest topics, mastery. */
+export const arenaTopicStats = sqliteTable(
+  "arena_topic_stats",
+  {
+    playerId: text("player_id")
+      .notNull()
+      .references(() => arenaPlayers.profileId, { onDelete: "cascade" }),
+    topic: text("topic").notNull(),
+    subject: text("subject").notNull(),
+    correct: integer("correct").notNull().default(0),
+    total: integer("total").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.playerId, t.topic] })],
+);
+
+export const arenaBadges = sqliteTable(
+  "arena_badges",
+  {
+    playerId: text("player_id")
+      .notNull()
+      .references(() => arenaPlayers.profileId, { onDelete: "cascade" }),
+    badgeId: text("badge_id").notNull(),
+    earnedAt: integer("earned_at", { mode: "timestamp_ms" }).default(nowMs).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.playerId, t.badgeId] })],
+);
+
+/** The content bank every game plays (seeded, and converted from the question bank and flashcards). */
+export const arenaItems = sqliteTable(
+  "arena_items",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    levels: json<string[]>("levels").notNull(),
+    topic: text("topic").notNull(),
+    difficulty: integer("difficulty").notNull(),
+    type: text("type").notNull(),
+    /** The item's own fields (question, options, answer…), as in src/lib/arena/content.ts. */
+    body: json<Record<string, unknown>>("body").notNull(),
+    explain: text("explain"),
+    source: text("source").notNull().default("seed"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("arena_items_subject_topic_idx").on(t.subject, t.topic), index("arena_items_type_idx").on(t.type)],
+);
+
+export const arenaMeta = sqliteTable("arena_meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
+
+/**
+ * One play of a teacher's mission, judged on the server: the answer key for this student's
+ * shuffled paper stays here and never reaches the browser.
+ */
+export const arenaMissionRuns = sqliteTable(
+  "arena_mission_runs",
+  {
+    id: id(),
+    assessmentId: text("assessment_id")
+      .notNull()
+      .references(() => assessments.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    gameId: text("game_id").notNull(),
+    /** play key → { question id, right answer } */
+    key: json<Record<string, { q: string; a: string }>>("key").notNull(),
+    /** play key → the answer given (first answer counts) */
+    answers: json<Record<string, string>>("answers").notNull().default({}),
+    correct: integer("correct").notNull().default(0),
+    total: integer("total").notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).default(nowMs).notNull(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [index("arena_mission_runs_idx").on(t.assessmentId, t.studentId)],
+);
+
+/** A "play with a friend" invite. The live game runs in a Durable Object named by the code. */
+export const arenaRooms = sqliteTable(
+  "arena_rooms",
+  {
+    code: text("code").primaryKey(),
+    hostId: text("host_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    guestId: text("guest_id").references(() => profiles.id, { onDelete: "set null" }),
+    gameId: text("game_id").notNull(),
+    subject: text("subject").notNull(),
+    level: text("level").notNull(),
+    topic: text("topic"),
+    seed: integer("seed").notNull(),
+    status: text("status", { enum: ARENA_ROOM_STATUSES }).notNull().default("open"),
+    createdAt: createdAt(),
+    expiresAt: ts("expires_at").notNull(),
+  },
+  (t) => [index("arena_rooms_host_idx").on(t.hostId)],
 );

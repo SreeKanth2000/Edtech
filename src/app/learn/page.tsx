@@ -14,6 +14,7 @@ import { getDb, t } from "@/db";
 import { ExploreCard } from "./explore/course-card";
 import { EnrolledNotice } from "./courses/enrolled-notice";
 import { newResourcesByCourse } from "@/lib/data/badges";
+import { ArenaPortalCard } from "@/components/arena/portal-card";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -100,6 +101,8 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
         />
         <StatCard label="Open doubts" value={openDoubts ?? 0} index={2} />
       </div>
+
+      <ArenaPortalCard />
 
       <h2 className="mt-10 mb-4 text-xl font-semibold">Your courses</h2>
       {courses.length === 0 ? (

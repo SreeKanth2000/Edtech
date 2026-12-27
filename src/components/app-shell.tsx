@@ -13,6 +13,7 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/learn", label: "Dashboard" },
     { href: "/learn/assignments", label: "Assignments" },
     { href: "/learn/doubts", label: "Doubts" },
+    { href: "/arena", label: "Brain Arena" },
     { href: "/learn/profile", label: "Profile" },
   ],
   teacher: [

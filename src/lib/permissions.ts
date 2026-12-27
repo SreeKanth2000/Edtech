@@ -579,3 +579,8 @@ export async function canWriteFile(db: Db, a: Actor, key: string) {
       return false;
   }
 }
+
+// ───────────── Brain Arena ─────────────
+
+/** Brain Arena is the students' world: free play, profile, leaderboards, multiplayer. */
+export const canPlayArena = (a: Actor) => a?.role === "student";

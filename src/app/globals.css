@@ -888,3 +888,165 @@ html.has-custom-cursor .custom-cursor {
     opacity: 0;
   }
 }
+
+/* ───────────── Brain Arena ───────────── */
+/* The arena is the site's papercraft world turned into a game: warm paper, folded islands,
+   a glass sheen only where light would actually catch (the XP bar, medals, the portal). */
+.arena-world {
+  background:
+    radial-gradient(1200px 500px at 10% -10%, color-mix(in oklab, var(--brand) 12%, transparent), transparent 70%),
+    radial-gradient(900px 500px at 100% 0%, color-mix(in oklab, var(--coral) 10%, transparent), transparent 70%),
+    var(--bg);
+}
+.arena-panel {
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: 0 1px 0 rgb(27 35 64 / 0.04), 0 10px 30px -18px rgb(27 35 64 / 0.35);
+}
+.arena-portal {
+  background: conic-gradient(from 210deg at 50% 50%, #7ac8ff, #c9a8ff, #ffb7e3, #ffe7a3, #a6f0d6, #7ac8ff);
+}
+.arena-xp {
+  transform-origin: left;
+  background: linear-gradient(90deg, var(--brand), #7ac8ff 60%, #c9a8ff);
+  transition: transform 700ms var(--ease-out);
+}
+.arena-avatar-ring {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in oklab, var(--brand) 55%, white);
+}
+.arena-medal {
+  background: linear-gradient(135deg, #ffe7a3, var(--accent) 55%, #ffb7e3);
+}
+
+/* Buttons: a press you can feel. */
+.arena-btn,
+.arena-chip,
+.arena-icon-btn,
+.arena-choice {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-micro) ease,
+    border-color var(--dur-micro) ease,
+    color var(--dur-micro) ease,
+    opacity var(--dur-micro) ease;
+}
+.arena-btn:active:not(:disabled),
+.arena-chip:active,
+.arena-icon-btn:active,
+.arena-choice:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.arena-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  color: var(--ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .arena-btn:hover:not(:disabled) { transform: translateY(-1px); }
+  .arena-icon-btn:hover { background: var(--bg); }
+  .arena-choice:hover:not(:disabled) { border-color: var(--brand); transform: translateY(-2px); }
+}
+.arena-choice[data-state="right"] { border-color: var(--mint); background: color-mix(in oklab, var(--mint) 22%, white); }
+.arena-choice[data-state="wrong"] { border-color: var(--coral); background: color-mix(in oklab, var(--coral) 16%, white); }
+.arena-choice[data-state="dim"] { opacity: 0.45; }
+
+/* Entrances. */
+@keyframes arena-unfold {
+  from { opacity: 0; transform: perspective(900px) rotateX(-10deg) translateY(10px); }
+}
+.arena-unfold { transform-origin: top center; animation: arena-unfold var(--dur-panel) var(--ease-out); }
+@keyframes arena-pop {
+  0% { transform: scale(0.8); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 1; }
+}
+.arena-pop { display: inline-block; animation: arena-pop 360ms var(--ease-out); }
+@keyframes arena-count {
+  from { transform: scale(1.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.arena-count { animation: arena-count 500ms var(--ease-out); }
+
+/* World map: the sea, drifting waves and islands that lift on hover. */
+.arena-sea { background: linear-gradient(180deg, #bfe4ff, #a7d8ff 60%, #94cdfa); }
+@keyframes arena-wave { to { transform: translateX(-20px); } }
+.arena-wave { animation: arena-wave 6s linear infinite; }
+@keyframes arena-island-in {
+  from { opacity: 0; transform: translateY(12%) scale(0.92); }
+}
+.arena-island { animation: arena-island-in 700ms var(--ease-out) backwards; animation-delay: calc(var(--i) * 70ms + 150ms); }
+.arena-island-art { transition: transform 420ms var(--ease-out); }
+.arena-island-shadow { transition: opacity 420ms var(--ease-out); transform-origin: 100px 158px; }
+.arena-island-sub { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .arena-island:hover .arena-island-art,
+  .arena-island:focus-visible .arena-island-art { transform: translateY(-8px) scale(1.04); }
+  .arena-island:hover .arena-island-sub,
+  .arena-island:focus-visible .arena-island-sub { display: block; }
+  .arena-island:hover .arena-island-shadow { opacity: 0.06; }
+}
+@keyframes arena-bob { 50% { transform: translateY(-3px); } }
+.arena-island-art > svg { animation: arena-bob 5s ease-in-out infinite; animation-delay: calc(var(--i) * -0.7s); }
+@keyframes arena-smoke { to { transform: translateY(-14px) scale(1.8); opacity: 0; } }
+.arena-smoke { animation: arena-smoke 2.4s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes arena-flicker { 50% { transform: scaleY(1.5); } }
+.arena-rocket-flame { animation: arena-flicker 300ms ease-in-out infinite; transform-box: fill-box; transform-origin: top; }
+@keyframes arena-spin { to { transform: rotate(360deg); } }
+.arena-dial { animation: arena-spin 8s linear infinite; transform-box: view-box; transform-origin: 100px 86px; }
+@keyframes arena-wave-flag { 50% { transform: skewY(-6deg); } }
+.arena-flag { animation: arena-wave-flag 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: left; }
+@keyframes arena-glow { 50% { opacity: 0.55; transform: scale(1.25); } }
+.arena-orb { animation: arena-glow 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.arena-trophy, .arena-note { animation: arena-bob 3s ease-in-out infinite; }
+
+/* Cabinets: the screen plays its preview on hover. */
+.arena-cabinet {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--tint) 30%, white), 0 14px 30px -20px rgb(27 35 64 / 0.45);
+  transition: transform 260ms var(--ease-out), box-shadow 260ms var(--ease-out);
+}
+.arena-cabinet-screen { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tint) 35%, white); }
+.arena-cabinet [class*="arena-pv-"] { animation-play-state: paused; }
+@media (hover: hover) and (pointer: fine) {
+  .arena-cabinet:hover { transform: translateY(-4px); box-shadow: 0 0 0 2px var(--tint), 0 20px 36px -20px rgb(27 35 64 / 0.5); }
+  .arena-cabinet:hover [class*="arena-pv-"] { animation-play-state: running; }
+}
+@keyframes arena-pv-card { 0%, 30% { transform: scaleX(1); } 45% { transform: scaleX(0.05); } 60%, 100% { transform: scaleX(1); } }
+.arena-pv-card { animation: arena-pv-card 1.8s var(--ease-out) infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes arena-pv-tug { 0%, 100% { transform: translateX(-14px); } 50% { transform: translateX(14px); } }
+.arena-pv-tug { animation: arena-pv-tug 1.6s ease-in-out infinite; }
+@keyframes arena-pv-shift { 0%, 20% { transform: translateX(0); } 50%, 70% { transform: translateX(22px); } 100% { transform: translateX(0); } }
+.arena-pv-shift { animation: arena-pv-shift 2.4s ease-in-out infinite; }
+@keyframes arena-pv-door { 0%, 25% { transform: scaleX(1); } 55%, 80% { transform: scaleX(0.15); } 100% { transform: scaleX(1); } }
+.arena-pv-door { animation: arena-pv-door 2.4s var(--ease-out) infinite; transform-box: fill-box; transform-origin: left; }
+@keyframes arena-pv-tick { 0% { stroke-dashoffset: 20; } 30%, 100% { stroke-dashoffset: 0; } }
+.arena-pv-tick { stroke-dasharray: 20; animation: arena-pv-tick 1.6s var(--ease-out) infinite; }
+
+/* Charts draw in. */
+@keyframes chart-draw { from { stroke-dashoffset: 1; } }
+.chart-draw { stroke-dasharray: 1; animation: chart-draw 1100ms var(--ease-out); }
+@keyframes chart-fade { from { opacity: 0; } }
+.chart-fade { animation: chart-fade 900ms ease 300ms backwards; }
+@keyframes bar-grow { from { transform: scaleX(0); } }
+.bar-grow { transform-origin: left; animation: bar-grow 700ms var(--ease-out) backwards; }
+@keyframes cal-pop { from { transform: scale(0.4); opacity: 0; } }
+.cal-pop { animation: cal-pop 320ms var(--ease-out) backwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .arena-unfold, .arena-pop, .arena-count, .arena-island, .chart-draw, .chart-fade, .bar-grow, .cal-pop { animation: chart-fade 200ms ease; }
+  .arena-wave, .arena-island-art > svg, .arena-smoke, .arena-rocket-flame, .arena-dial, .arena-flag, .arena-orb, .arena-trophy, .arena-note, [class*="arena-pv-"] { animation: none; }
+  .arena-btn, .arena-chip, .arena-icon-btn, .arena-choice, .arena-cabinet, .arena-island-art { transition-property: background-color, border-color, color, opacity; }
+}
+.arena-door {
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    conic-gradient(from 210deg, #7ac8ff, #c9a8ff, #ffb7e3, #ffe7a3, #a6f0d6, #7ac8ff) border-box;
+  border: 2px solid transparent;
+  transition: transform 260ms var(--ease-out);
+}
+.arena-door-isle { transition: transform 420ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .arena-door:hover { transform: translateY(-2px); }
+  .arena-door:hover .arena-door-isle { transform: translateY(-6px) rotate(-3deg); }
+}
