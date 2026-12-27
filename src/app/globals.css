@@ -1101,3 +1101,36 @@ html.has-custom-cursor .custom-cursor {
     opacity: 0;
   }
 }
+
+/* ───────────── Brain Arena: play with a friend ───────────── */
+.arena-react-btn {
+  transition: transform var(--dur-press, 140ms) var(--ease-out);
+}
+.arena-react-btn:active {
+  transform: scale(0.9);
+}
+@media (hover: hover) and (pointer: fine) {
+  .arena-react-btn:hover {
+    transform: translateY(-2px) scale(1.06);
+  }
+}
+.arena-react-float {
+  animation: arena-react-float 1600ms var(--ease-out) forwards;
+}
+@keyframes arena-react-float {
+  0% { opacity: 0; transform: translateY(6px) scale(0.85); }
+  15% { opacity: 1; transform: translateY(-6px) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-46px) scale(1); }
+}
+.arena-tug-share {
+  transform-origin: left center;
+  transition: transform 400ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .arena-react-float { animation-name: arena-fade-out; }
+  .arena-tug-share { transition-duration: 0ms; }
+}
+@keyframes arena-fade-out {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}

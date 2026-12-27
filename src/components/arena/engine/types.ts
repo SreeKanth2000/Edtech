@@ -15,7 +15,11 @@ export type GameProps = {
   check: (item: Item, answer: string) => Promise<Verdict>;
   subject: string;
   level: string;
+  /** A live game with a friend: who they are, and a feed of their right answers (instead of a bot). */
+  versus?: Versus;
 };
+
+export type Versus = { name: string; onRight: (cb: () => void) => () => void };
 
 /** Checks the answer and scores it in one step: chime and burst when right, shake and a lost life when wrong. */
 export async function answer(p: GameProps, item: Item, given: string, el?: Element | null, o: { base?: number; loseLife?: boolean } = {}) {

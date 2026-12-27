@@ -129,6 +129,12 @@ export class Round {
     this.run();
   }
 
+  /** A live game with a friend: the game's own clock shows the time left on the shared clock. */
+  matchClock(ms: number) {
+    if (this.s.left == null || !(ms > 0)) return;
+    this.set({ left: ms, limit: Math.max(ms, this.s.limit ?? ms) });
+  }
+
   /** Adds or removes time (e.g. +1 s for a right swipe). */
   addTime(ms: number) {
     if (this.s.left == null) return;

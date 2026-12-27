@@ -584,3 +584,21 @@ export async function canWriteFile(db: Db, a: Actor, key: string) {
 
 /** Brain Arena is the students' world: free play, profile, leaderboards, multiplayer. */
 export const canPlayArena = (a: Actor) => a?.role === "student";
+
+/**
+ * A live "play with a friend" room: its host, or the one friend who joined it. While the second
+ * seat is free, any student with the invite link may take it, unless the room has closed or
+ * expired, or they've turned off game invites.
+ */
+export function canEnterArenaRoom(
+  a: Actor,
+  room: { hostId: string; guestId: string | null; status: string; expiresAt: Date },
+  opts: { blocksInvites: boolean; now?: Date },
+): "host" | "guest" | "join" | null {
+  if (!canPlayArena(a)) return null;
+  if (room.hostId === a!.id) return "host";
+  if (room.guestId === a!.id) return "guest";
+  const now = opts.now ?? new Date();
+  if (room.guestId || room.status === "closed" || room.expiresAt.getTime() <= now.getTime() || opts.blocksInvites) return null;
+  return "join";
+}

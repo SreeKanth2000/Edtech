@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { requireRole } from "@/lib/auth";
 import { ArenaError, buyAvatarItem, saveSession, setBlockInvites, updateAvatar, type SaveInput } from "@/lib/arena/data";
 import { checkMissionAnswer, finishMission, startMission } from "@/lib/arena/missions";
+import { createRoom, roomItems, roomTicket } from "@/lib/arena/rooms";
 
 type Fail = { ok: false; error: string };
 const fail = (e: unknown): Fail => ({ ok: false, error: e instanceof ArenaError ? e.message : "Something went wrong. Try again." });
@@ -83,6 +84,42 @@ export async function missionFinish(runId: string, input: { score: number; durat
     return { ok: true as const, result };
   } catch (e) {
     if (!(e instanceof ArenaError)) console.error("mission save failed", e);
+    return fail(e);
+  }
+}
+
+// ───────────── Play with a friend ─────────────
+
+/** Makes an invite for a live game and returns its code (the page then shows the link). */
+export async function createRoomAction(input: { gameId: string; subject: string; level: string; topic?: string | null }) {
+  try {
+    const code = await createRoom(getDb(), await actor(), input);
+    return { ok: true as const, code };
+  } catch (e) {
+    if (!(e instanceof ArenaError)) console.error("arena room create failed", e);
+    return fail(e);
+  }
+}
+
+/** A short-lived signed pass the browser shows the live room to connect. */
+export async function roomTicketAction(code: string) {
+  try {
+    const secret = process.env.BETTER_AUTH_SECRET ?? "";
+    if (!secret) throw new ArenaError("Live games aren't set up on this site yet.");
+    const ticket = await roomTicket(getDb(), await actor(), code, secret);
+    return { ok: true as const, ticket };
+  } catch (e) {
+    if (!(e instanceof ArenaError)) console.error("arena room ticket failed", e);
+    return fail(e);
+  }
+}
+
+/** The questions for one round of a live game (the same for both players). */
+export async function roomItemsAction(code: string, round: number) {
+  try {
+    return { ok: true as const, ...(await roomItems(getDb(), await actor(), code, round)) };
+  } catch (e) {
+    if (!(e instanceof ArenaError)) console.error("arena room items failed", e);
     return fail(e);
   }
 }

@@ -46,6 +46,7 @@
     ".claude",
     ".next-*",
     "cloudflare/worker.ts",
+    "cloudflare/arena-room.ts",
     "cloudflare/open-next-worker.d.ts"
   ]
 }

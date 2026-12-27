@@ -12,13 +12,22 @@
  *  3. Queues + Cron: background jobs (emails, payment webhooks) and the
  *     hourly maintenance run inside the app through /api/internal/jobs,
  *     which only this file can reach.
+ *  4. Live Brain Arena games: /api/arena/room/<code> upgrades to a WebSocket
+ *     on that room's Durable Object (cloudflare/arena-room.ts), once the
+ *     player's signed ticket from the app checks out.
  */
 import handler from "@open-next-worker";
 import type { Job } from "../src/lib/jobs/types";
+import { verifyTicket } from "../src/lib/arena/ticket";
+import type { ArenaRoom } from "./arena-room";
+
+export { ArenaRoom } from "./arena-room";
 
 interface Env {
   DB: D1Database;
   JOBS?: Queue<Job>;
+  ARENA_ROOMS?: DurableObjectNamespace<ArenaRoom>;
+  BETTER_AUTH_SECRET?: string;
   [binding: string]: unknown;
 }
 
@@ -108,6 +117,23 @@ async function edgeCached(request: Request, env: Env, ctx: ExecutionContext, url
   return out;
 }
 
+const ROOM_PATH = /^\/api\/arena\/room\/([A-HJ-NP-Z2-9]{6})$/;
+
+/** Connects a player to their live room, if their ticket is genuine, current and for this room. */
+async function arenaRoom(request: Request, env: Env, code: string): Promise<Response> {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+  if (!env.ARENA_ROOMS || !env.BETTER_AUTH_SECRET) return new Response("Live games aren't set up here", { status: 503 });
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return new Response("Forbidden", { status: 403 });
+  const ticket = new URL(request.url).searchParams.get("t") ?? "";
+  const seat = await verifyTicket(ticket, env.BETTER_AUTH_SECRET, code);
+  if (!seat) return new Response("Forbidden", { status: 403 });
+  const headers = new Headers(request.headers);
+  headers.set("x-ha-seat", JSON.stringify(seat));
+  const stub = env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code));
+  return stub.fetch(new Request(request.url, { headers }));
+}
+
 /** Hands jobs to the app (same isolate, no network) and returns one result per job. */
 async function runJobs(env: Env, ctx: ExecutionContext, jobs: Job[]): Promise<("ok" | "retry")[]> {
   const request = new Request("https://internal.invalid/api/internal/jobs", {
@@ -126,6 +152,8 @@ export default {
     internalToken();
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/internal/")) return new Response("Not found", { status: 404 });
+    const room = ROOM_PATH.exec(url.pathname);
+    if (room) return arenaRoom(request, env, room[1]);
     if (isEdgeCacheable(request, url)) return edgeCached(request, env, ctx, url);
     return runApp(request, env, ctx);
   },

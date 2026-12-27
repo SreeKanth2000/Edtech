@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { seeded, type Item } from "@/lib/arena/content";
 import { judge } from "@/lib/arena/judge";
 import type { Game } from "@/lib/arena/games";
@@ -13,7 +13,7 @@ import { Glyph } from "../icons";
 import { confetti, flyTo } from "./fx";
 import { resumeSound, sfx, setSound, soundOn, subscribeSound } from "./sound";
 import { multiplier, Round, useRound, type RoundState } from "./store";
-import type { GameProps, Verdict } from "./types";
+import type { GameProps, Verdict, Versus } from "./types";
 
 type Saved = Extract<Awaited<ReturnType<typeof saveRound>>, { ok: true }>["result"];
 
@@ -24,7 +24,7 @@ export type HostProps = {
   subject: string;
   level: string;
   topic: string | null;
-  mode: "solo" | "daily" | "boss";
+  mode: "solo" | "multi" | "daily" | "boss";
   seed: string;
   /** Where "Next game" goes. */
   next: { href: string; name: string } | null;
@@ -36,6 +36,12 @@ export type HostProps = {
   onFinish?: (s: RoundState) => Promise<Saved | null>;
   /** A teacher's mission: no right answers shown, the mark goes to Assignments. */
   mission?: { title: string; course: string; attemptsLeft: number };
+  /**
+   * A live game with a friend: the room has already counted down, so play starts at once; there
+   * is no pausing (the shared clock keeps running); the rival's strip sits above the game and the
+   * room's result replaces the usual buttons.
+   */
+  live?: { onRound?: (round: Round) => void; strip: ReactNode; result: ReactNode; versus?: Versus; endsAt?: number | null; offset?: number };
 };
 
 export function GameHost(p: HostProps) {
@@ -82,9 +88,9 @@ export function GameHost(p: HostProps) {
 
   // Pause when the tab is hidden, and on Escape.
   useEffect(() => {
-    const onVis = () => document.hidden && round.pause();
+    const onVis = () => document.hidden && !latest.current.live && round.pause();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || latest.current.live) return;
       if (round.s.phase === "play") round.pause();
       else if (round.s.phase === "paused") round.resume();
     };
@@ -94,6 +100,15 @@ export function GameHost(p: HostProps) {
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("keydown", onKey);
     };
+  }, [round]);
+
+  useEffect(() => {
+    if (!latest.current.live) return;
+    const live = latest.current.live;
+    live.onRound?.(round);
+    resumeSound();
+    round.start();
+    if (live.endsAt) round.matchClock(live.endsAt - (Date.now() + (live.offset ?? 0)));
   }, [round]);
 
   const begin = () => {
@@ -118,11 +133,11 @@ export function GameHost(p: HostProps) {
   };
 
   const Component = p.Component;
-  const gp: GameProps = { game: p.game, items: p.items, round, rnd, check, subject: p.subject, level: p.level };
+  const gp: GameProps = { game: p.game, items: p.items, round, rnd, check, subject: p.subject, level: p.level, versus: p.live?.versus };
 
   return (
     <div className="relative mx-auto w-full max-w-4xl">
-      {phase === "intro" && count == null && <Intro {...p} onStart={begin} />}
+      {phase === "intro" && count == null && !p.live && <Intro {...p} onStart={begin} />}
       {count != null && (
         <div className="grid min-h-[60vh] place-items-center" aria-live="assertive">
           <span key={count} className="arena-count font-display text-8xl text-brand tabular-nums">
@@ -132,7 +147,8 @@ export function GameHost(p: HostProps) {
       )}
       {phase !== "intro" && phase !== "done" && (
         <>
-          <PlayHud round={round} />
+          {p.live?.strip}
+          <PlayHud round={round} canPause={!p.live} />
           <div className="relative mt-4">
             <Component {...gp} />
             {phase === "paused" && <Paused round={round} back={p.back} />}
@@ -185,7 +201,7 @@ function SoundToggle() {
 }
 
 /** The in-game HUD: clock, score, lives, combo, pause and sound. */
-function PlayHud({ round }: { round: Round }) {
+function PlayHud({ round, canPause = true }: { round: Round; canPause?: boolean }) {
   const s = useRound(round, (x) => x);
   const mult = multiplier(s.combo);
   const secs = s.left != null ? Math.ceil(s.left / 1000) : null;
@@ -221,9 +237,11 @@ function PlayHud({ round }: { round: Round }) {
       </div>
       <div className="ml-auto flex gap-1">
         <SoundToggle />
-        <button type="button" onClick={() => (s.phase === "paused" ? round.resume() : round.pause())} aria-label={s.phase === "paused" ? "Resume" : "Pause"} className="arena-icon-btn">
-          <Glyph name={s.phase === "paused" ? "play" : "pause"} />
-        </button>
+        {canPause && (
+          <button type="button" onClick={() => (s.phase === "paused" ? round.resume() : round.pause())} aria-label={s.phase === "paused" ? "Resume" : "Pause"} className="arena-icon-btn">
+            <Glyph name={s.phase === "paused" ? "play" : "pause"} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -290,7 +308,7 @@ function Results({ round, host, saved, error }: { round: Round; host: HostProps;
     return () => clearTimeout(t);
   }, [saved]);
 
-  const headline = s.won === false ? "Out of lives" : s.won ? "You won" : accuracy === 100 && s.total > 0 ? "Flawless" : accuracy >= 70 ? "Great round" : "Round complete";
+  const headline = host.live ? "Your round" : s.won === false ? "Out of lives" : s.won ? "You won" : accuracy === 100 && s.total > 0 ? "Flawless" : accuracy >= 70 ? "Great round" : "Round complete";
 
   return (
     <section className="arena-panel arena-unfold mx-auto max-w-2xl p-6 sm:p-8" aria-live="polite">
@@ -345,6 +363,9 @@ function Results({ round, host, saved, error }: { round: Round; host: HostProps;
         </details>
       )}
 
+      {host.live ? (
+        host.live.result
+      ) : (
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         <button type="button" onClick={() => router.push(host.again)} className="arena-btn rounded-full bg-brand px-6 py-3 font-display text-lg text-white">
           {host.mission ? (host.mission.attemptsLeft > 1 ? "Try again" : "Back to missions") : "Play again"}
@@ -360,6 +381,7 @@ function Results({ round, host, saved, error }: { round: Round; host: HostProps;
           </Link>
         )}
       </div>
+      )}
     </section>
   );
 }

@@ -30,10 +30,19 @@ export default function TugOfWar(p: GameProps) {
       return n;
     });
 
+  // Live with a friend: their right answers pull the rope (no bot).
+  const versus = p.versus;
+  useEffect(() => {
+    if (!versus) return;
+    return versus.onRight(() => pull(-1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [versus]);
+
   const item = deck.current;
   // The rival's go on this question.
   useEffect(() => {
     locked.current = false;
+    if (versus) return;
     const timer = setTimeout(() => {
       if (locked.current) return;
       locked.current = true;
@@ -70,7 +79,7 @@ export default function TugOfWar(p: GameProps) {
           <rect x="-110" y="0" width="22" height="60" rx="6" fill="var(--color-brand)" opacity=".15" />
           <rect x="88" y="0" width="22" height="60" rx="6" fill="var(--color-coral)" opacity=".18" />
           <text x="-99" y="34" textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--color-brand-strong)">YOU</text>
-          <text x="99" y="34" textAnchor="middle" fontSize="8" fontWeight="700" fill="var(--color-ink)">RIVAL</text>
+          <text x="99" y="34" textAnchor="middle" fontSize={versus ? 6.5 : 8} fontWeight="700" fill="var(--color-ink)">{versus ? "FRIEND" : "RIVAL"}</text>
           <path d="M-86 32 C -40 36, 40 28, 86 32" stroke="#a37b45" strokeWidth="4" fill="none" strokeLinecap="round" />
           {[-80, -64, -48, -32, -16, 0, 16, 32, 48, 64, 80].map((x) => (
             <path key={x} d={`M${x} 26v12`} stroke={x === 0 ? "var(--color-ink)" : "var(--color-line)"} strokeWidth={x === 0 ? 1.5 : 1} />
@@ -80,7 +89,7 @@ export default function TugOfWar(p: GameProps) {
             <path d="M0 10l14 5-14 5z" fill="var(--color-accent)" stroke="var(--color-ink)" strokeWidth="1" />
           </g>
         </svg>
-        <p className="mt-1 text-center text-sm text-muted">{beaten ? "Your rival got there first!" : "Answer before your rival does. Five pulls wins."}</p>
+        <p className="mt-1 text-center text-sm text-muted">{beaten ? "Your rival got there first!" : versus ? `Every right answer pulls your way; ${versus.name}'s pull theirs. Five pulls wins.` : "Answer before your rival does. Five pulls wins."}</p>
       </div>
       <div key={deck.key} className="arena-panel arena-unfold space-y-5 p-5 sm:p-7">
         <Prompt item={item} />
