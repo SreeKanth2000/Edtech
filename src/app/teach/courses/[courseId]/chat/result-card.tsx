@@ -12,6 +12,7 @@ import { TOOL_NAME } from "@/lib/chat/intent";
 import { approveChatDraft, keepChatDraft, shareChatDraft } from "./actions";
 import type { ChatDraftView, ChatMessageView } from "./data";
 import { Typed } from "./typed";
+import { RichText, tableText } from "@/components/rich-text";
 
 /*
  * A result in the course chat: a preview of what was made (quiz questions,
@@ -155,6 +156,12 @@ function Preview({ content, animate }: { content: DraftContent; animate: boolean
           <ol className="space-y-3">
             {content.questions.slice(0, m.shown).map((q, i) => (
               <li key={i} className="chat-unfold rounded-2xl border border-line bg-surface p-4" style={{ "--i": Math.min(i, 8) } as React.CSSProperties}>
+                {(q.context || q.table) && (
+                  <div className="mb-3 space-y-2 rounded-xl bg-line/30 p-3 text-sm">
+                    {q.context && <p className="whitespace-pre-line">{q.context}</p>}
+                    {q.table && <RichText text={tableText(q.table)} />}
+                  </div>
+                )}
                 <p className="flex items-start justify-between gap-3 font-semibold">
                   <span>
                     <span className="mr-1.5 text-muted">{q.number || i + 1}</span>
@@ -177,7 +184,7 @@ function Preview({ content, animate }: { content: DraftContent; animate: boolean
                 )}
                 {q.markScheme && (
                   <details className="mt-2 text-sm">
-                    <summary className="cursor-pointer font-semibold text-brand-strong">Mark scheme</summary>
+                    <summary className="cursor-pointer font-semibold text-success">Mark scheme (teachers only)</summary>
                     <p className="mt-1 whitespace-pre-line text-muted">{q.markScheme}</p>
                   </details>
                 )}

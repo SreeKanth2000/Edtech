@@ -5,6 +5,7 @@ import Link from "@/components/app-link";
 import { useRouter } from "next/navigation";
 import type { KeyQuestion, QuestionGrade } from "@/components/answer-key";
 import { gradeAttempt } from "../../../actions";
+import { QuestionHead } from "@/components/rich-text";
 
 const input = "rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
 
@@ -94,9 +95,7 @@ export function MarkForm({
         const suggestion = ai[q.id];
         return (
           <div key={q.id} className="rounded-2xl border border-line bg-surface p-5 space-y-3">
-            <p className="text-sm font-medium">
-              {i + 1}. {q.prompt} <span className="text-xs text-muted">({q.marks} mark{q.marks === 1 ? "" : "s"})</span>
-            </p>
+            <QuestionHead n={i + 1} prompt={q.prompt} marks={q.marks} />
             {q.type === "short_answer" ? (
               <>
                 <p className="text-sm whitespace-pre-wrap">

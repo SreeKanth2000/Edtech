@@ -1,5 +1,7 @@
 "use client";
 
+import { QuestionHead } from "@/components/rich-text";
+
 import { useState, useTransition } from "react";
 import type { KeyQuestion } from "@/components/answer-key";
 import { statusLabel } from "@/lib/labels";
@@ -108,12 +110,11 @@ function QuestionCard({
     );
   }
 
-  const label = (id: string) => q.options.find((o) => o.id === id)?.label ?? id;
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
       <div className="flex flex-wrap justify-between gap-2">
-        <p className="text-sm font-medium">{index + 1}. {q.prompt}</p>
+        <QuestionHead n={index + 1} prompt={q.prompt} className="min-w-0 flex-1" />
         <span className="text-xs text-muted">
           {TYPE_LABELS[q.type]} · {statusLabel(q.difficulty)} · {q.marks} mark{q.marks === 1 ? "" : "s"}
         </span>
@@ -121,18 +122,18 @@ function QuestionCard({
       {q.type !== "short_answer" ? (
         <ul className="space-y-1">
           {q.options.map((o) => (
-            <li key={o.id} className={`text-xs px-3 py-1.5 rounded-lg ${o.id === q.answer ? "bg-brand/10 text-brand-strong font-semibold" : "text-muted"}`}>
+            <li key={o.id} className={`text-xs px-3 py-1.5 rounded-lg ${o.id === q.answer ? "bg-emerald-50 text-emerald-800 font-semibold ring-1 ring-emerald-200" : "text-muted"}`}>
               {o.id === q.answer ? "✓ " : ""}{o.label}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-xs"><span className="text-muted">Model answer:</span> {q.answer}</p>
+        <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900"><span className="font-semibold">Mark scheme (teachers only):</span> <span className="whitespace-pre-wrap">{q.answer}</span></div>
       )}
       {q.explanation ? (
-        <p className="rounded-xl bg-line/30 px-3 py-2 text-xs"><span className="font-semibold">Answer key:</span> {q.explanation}</p>
+        <p className="rounded-xl bg-line/30 px-3 py-2 text-xs"><span className="font-semibold">Reason (teachers only):</span> {q.explanation}</p>
       ) : (
-        <p className="text-xs text-muted">No explanation yet: students will only see the correct answer ({label(q.answer)}).</p>
+        <p className="text-xs text-muted">No reason yet. Students never see answers or reasons, only their score and feedback.</p>
       )}
       {lessonTitle && <p className="text-xs text-muted">From: {lessonTitle}</p>}
       <div className="flex flex-wrap gap-4">

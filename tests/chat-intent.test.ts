@@ -20,15 +20,19 @@ const course: ChatCourse = {
 };
 
 describe("reading a chat request", () => {
-  it("quiz from Unit 2 Lesson 3: asks only for the number of options", () => {
+  it("quiz from Unit 2 Lesson 3: runs straight away with four options (A–D)", () => {
     const r = parseChat("Create a quiz of 10 questions from Unit 2 Lesson 3", course);
+    expect(r).toMatchObject({ kind: "run", intent: { tool: "quiz", count: 10, optionCount: 4, chapterId: "u2", lessonId: "l23" } });
+    // Asking for a different number of options still gives four.
+    expect(parseChat("Quiz of 5 questions with 3 options on Unit 2", course).intent.optionCount).toBe(4);
+  });
+
+  it("quiz without a count: asks how many questions, and the reply fills the gap", () => {
+    const r = parseChat("Create a quiz from Unit 2 Lesson 3", course);
     expect(r.kind).toBe("follow_up");
-    expect(r.intent).toMatchObject({ tool: "quiz", count: 10, chapterId: "u2", lessonId: "l23" });
-    if (r.kind === "follow_up") expect(r.question).toMatch(/options/);
-    // The reply fills the gap and keeps everything else.
-    const next = parseChat("4", course, { pending: r.intent });
-    expect(next.kind).toBe("run");
-    expect(next.intent).toMatchObject({ tool: "quiz", count: 10, optionCount: 4, lessonId: "l23" });
+    if (r.kind === "follow_up") expect(r.question).toMatch(/how many questions/i);
+    const next = parseChat("10", course, { pending: r.intent });
+    expect(next).toMatchObject({ kind: "run", intent: { tool: "quiz", count: 10, optionCount: 4, lessonId: "l23" } });
   });
 
   it("a quiz with everything named runs straight away", () => {

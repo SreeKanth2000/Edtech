@@ -77,7 +77,8 @@ async function loadAssessment(db: Db, assessmentId: string) {
  */
 export async function assessmentPaper(db: Db, actor: Actor, assessmentId: string) {
   const a = await loadAssessment(db, assessmentId);
-  if (!a || !(await canTakeAssessment(db, actor, a))) return [];
+  // Also after their attempt, so a student can read back their own answers with their marks.
+  if (!a || !((await canTakeAssessment(db, actor, a)) || (await hasAttempted(db, actor, a.id)))) return [];
   const rows = await db
     .select()
     .from(t.assessmentQuestions)
@@ -86,7 +87,7 @@ export async function assessmentPaper(db: Db, actor: Actor, assessmentId: string
   return rows.map(toPaperQuestion);
 }
 
-/** The full key (answers + explanations): staff of the course, or the student after publication. */
+/** The full key (answers + explanations): the course's teachers and admins only, never students. */
 export async function answerKey(db: Db, actor: Actor, assessmentId: string) {
   const a = await loadAssessment(db, assessmentId);
   if (!a || !(await canSeeAnswerKey(db, actor, a))) return null;

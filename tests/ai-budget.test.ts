@@ -5,8 +5,8 @@ import type { Db } from "@/db";
 import { freshDb } from "./helpers/db";
 
 /*
- * AI on, as a hybrid with a budget: quizzes take past-paper questions from the bank first and
- * ask Claude only for the rest; the school's monthly budget and each teacher's limits are checked
+ * AI on, with a budget: quizzes are written new by Claude from the course resources (past-paper
+ * text is never pasted in); the school's monthly budget and each teacher's limits are checked
  * before every request; and when Claude has no credits, the teacher still gets a draft (built
  * without AI, with a clear notice) and the admins are emailed once.
  */
@@ -27,7 +27,6 @@ vi.mock("@/lib/ai-course", async (importOriginal) => ({ ...(await importOriginal
 process.env.AI_GENERATION = "true";
 const { AiCreditError } = await import("@/lib/ai");
 const { checkAiGate, monthStartIst } = await import("@/lib/ai-budget");
-const { mergeQuestions } = await import("@/lib/ai-hybrid");
 const { runAssistant } = await import("@/app/teach/courses/[courseId]/assistant/actions");
 
 const NOTES = `Inflation
@@ -119,36 +118,37 @@ describe("the AI budget", () => {
   });
 });
 
-describe("hybrid quizzes", () => {
-  it("uses only the question bank when it has enough questions (no AI request)", async () => {
-    const r = await run("quiz", 4);
-    expect(r).toMatchObject({ ok: true, notice: expect.stringContaining("All 4 questions came from the question bank") });
-    expect(generateCourseTool).not.toHaveBeenCalled();
-    const d = await draftOf((r as { draftId: string }).draftId);
-    expect(d?.status).toBe("draft");
-    expect((d?.content as { questions: unknown[] }).questions).toHaveLength(4);
-  });
-
-  it("asks Claude only for the questions the bank can't supply, and keeps every source right", async () => {
-    generateCourseTool.mockImplementation(async (_tool, input: { opts: { count: number; avoid?: string[] } }) => quiz(input.opts.count));
+describe("AI quizzes", () => {
+  it("writes every question new with AI and never pastes past-paper questions in", async () => {
+    generateCourseTool.mockImplementation(async (_tool, input: { opts: { count: number } }) => quiz(input.opts.count));
     const r = await run("quiz", 8);
     expect(r.ok).toBe(true);
-    const [, input] = generateCourseTool.mock.calls[0] as [string, { opts: { count: number; avoid: string[] } }];
-    expect(input.opts.count).toBe(2);
-    expect(input.opts.avoid).toHaveLength(6);
+    expect(generateCourseTool).toHaveBeenCalledTimes(1);
+    const [, input] = generateCourseTool.mock.calls[0] as [string, { opts: { count: number; optionCount: number }; mayRetry: unknown }];
+    expect(input.opts.count).toBe(8);
+    expect(input.opts.optionCount).toBe(4);
+    expect(typeof input.mayRetry).toBe("function");
     const d = await draftOf((r as { draftId: string }).draftId);
-    const qs = (d!.content as { questions: { prompt: string; sources: number[] }[] }).questions;
+    const qs = (d!.content as { questions: { prompt: string }[] }).questions;
     expect(qs).toHaveLength(8);
-    expect(qs.slice(0, 6).every((q) => q.prompt.startsWith("Which describes inflation"))).toBe(true);
-    // The AI's question cites the notes, now after the bank's six sources.
-    expect(d!.sources[qs[7].sources[0]].resourceId).toBe("notes");
+    expect(qs.some((q) => q.prompt.startsWith("Which describes inflation"))).toBe(false);
     expect(d!.status).toBe("draft");
   });
 
-  it("puts bank questions before the AI's when merging", () => {
-    const bank = { title: "b", sources: [{ resourceId: "qp", title: "", page: 1, pageLabel: "", quote: "", scope: "library" }], content: { tool: "quiz" as const, questions: [{ ...quiz(1).content.questions[0], prompt: "bank", sources: [0] }] } };
-    const m = mergeQuestions(bank as never, quiz(1) as never);
-    expect((m.content as { questions: { prompt: string; sources: number[] }[] }).questions.map((q) => [q.prompt, q.sources[0]])).toEqual([["bank", 0], ["AI question 1", 1]]);
+  it("only allows a retry while the budget can pay for it", async () => {
+    let allowed: boolean | null = null;
+    generateCourseTool.mockImplementation(async (_tool, input: { opts: { count: number }; mayRetry: (n: number) => Promise<boolean> }) => {
+      allowed = await input.mayRetry(2);
+      return quiz(input.opts.count);
+    });
+    await run("quiz", 4);
+    expect(allowed).toBe(true);
+    await db.update(t.aiSettings).set({ monthlyTokenBudget: 0 });
+    allowed = null;
+    generateCourseTool.mockClear();
+    await run("quiz", 4);
+    // Over budget: Claude isn't asked at all.
+    expect(generateCourseTool).not.toHaveBeenCalled();
   });
 });
 

@@ -221,7 +221,8 @@ export function parseChat(raw: string, course: ChatCourse, opts: { pending?: Cha
   }
   intent.bookTitle = scope.bookTitle ?? intent.bookTitle;
   intent.count = clampCount(tool, nums.count ?? intent.count);
-  intent.optionCount = nums.optionCount ? Math.min(Math.max(nums.optionCount, 2), 6) : intent.optionCount;
+  // Every quiz has four options (A–D), whatever was typed.
+  intent.optionCount = tool === "quiz" ? 4 : null;
   intent.totalMarks = nums.totalMarks ?? intent.totalMarks;
   intent.minutes = nums.minutes ?? intent.minutes;
   intent.difficulty = detectDifficulty(t) ?? intent.difficulty;
@@ -230,7 +231,6 @@ export function parseChat(raw: string, course: ChatCourse, opts: { pending?: Cha
   if (pending) {
     const bare = bareNumbers(t).filter((n) => n !== nums.count && n !== nums.optionCount && n !== nums.totalMarks && n !== nums.minutes);
     if (intent.count === null && bare.length) intent.count = clampCount(tool, bare.shift()!);
-    if (tool === "quiz" && intent.optionCount === null && bare.length) intent.optionCount = Math.min(Math.max(bare.shift()!, 2), 6);
   }
 
   // Nothing named: the unit or lesson chosen on the map.
@@ -242,8 +242,7 @@ export function parseChat(raw: string, course: ChatCourse, opts: { pending?: Cha
 
   const missing: string[] = [];
   if (tool === "quiz") {
-    if (intent.count === null) missing.push(intent.optionCount === null ? "how many questions, and how many options each" : "how many questions");
-    else if (intent.optionCount === null) missing.push("how many options per question (usually 4)");
+    if (intent.count === null) missing.push("how many questions");
   }
   if (tool === "test" && intent.count === null && intent.totalMarks === null) missing.push("how many questions (or the total marks)");
   const hasScope = Boolean(intent.chapterId || intent.lessonId || intent.topic || intent.bookTitle);

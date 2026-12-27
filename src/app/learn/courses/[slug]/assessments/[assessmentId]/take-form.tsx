@@ -10,6 +10,7 @@ import {
 } from "@/lib/answer-files";
 import { uploadFiles, type UploadedFiles } from "@/lib/upload-client";
 import { submitAssessment } from "./actions";
+import { QuestionHead } from "@/components/rich-text";
 
 export type PaperQuestion = {
   id: string;
@@ -87,9 +88,7 @@ export function TakeForm({
     <div className="space-y-4">
       {questions.map((q, i) => (
         <div key={q.id} className="rounded-2xl border border-line bg-surface p-5 space-y-3">
-          <p className="text-sm font-medium">
-            {i + 1}. {q.prompt} <span className="text-xs text-muted">({q.marks} mark{q.marks === 1 ? "" : "s"})</span>
-          </p>
+          <QuestionHead n={i + 1} prompt={q.prompt} marks={q.marks} />
           {q.type === "short_answer" ? (
             <textarea
               value={answers[q.id] ?? ""}

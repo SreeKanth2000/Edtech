@@ -9,7 +9,7 @@ import { bootFlags } from "./site-status";
 const INCLUDES = [
   { mark: "▶", color: "#69b4ff", title: "Video lessons", body: "Short recorded lessons per topic. Pause, rewind and rewatch any time." },
   { mark: "¶", color: "#ffd25e", title: "Clear notes", body: "Written notes and worked diagrams alongside every video." },
-  { mark: "✓", color: "#5fd6a5", title: "Topic quizzes", body: "Instant marking with the correct answer and an explanation." },
+  { mark: "✓", color: "#5fd6a5", title: "Topic quizzes", body: "Instant marking, with your score and feedback." },
   { mark: "✎", color: "#ff8a7e", title: "Marked assignments", body: "Exam-style tasks your teacher marks with written feedback." },
   { mark: "?", color: "#69b4ff", title: "Ask a doubt", body: "Post a question under any lesson; your teacher replies there." },
   { mark: "%", color: "#ffd25e", title: "Progress tracking", body: "See finished lessons, quiz scores and grades in one place." },

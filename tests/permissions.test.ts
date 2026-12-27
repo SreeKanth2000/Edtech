@@ -212,11 +212,12 @@ describe("assessments and answer keys", () => {
     expect(await p.canReadGrade(db, S1, { ...g, publishedAt: new Date() })).toBe(true);
     expect(await p.canReadGrade(db, S2, { ...g, publishedAt: new Date() })).toBe(false);
   });
-  it("after publishing, the student can see the answer key", async () => {
+  it("even after publishing, the student never gets the answer key (score and feedback only)", async () => {
     const { eq } = await import("drizzle-orm");
     await db.update(t.attemptGrades).set({ publishedAt: new Date() }).where(eq(t.attemptGrades.attemptId, "att1"));
     expect(await p.resultsPublished(db, S1, "a-open")).toBe(true);
-    expect(await p.canSeeAnswerKey(db, S1, { id: "a-open", courseId: "c1" })).toBe(true);
+    expect(await p.canSeeAnswerKey(db, S1, { id: "a-open", courseId: "c1" })).toBe(false);
+    expect(await p.canSeeAnswerKey(db, T1, { id: "a-open", courseId: "c1" })).toBe(true);
     expect(await p.resultsPublished(db, S2, "a-open")).toBe(false);
   });
   it("attempts are visible to the student and the course's staff only", async () => {

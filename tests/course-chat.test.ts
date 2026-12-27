@@ -111,17 +111,17 @@ describe("sharing a result with a batch (permissions)", () => {
 
 describe("the course chat", () => {
   it("asks once for what's missing, then runs the request with the answer", async () => {
-    const first = await chat.sendChatMessage("c", "Create a quiz of 10 questions from Unit 1");
+    const first = await chat.sendChatMessage("c", "Create a quiz from Unit 1");
     expect(first.ok).toBe(true);
     if (!first.ok) return;
     expect(first.messages.map((m) => [m.role, m.kind])).toEqual([
       ["teacher", "text"],
       ["assistant", "follow_up"],
     ]);
-    expect(first.messages[1].text).toMatch(/option/i);
+    expect(first.messages[1].text).toMatch(/how many questions/i);
     expect(runs).toHaveLength(0);
 
-    const second = await chat.sendChatMessage("c", "4");
+    const second = await chat.sendChatMessage("c", "10");
     expect(second.ok).toBe(true);
     if (!second.ok) return;
     expect(runs.at(-1)).toMatchObject({ tool: "quiz", count: 10, optionCount: 4, chapterId: "ch1", fromChat: true, fresh: false });

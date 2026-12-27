@@ -3,6 +3,7 @@ import type { Db } from "@/db";
 import type { DraftContent, ToolResult, TestQuestionType } from "@/lib/ai-course";
 import type { Passage } from "@/lib/resources/search";
 import { choose, findCandidates, type BankItem, type Criteria } from "./select";
+import { checkQuizQuestion, cleanExamText } from "@/lib/quiz-check";
 
 /*
  * The course tools without AI. Each builds the same draft shape the AI tools
@@ -151,21 +152,20 @@ export async function offlineTool(db: Db, input: OfflineInput): Promise<ToolResu
       break;
     }
     case "quiz": {
-      const qs = (await bankQuestions(db, input, "mcq", input.count * 3, null)).filter((q) => q.correct !== null && q.options.length >= 2 && (!input.optionCount || q.options.length === input.optionCount)).slice(0, input.count);
+      // Past-paper MCQs, cleaned of exam furniture (instructions, codes, answer lines); any that
+      // still don't read as a short, clear four-option question are left out.
+      const picked = (await bankQuestions(db, input, "mcq", input.count * 4, null))
+        .filter((q) => q.correct !== null && q.options.length === 4)
+        .map((q) => {
+          const reason = q.answerStatus === "suggested" ? "Suggested answer: check it before publishing." : cleanExamText(q.explanation ?? "").split("\n")[0] || "Answer from the official mark scheme.";
+          return { q, item: { prompt: cleanExamText(q.prompt), options: q.options.map((o) => cleanExamText(o)), correct: q.correct!, explanation: reason } };
+        })
+        .filter((x) => checkQuizQuestion(x.item).length === 0)
+        .slice(0, input.count);
       title = `Quiz: ${topic}`;
       content = {
         tool: "quiz",
-        questions: qs.map((q) => ({
-          prompt: q.prompt,
-          options: q.options,
-          correct: q.correct!,
-          explanation:
-            q.answerStatus === "suggested"
-              ? "Suggested answer (*): check it before publishing."
-              : (q.explanation ?? (q.answerSource ? `Answer from ${q.answerSource.title}.` : "")),
-          difficulty: "medium",
-          sources: [src.question(q)],
-        })),
+        questions: picked.map(({ q, item }) => ({ ...item, difficulty: "medium", sources: [src.question(q)] })),
       };
       break;
     }
@@ -178,11 +178,11 @@ export async function offlineTool(db: Db, input: OfflineInput): Promise<ToolResu
         questions: qs.map((q, i) => ({
           number: String(i + 1),
           type: TEST_TYPE[q.type],
-          prompt: q.prompt,
+          prompt: cleanExamText(q.prompt),
           marks: q.marks,
-          options: q.type === "mcq" ? q.options : [],
+          options: q.type === "mcq" ? q.options.map((o) => cleanExamText(o)) : [],
           correct: q.type === "mcq" ? q.correct : null,
-          markScheme: q.type === "mcq" ? (q.explanation ?? "") : (q.answer ?? "No answer yet"),
+          markScheme: q.type === "mcq" ? cleanExamText(q.explanation ?? "") : q.answer ? cleanExamText(q.answer) : "No answer yet",
           sources: [src.question(q)],
         })),
       };

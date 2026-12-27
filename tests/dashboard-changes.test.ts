@@ -181,7 +181,7 @@ describe("shared files keep their chapter and lesson", () => {
 });
 
 describe("quiz options", () => {
-  it("without AI, a quiz only takes bank questions with the chosen number of options", async () => {
+  it("without AI, a quiz only takes four-option bank questions (A–D), cleaned and checked", async () => {
     const offering = await db.select({ id: t.offerings.id, subjectId: t.offerings.subjectId, programmeId: t.offerings.programmeId, boardId: t.offerings.boardId }).from(t.offerings).get();
     await db.insert(t.courseResources).values({
       id: "paper",
@@ -201,20 +201,22 @@ describe("quiz options", () => {
       boardId: offering!.boardId,
       number: String(n),
       type: "mcq" as const,
-      prompt: `Question ${n} about inflation`,
+      prompt: `Which statement best describes inflation in case ${n}?`,
       options,
+      explanation: "Inflation is a sustained rise in the general price level.",
       correct: 0,
       answerStatus: "official" as const,
       marks: 1,
       page: 1,
     });
-    await db.insert(t.paperQuestions).values([q(1, ["A", "B", "C", "D"]), q(2, ["A", "B", "C"]), q(3, ["A", "B", "C", "D"])]);
+    const four = ["A rise in the general price level", "A fall in output", "A rise in exports", "A fall in taxes"];
+    await db.insert(t.paperQuestions).values([q(1, four), q(2, four.slice(0, 3)), q(3, four), { ...q(4, four), prompt: "INSTRUCTIONS TO CANDIDATES\nAnswer all questions." }]);
     const bank = { subjectId: offering!.subjectId, programmeId: null, boardId: null, level: null, paper: null, viewerId: "ta" };
     const run = (optionCount: number) => offlineTool(db, { tool: "quiz", question: "", topic: "inflation", count: 5, minutes: 60, passages: [], bank, paper: null, optionCount });
-    const four = await run(4);
-    const three = await run(3);
-    const len = (r: Awaited<ReturnType<typeof run>>) => (r?.content.tool === "quiz" ? r.content.questions.map((x) => x.options.length) : []);
-    expect(len(four)).toEqual([4, 4]);
-    expect(len(three)).toEqual([3]);
+    const r = await run(4);
+    const qs = r?.content.tool === "quiz" ? r.content.questions : [];
+    // The three-option question and the instructions-only one are left out.
+    expect(qs.map((x) => x.options.length)).toEqual([4, 4]);
+    expect(qs.some((x) => /INSTRUCTIONS/.test(x.prompt))).toBe(false);
   });
 });

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, count as countRows, eq } from "drizzle-orm";
 import { t, type Db } from "@/db";
+import { tableText } from "@/components/rich-text";
 import { askCourse, generateCourseTool, NotCoveredError, toolMaxTokens, toolModel, type AiDifficulty, type AiTool, type DraftContent, type ToolResult } from "@/lib/ai-course";
 import { maxCallCostUsd } from "@/lib/ai-pricing";
 import { visibleInCourse } from "@/lib/resources/visibility";
@@ -18,7 +19,6 @@ import { bankScope } from "@/lib/bank/scope";
 import { offlineTool } from "@/lib/bank/offline";
 import { formatExamples } from "@/lib/bank/examples";
 import { cleanContent } from "./content";
-import { mergeQuestions, trimQuestions } from "@/lib/ai-hybrid";
 
 /** What the "not covered" card shows: what was asked, where it looked, and the AI's note (if it got that far). */
 export type NotCovered = { query: string; missing: string; chapter: string | null; searched: { library: number; mine: number }; usedRequest: boolean; ai?: boolean };
@@ -101,7 +101,8 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     const difficulty = DIFFICULTIES.includes(input.difficulty) ? input.difficulty : "mixed";
     const count = Math.min(Math.max(Math.round(input.count) || 5, 1), 30);
     const minutes = Math.min(Math.max(Math.round(input.minutes) || 60, 20), 180);
-    const optionCount = input.tool === "quiz" ? Math.min(Math.max(Math.round(input.optionCount ?? 4) || 4, 2), 6) : null;
+    // Every quiz has the same format: four options, A–D.
+    const optionCount = input.tool === "quiz" ? 4 : null;
     const syllabusPaper = input.tool === "test" && input.paperIndex !== null ? (ctx.papers[input.paperIndex] ?? null) : null;
     const totalMarks = input.tool === "test" && input.totalMarks ? Math.min(Math.max(Math.round(input.totalMarks), 5), 200) : null;
     // A total from the teacher overrides the paper's (or makes a free-form test of that size).
@@ -184,31 +185,30 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     };
     if (!ai) return withoutAi(notice);
 
-    // Quizzes and tests: past-paper questions first; Claude writes only what's missing.
-    let fromBank: ToolResult | null = null;
-    let wanted = count;
-    if (input.tool === "quiz" || input.tool === "test") {
-      fromBank = await offline(input.tool);
-      const qs = fromBank && (fromBank.content.tool === "quiz" || fromBank.content.tool === "test") ? fromBank.content.questions : [];
-      if (fromBank && qs.length >= count) {
-        trimQuestions(fromBank, count);
-        const allBank = `All ${count} questions came from the question bank, so no AI request was used.`;
-        return { ok: true, draftId: await save(fromBank, { offline: true, fromBank: count, notice: allBank }), notice: allBank };
-      }
-      wanted = count - qs.length;
-      if (!qs.length) fromBank = null;
-    }
+    // With AI, quizzes and tests are written new from the resources: past papers only set the style
+    // (format examples below), they are never pasted in.
 
     // Nothing matched: say so without calling the AI (no request used).
-    if (passages.length === 0) return fromBank ? { ok: true, draftId: await save(fromBank, { offline: true }) } : notCoveredResult("", false);
+    if (passages.length === 0) return notCoveredResult("", false);
 
+    // A rewrite of items that failed the checks is a second call: its tokens are added to the first's.
     let usage: AiUsage | null = null;
-    const onUsage = (u: AiUsage) => (usage = u);
+    const onUsage = (u: AiUsage) => {
+      const p = usage as AiUsage | null;
+      usage = p
+        ? {
+            ...u,
+            inputTokens: p.inputTokens + u.inputTokens,
+            outputTokens: p.outputTokens + u.outputTokens,
+            cacheReadTokens: (p.cacheReadTokens ?? 0) + (u.cacheReadTokens ?? 0),
+            cacheWriteTokens: (p.cacheWriteTokens ?? 0) + (u.cacheWriteTokens ?? 0),
+            cached: Boolean(p.cached && u.cached),
+          }
+        : u;
+    };
+    // That second call is checked against the budget and the teacher's limit like the first.
+    const mayRetry = async (n: number) => (await checkAiGate(db, user.id, new Date(), maxCallCostUsd(toolModel(input.tool), toolMaxTokens(input.tool, n)))).ok;
     const model = toolModel(input.tool);
-    const avoid = fromBank && (fromBank.content.tool === "quiz" || fromBank.content.tool === "test") ? fromBank.content.questions.map((q) => q.prompt) : undefined;
-    // The AI writes only the marks the bank's questions don't already cover.
-    const bankMarks = fromBank?.content.tool === "test" ? fromBank.content.questions.reduce((n, q) => n + q.marks, 0) : 0;
-    const aiTotalMarks = totalMarks ? Math.max(totalMarks - bankMarks, 1) : null;
     // Tests: real past papers of this board and paper (with mark schemes) set the format.
     const examples = input.tool === "test" ? await formatExamples(db, scope, paper?.name || null, user.id) : undefined;
     let result;
@@ -218,14 +218,13 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
           ? await askCourse({ question, passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, level, fresh: input.fresh }, onUsage)
           : await generateCourseTool(
               input.tool,
-              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count: wanted, level, minutes, paper, avoid, totalMarks: aiTotalMarks, optionCount, examples }, fresh: input.fresh },
+              { passages, ctx: { courseTitle: ctx.courseTitle, programme: ctx.programme }, opts: { topic, difficulty, count, level, minutes, paper, totalMarks, optionCount, examples }, fresh: input.fresh, mayRetry },
               onUsage,
             );
     } catch (err) {
       // Out of credits: tell the admins, and give the teacher a draft without AI instead of an error.
       if (err instanceof AiCreditError) {
         await recordCreditError(db, err.message);
-        if (fromBank) return { ok: true, draftId: await save(fromBank, { offline: true, notice: CREDITS_MESSAGE }), notice: CREDITS_MESSAGE };
         return withoutAi(CREDITS_MESSAGE);
       }
       throw err;
@@ -252,11 +251,6 @@ export async function runAssistant(courseId: string, input: RunInput): Promise<R
     // An Ask the resources can't answer isn't worth keeping as a draft.
     if (result.content.tool === "ask" && !result.content.covered) return notCoveredResult("");
 
-    if (fromBank) {
-      const bankCount = (fromBank.content as { questions: unknown[] }).questions.length;
-      const mixed = `${bankCount} question${bankCount === 1 ? "" : "s"} came from the question bank; the AI wrote the rest. Check every question before you save it to a quiz.`;
-      return { ok: true, draftId: await save(mergeQuestions(fromBank, result), { fromBank: bankCount, notice: mixed }), notice: mixed };
-    }
     return { ok: true, draftId: await save(result, {}) };
   } catch (err) {
     if (err instanceof NotCoveredError && lastNotCovered) return lastNotCovered(err.missing);
@@ -350,12 +344,12 @@ export async function saveDraftToQuizBuilder(courseId: string, draftId: string, 
               return {
                 type: mcq ? ("mcq" as const) : ("short_answer" as const),
                 difficulty: "medium" as const,
-                prompt: `${q.number ? `${q.number}. ` : ""}${q.prompt}`,
+                prompt: testPartPrompt(q),
                 options,
                 // Written questions keep the mark scheme as the "answer" the teacher marks against.
                 answer: mcq ? (options[q.correct ?? 0]?.id ?? "a") : q.markScheme || "See mark scheme.",
                 explanation: mcq ? q.markScheme || null : null,
-                marks: Math.min(Math.max(q.marks, 1), 20),
+                marks: Math.min(Math.max(q.marks, 1), 30),
               };
             })
           : [];
@@ -385,3 +379,13 @@ export async function saveDraftToQuizBuilder(courseId: string, draftId: string, 
   }
 }
 
+
+/**
+ * One part of a written test as saved in the quiz builder: its label on the first line ("1(a)"),
+ * then (first part only) the shared context and data table, then the part's own question.
+ */
+function testPartPrompt(q: { number: string; prompt: string; context?: string; table?: { columns: string[]; rows: string[][] } | null }) {
+  const n = q.number.trim();
+  const body = [q.context?.trim() ?? "", tableText(q.table), q.prompt.trim()].filter(Boolean).join("\n\n");
+  return /^\d+(?:\([a-z]{1,3}\))?$/.test(n) ? `${n}\n${body}` : body;
+}

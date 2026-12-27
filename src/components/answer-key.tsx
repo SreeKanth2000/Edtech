@@ -1,3 +1,4 @@
+import { QuestionHead } from "@/components/rich-text";
 export type KeyQuestion = {
   id: string;
   type: "mcq" | "true_false" | "short_answer";
@@ -12,8 +13,8 @@ export type KeyQuestion = {
 export type QuestionGrade = { marks: number; comment: string | null };
 
 /**
- * One student's answers against the answer key, with each explanation. Used
- * by students and teachers. With `grades`, shows the teacher's marks and
+ * One student's answers against the answer key, with each explanation. For
+ * teachers and admins only: students never get the key. With `grades`, shows the teacher's marks and
  * comment for each question.
  */
 export function AnswerKey({
@@ -34,9 +35,7 @@ export function AnswerKey({
         const grade = grades?.[q.id];
         return (
           <li key={q.id} className="space-y-2">
-            <p className="text-sm font-medium">
-              {i + 1}. {q.prompt} <span className="text-xs text-muted">({q.marks} mark{q.marks === 1 ? "" : "s"})</span>
-            </p>
+            <QuestionHead n={i + 1} prompt={q.prompt} marks={q.marks} />
             {q.type === "short_answer" ? (
               <>
                 <p className="text-sm"><span className="text-muted">Answer given:</span> {given || "—"}</p>
@@ -45,10 +44,10 @@ export function AnswerKey({
               </>
             ) : (
               <>
-                <p className={`text-sm ${right ? "text-brand-strong" : "text-red-600"}`}>
+                <p className={`text-sm ${right ? "text-emerald-700" : "text-red-600"}`}>
                   {right ? "✓ Correct" : "✗ Incorrect"} · <span className="text-muted">Answer given:</span> {given ? label(given) : "—"}
                 </p>
-                {!right && <p className="text-sm"><span className="text-muted">Correct answer:</span> {label(q.answer)}</p>}
+                {!right && <p className="text-sm text-emerald-700"><span className="text-muted">Correct answer:</span> {label(q.answer)}</p>}
               </>
             )}
             {q.explanation && <p className="rounded-xl bg-line/30 px-3 py-2 text-sm">{q.explanation}</p>}

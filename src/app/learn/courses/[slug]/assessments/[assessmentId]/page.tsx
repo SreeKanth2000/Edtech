@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
-import { AnswerKey, type KeyQuestion, type QuestionGrade } from "@/components/answer-key";
+import type { QuestionGrade } from "@/components/answer-key";
+import { QuestionHead } from "@/components/rich-text";
 import { PageHeader } from "@/components/app-shell";
 import { DoubtAttachments } from "@/components/doubt-attachments";
 import { attemptFilesFor } from "@/lib/attempt-files";
 import { requireRole } from "@/lib/auth";
 import { and, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
-import { answerKey, assessmentPaper, studentAssessments } from "@/lib/data/assessments";
+import { assessmentPaper, studentAssessments } from "@/lib/data/assessments";
 import { isEnrolled } from "@/lib/permissions";
 import { kindLabel } from "@/lib/assessment-kinds";
 import { TakeForm, type PaperQuestion } from "./take-form";
@@ -86,7 +87,7 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
                 const shown = q.type === "short_answer" ? given : (q.options.find((o) => o.id === given)?.label ?? given);
                 return (
                   <div key={q.id} className="space-y-1">
-                    <p className="text-sm font-medium">{i + 1}. {q.prompt}</p>
+                    <QuestionHead n={i + 1} prompt={q.prompt} marks={q.marks} />
                     <p className="text-sm whitespace-pre-wrap text-muted">{shown || "—"}</p>
                   </div>
                 );
@@ -97,8 +98,10 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
       );
     }
 
-    // Published: canSeeAnswerKey now allows the key.
-    const questions = (await answerKey(db, actor, assessmentId)) ?? [];
+    // Published: the score, each question's marks and feedback, and the student's own answers.
+    // Never the answer key or the reasons: those stay with the teacher (canSeeAnswerKey).
+    const questions = (await assessmentPaper(db, actor, assessmentId)) as PaperQuestion[];
+    const marks = (grade.question_marks as Record<string, QuestionGrade>) ?? {};
     return (
       <>
         <PageHeader
@@ -114,12 +117,24 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
         )}
         {handwritten}
         <div className="rounded-2xl border border-line bg-surface p-6">
-          <h2 className="mb-4 font-semibold">Answer key</h2>
-          <AnswerKey
-            questions={questions as KeyQuestion[]}
-            answers={answers}
-            grades={(grade.question_marks as Record<string, QuestionGrade>) ?? {}}
-          />
+          <h2 className="mb-4 font-semibold">Your answers and marks</h2>
+          <ol className="space-y-5">
+            {questions.map((q, i) => {
+              const given = answers[q.id] ?? "";
+              const shown = q.type === "short_answer" ? given : (q.options.find((o) => o.id === given)?.label ?? given);
+              const m = marks[q.id];
+              return (
+                <li key={q.id} className="space-y-1.5">
+                  <QuestionHead n={i + 1} prompt={q.prompt} />
+                  <p className="text-sm"><span className="text-muted">Your answer:</span> <span className="whitespace-pre-wrap">{shown || "—"}</span></p>
+                  <p className="text-sm">
+                    <span className="font-semibold tabular-nums">{m ? Number(m.marks) : 0} / {q.marks} mark{q.marks === 1 ? "" : "s"}</span>
+                    {m?.comment && <span className="text-muted"> · {m.comment}</span>}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
         </div>
       </>
     );

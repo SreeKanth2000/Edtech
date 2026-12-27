@@ -218,9 +218,12 @@ export async function canReadAssessment(db: Db, a: Actor, x: AssessmentLike) {
   return (await canTakeAssessment(db, a, x)) || (await hasAttempted(db, a, x.id));
 }
 
-/** The answer key (answers + explanations): staff of the course, or a student after results are published. */
+/**
+ * The answer key (correct answers, mark schemes, reasons): the course's teachers and admins only.
+ * Students never get it, before or after results are published: they see their score and feedback.
+ */
 export async function canSeeAnswerKey(db: Db, a: Actor, x: { id: string; courseId: string }) {
-  return (await canManageCourse(db, a, x.courseId)) || (await resultsPublished(db, a, x.id));
+  return canManageCourse(db, a, x.courseId);
 }
 
 /**

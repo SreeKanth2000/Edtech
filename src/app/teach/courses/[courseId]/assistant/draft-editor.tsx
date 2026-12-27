@@ -9,6 +9,7 @@ import type { DraftContent } from "@/lib/ai-course";
 import { deleteDraft, saveDraft, saveDraftToQuizBuilder, setDraftPublished } from "./actions";
 import { statusLabel } from "@/lib/labels";
 import { TOOL_INFO } from "./tools";
+import { parseTableText, tableText } from "@/components/rich-text";
 
 export type DraftView = {
   id: string;
@@ -171,6 +172,19 @@ function Body({ content, set }: { content: DraftContent; set: (c: DraftContent) 
                   />
                   <span className="self-center text-xs text-muted">marks · {statusLabel(q.type)}</span>
                 </div>
+                {(q.context !== undefined || q.table) && (
+                  <>
+                    <textarea aria-label="Context or data (shown once, before the parts)" className={area} value={q.context ?? ""} onChange={(e) => L.update(i, { context: e.target.value })} placeholder="Context or data, shown once before the parts" />
+                    {q.table && (
+                      <textarea
+                        aria-label="Data table (one row per line, cells between | bars)"
+                        className={`${area} font-mono text-xs`}
+                        defaultValue={tableText(q.table)}
+                        onBlur={(e) => L.update(i, { table: parseTableText(e.target.value) })}
+                      />
+                    )}
+                  </>
+                )}
                 <textarea aria-label="Question" className={area} value={q.prompt} onChange={(e) => L.update(i, { prompt: e.target.value })} />
                 {q.type === "mcq" &&
                   q.options.map((o, oi) => (

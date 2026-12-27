@@ -6,6 +6,7 @@ import { aiCacheGet, aiCacheKey, aiCachePut } from "@/lib/ai-cache";
 import type { AiSource } from "@/db/schema";
 import { quoteIsInText } from "@/lib/teaching/lesson-text";
 import type { Passage } from "@/lib/resources/search";
+import { checkQuizQuestion, checkTestQuestion, cleanExamText, spreadAnswers, type TestTable } from "@/lib/quiz-check";
 
 /*
  * The course AI assistant. Every tool works ONLY from passages of the
@@ -37,7 +38,8 @@ export type TestQuestionType = "mcq" | "short_answer" | "data_response" | "essay
 export type TestContent = {
   tool: "test";
   paper: { name: string; duration: string; totalMarks: number };
-  questions: ({ number: string; type: TestQuestionType; prompt: string; marks: number; options: string[]; correct: number | null; markScheme: string } & Refs)[];
+  /** Parts of one question share its number ("2(a)", "2(b)"); the first part carries the question's context and data table, shown once. */
+  questions: ({ number: string; type: TestQuestionType; prompt: string; marks: number; options: string[]; correct: number | null; markScheme: string; context?: string; table?: TestTable | null } & Refs)[];
 };
 export type SlidesContent = { tool: "slides"; slides: ({ title: string; bullets: string[]; notes: string } & Refs)[] };
 export type FlashcardsContent = { tool: "flashcards"; cards: ({ front: string; back: string } & Refs)[] };
@@ -77,9 +79,9 @@ export type ToolOptions = {
 export function examplesBlock(examples: ToolOptions["examples"]): string {
   if (!examples?.length) return "";
   const list = examples
-    .map((e, i) => `Example ${i + 1} (${e.label}, ${e.marks} mark${e.marks === 1 ? "" : "s"}):\n${e.prompt.slice(0, 900)}${e.markScheme ? `\nMark scheme:\n${e.markScheme.slice(0, 900)}` : ""}`)
+    .map((e, i) => `Example ${i + 1} (${e.label}, ${e.marks} mark${e.marks === 1 ? "" : "s"}):\n${cleanExamText(e.prompt).slice(0, 900)}${e.markScheme ? `\nMark scheme:\n${cleanExamText(e.markScheme).slice(0, 900)}` : ""}`)
     .join("\n\n");
-  return `\n\nReal past-paper questions from this board and paper, with their mark schemes:\n\n${list}\n\nWrite the test in exactly this exam's format: the same structure and numbering (parts and sub-parts), the same mark allocations for each kind of question, the same command words (e.g. Define, Explain, Analyse, Evaluate, Discuss, Calculate) and a mark scheme in the same style (points or level descriptors, as these use). Do not copy or lightly reword these questions: write new ones on the topic from the passages.`;
+  return `\n\nReal past-paper questions from this board and paper, with their mark schemes:\n\n${list}\n\nUse them ONLY to understand this exam's style: how a question opens with a short context or data, how its parts build up, the mark allocations, the command words (e.g. Define, Explain, Analyse, Evaluate, Discuss, Calculate) and the mark-scheme style (points or level descriptors). Never copy or lightly reword them, and ignore any exam instructions, headers or codes in them: write new questions on the topic from the passages.`;
 }
 
 /** Teaching material is written with the generation model; tests use the test model (both Haiku unless overridden). */
@@ -275,7 +277,25 @@ export async function askCourse(
 // ---------- Structured tools ----------
 
 /** `fresh`: skip the result cache (Regenerate). */
-type GenInput = { passages: Passage[]; ctx: CourseContext; opts: ToolOptions; fresh?: boolean };
+type GenInput = {
+  passages: Passage[];
+  ctx: CourseContext;
+  opts: ToolOptions;
+  fresh?: boolean;
+  /** Asked before writing failed items again (the budget and the teacher's limit still apply). */
+  mayRetry?: (count: number) => Promise<boolean>;
+};
+
+/** The one quiz format, identical every time: short question, four options A–D, one correct, a one-line reason. */
+const QUIZ_FORMAT = `Every question has exactly this shape:
+- "prompt": one short, clear question (at most 25 words) that stands on its own. Write it in your own words and test understanding of an idea; never mention "the passage", "the text", "the guide" or any document.
+- "options": exactly 4 short options (at most 12 words each), all different and all plausible, with exactly one correct. No "all of the above" or "none of the above".
+- "correct": the 0-based index of the correct option.
+- "explanation": one line (at most 20 words) saying why the correct option is right.
+Example of the format: {"prompt": "What does price elasticity of demand measure?", "options": ["How quantity supplied responds to a change in price", "How quantity demanded responds to a change in price", "The total revenue of producers", "The size of consumer surplus"], "correct": 1, "explanation": "PED measures how much quantity demanded responds to a change in price."}`;
+
+/** What every written question must and mustn't be. */
+const NEW_WORDS = `Read the passages to understand the ideas, then write NEW material in your own words. Never copy sentences from the passages, and never include exam instructions, cover-page text, page headers or numbers, paper codes, "continues on the next page" or answer lines from them.`;
 
 /** The resources searched don't cover the request; `missing` is the AI's note on what was missing, if any. */
 export class NotCoveredError extends AiError {
@@ -305,70 +325,111 @@ export async function generateCourseTool(tool: Exclude<AiTool, "ask">, input: Ge
 
   switch (tool) {
     case "quiz": {
-      const options = Math.min(Math.max(Math.round(input.opts.optionCount ?? 4), 2), 6);
-      const r = await generate({
-        fresh: input.fresh,
-        system,
-        onUsage,
-        maxTokens: toolMaxTokens("quiz", count),
-        prompt: `${head}\n\nWrite ${count} multiple-choice questions. ${difficultyLine(input.opts.difficulty)} Each has exactly ${options} options, one correct answer (0-based "correct"), and a one-sentence explanation of why it is right, from the passages.${avoidLine(input.opts.avoid)}`,
-        schema: z.object({
-          ...Envelope,
-          questions: z.array(
-            z.object({
-              prompt: z.string(),
-              options: z.array(z.string()),
-              correct: z.number().int(),
-              explanation: z.string(),
-              difficulty: z.enum(["easy", "medium", "hard"]),
-              sources: SourcesField,
-            }),
-          ),
-        }),
+      const texts = input.passages.map((p) => p.text);
+      const QuizSchema = z.object({
+        ...Envelope,
+        questions: z.array(
+          z.object({
+            prompt: z.string(),
+            options: z.array(z.string()),
+            correct: z.number().int(),
+            explanation: z.string(),
+            difficulty: z.enum(["easy", "medium", "hard"]),
+            sources: SourcesField,
+          }),
+        ),
       });
-      const questions = ok(r.questions).filter((q) => q.options.length === options && q.correct >= 0 && q.correct < q.options.length);
+      const ask = (n: number, extra = "", fresh = input.fresh) =>
+        generate({
+          fresh,
+          system,
+          onUsage,
+          maxTokens: toolMaxTokens("quiz", n),
+          prompt: `${head}\n\nWrite ${n} multiple-choice questions. ${difficultyLine(input.opts.difficulty)}\n\n${QUIZ_FORMAT}\n\n${NEW_WORDS}${extra}${avoidLine(input.opts.avoid)}`,
+          schema: QuizSchema,
+        });
+      const tidy = (q: z.infer<typeof QuizSchema>["questions"][number]) => ({ ...q, prompt: q.prompt.trim(), options: q.options.map((o) => o.trim().replace(/^[A-D][.)]\s+/, "")), explanation: q.explanation.trim() });
+      const r = await ask(count);
+      let good = ok(r.questions.map(tidy)).filter((q) => checkQuizQuestion(q, texts).length === 0);
+      const failed = r.questions.map(tidy).filter((q) => !good.some((g) => g.prompt === q.prompt));
+      // Anything that failed the checks is written again, once.
+      const short = count - good.length;
+      if (short > 0 && r.questions.length > 0 && (await (input.mayRetry?.(short) ?? Promise.resolve(true)))) {
+        const why = [...new Set(failed.flatMap((q) => checkQuizQuestion(q, texts)))].slice(0, 4);
+        const again = await ask(
+          short,
+          `\n\nSome earlier questions were rejected because they ${why.join("; ") || "broke the format"}. Write ${short} different ones that follow the format exactly.\nAlready written (don't repeat): ${good.map((q) => q.prompt).join(" | ").slice(0, 1500)}`,
+          true,
+        );
+        good = [...good, ...ok(again.questions.map(tidy)).filter((q) => checkQuizQuestion(q, texts).length === 0 && !good.some((g) => g.prompt === q.prompt))];
+      }
+      const questions = spreadAnswers(good.slice(0, count));
       if (!questions.length) notCovered(r.missing);
       return { title: `Quiz: ${input.opts.topic}`, content: { tool, questions }, sources: sources.list };
     }
     case "test": {
+      const texts = input.passages.map((p) => p.text);
       const paper = input.opts.paper;
-      const total = input.opts.totalMarks ? ` The questions must add up to ${input.opts.totalMarks} marks in total.` : "";
+      const total = input.opts.totalMarks ? ` The parts must add up to ${input.opts.totalMarks} marks in total.` : "";
       const format =
         (paper && paper.name
           ? `Model it on the syllabus paper "${paper.name}" (${paper.format}; ${paper.duration}${paper.marks && !input.opts.totalMarks ? `; ${paper.marks} marks in the full paper` : ""}), scaled to about ${count} questions.`
-          : `Write about ${count} exam-style questions, mixing short-answer, data-response and essay questions.`) + total;
-      const r = await generate({
-        fresh: input.fresh,
-        system,
-        onUsage,
-        model: toolModel("test"),
-        maxTokens: toolMaxTokens("test", count),
-        prompt: `${head}\n\nWrite an exam-style test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)} Number the questions like a real paper (1, 2(a), 2(b)…). Give each question its marks and a mark scheme listing the points or levels that earn the marks. For multiple-choice questions give 4 options and the 0-based "correct" option; otherwise "options" is empty and "correct" is null.${avoidLine(input.opts.avoid)}${examplesBlock(input.opts.examples)}`,
-        schema: z.object({
-          ...Envelope,
-          paperName: z.string(),
-          duration: z.string(),
-          questions: z.array(
-            z.object({
-              number: z.string(),
-              type: z.enum(["mcq", "short_answer", "data_response", "essay"]),
-              prompt: z.string(),
-              marks: z.number().int(),
-              options: z.array(z.string()),
-              correct: z.number().int().nullable(),
-              markScheme: z.string(),
-              sources: SourcesField,
-            }),
-          ),
-        }),
+          : `Write about ${count} descriptive exam-style questions.`) + total;
+      const TestSchema = z.object({
+        ...Envelope,
+        paperName: z.string(),
+        duration: z.string(),
+        questions: z.array(
+          z.object({
+            context: z.string(),
+            table: z.object({ columns: z.array(z.string()), rows: z.array(z.array(z.string())) }).nullable(),
+            parts: z.array(z.object({ type: z.enum(["short_answer", "data_response", "essay"]), prompt: z.string(), marks: z.number().int(), markScheme: z.string() })),
+            sources: SourcesField,
+          }),
+        ),
       });
-      const questions = ok(r.questions).map((q) => ({
+      const ask = (n: number, extra = "", fresh = input.fresh) =>
+        generate({
+          fresh,
+          system,
+          onUsage,
+          model: toolModel("test"),
+          maxTokens: toolMaxTokens("test", n),
+          prompt: `${head}\n\nWrite a written test with a mark scheme. ${format} ${difficultyLine(input.opts.difficulty)}\n\nEach question has: "context", a short scenario or piece of data (at most 120 words) that the parts refer to, or "" when none is needed; "table", the data as a real table (column headings and rows, every row the same length) when there is data to show, otherwise null; and "parts", in order, each with a descriptive "prompt" that starts with a command word (Define, Explain, Calculate, Analyse, Evaluate, Discuss…), its "marks", and a "markScheme" listing the points or levels that earn those marks. Don't number or letter the parts yourself. No multiple-choice parts.\n\n${NEW_WORDS}${extra}${avoidLine(input.opts.avoid)}${examplesBlock(input.opts.examples)}`,
+          schema: TestSchema,
+        });
+      type Q = z.infer<typeof TestSchema>["questions"][number];
+      const tidy = (q: Q): Q => ({
         ...q,
-        marks: Math.min(Math.max(q.marks, 1), 50),
-        correct: q.type === "mcq" && q.correct !== null && q.correct >= 0 && q.correct < q.options.length ? q.correct : null,
-        options: q.type === "mcq" ? q.options : [],
-      }));
-      if (!questions.length) notCovered(r.missing);
+        context: q.context.trim(),
+        table: q.table && q.table.columns.length && q.table.rows.length ? q.table : null,
+        parts: q.parts.map((p) => ({ ...p, prompt: p.prompt.trim().replace(/^\(?[a-h]\)\s*/i, ""), marks: Math.min(Math.max(p.marks, 1), 30), markScheme: p.markScheme.trim() })),
+      });
+      const passes = (q: Q) => checkTestQuestion(q, texts).length === 0;
+      const r = await ask(count);
+      let good = ok(r.questions.map(tidy)).filter(passes);
+      const short = Math.min(count, r.questions.length) - good.length;
+      if (short > 0 && (await (input.mayRetry?.(short) ?? Promise.resolve(true)))) {
+        const why = [...new Set(r.questions.map(tidy).flatMap((q) => checkTestQuestion(q, texts)))].slice(0, 4);
+        const again = await ask(short, `\n\nSome earlier questions were rejected because they ${why.join("; ") || "broke the format"}. Write ${short} different ones in the same clean format.`, true);
+        good = [...good, ...ok(again.questions.map(tidy)).filter(passes)];
+      }
+      good = good.slice(0, count);
+      if (!good.length) notCovered(r.missing);
+      // Flattened for the editor and the quiz builder: 1(a), 1(b)…, the context and table on the first part.
+      const questions = good.flatMap((q, i) =>
+        q.parts.map((p, k) => ({
+          number: q.parts.length > 1 ? `${i + 1}(${"abcdefgh"[k]})` : String(i + 1),
+          type: p.type,
+          prompt: p.prompt,
+          marks: p.marks,
+          options: [],
+          correct: null,
+          markScheme: p.markScheme,
+          ...(k === 0 ? { context: q.context, table: q.table } : {}),
+          sources: q.sources,
+        })),
+      );
       return {
         title: `Test: ${input.opts.topic}`,
         content: {
