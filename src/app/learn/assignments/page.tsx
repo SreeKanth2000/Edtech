@@ -173,11 +173,14 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
                         {p.grade.score} <span className="text-sm font-normal text-muted">of {p.grade.max}</span>
                       </p>
                       <p className="text-xs text-muted">{p.grade.byTeacher ? "Checked by your teacher" : "Marked by AI"}</p>
+                      {!p.grade.released && (
+                        <p className="text-xs text-muted">{p.closesAt && p.state !== "closed" ? `Corrected sheet after ${when(p.closesAt)}` : "Corrected sheet soon"}</p>
+                      )}
                     </>
                   ) : p.submittedAt ? (
                     <>
                       <span className="text-xs font-semibold text-amber-600">Submitted</span>
-                      <p className="text-xs text-muted">{p.closesAt && p.state !== "closed" ? `Results after ${when(p.closesAt)}` : "Results soon"}</p>
+                      <p className="text-xs text-muted">Being marked</p>
                     </>
                   ) : p.state === "upcoming" ? (
                     <span className="text-xs font-semibold text-muted">Opens {when(p.opensAt)}</span>
@@ -208,9 +211,9 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
                   {p.grade.comment}
                 </div>
               )}
-              {p.grade && (
+              {p.grade?.released && (
                 <Link href={href} className="mt-3 inline-block text-sm font-semibold text-brand-strong hover:underline">
-                  See feedback on each question <span aria-hidden>→</span>
+                  See your corrected sheet <span aria-hidden>→</span>
                 </Link>
               )}
             </li>

@@ -933,6 +933,8 @@ export const assessmentBatches = sqliteTable(
     batchId: text("batch_id")
       .notNull()
       .references(() => batches.id, { onDelete: "cascade" }),
+    /** "Release corrected sheet" for this batch: its students see their marked answers from now on. */
+    releasedAt: ts("released_at"),
   },
   (t) => [primaryKey({ columns: [t.assessmentId, t.batchId] }), index("assessment_batches_batch_idx").on(t.batchId)],
 );

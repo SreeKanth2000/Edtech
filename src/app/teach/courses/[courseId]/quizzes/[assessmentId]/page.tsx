@@ -57,7 +57,7 @@ export default async function AssessmentEditor({
     .get();
   if (!aRow) notFound();
   const audience = await db
-    .select({ id: T.batches.id, name: T.batches.name })
+    .select({ id: T.batches.id, name: T.batches.name, teacherId: T.batches.teacherId, releasedAt: T.assessmentBatches.releasedAt })
     .from(T.assessmentBatches)
     .innerJoin(T.batches, eq(T.batches.id, T.assessmentBatches.batchId))
     .where(eq(T.assessmentBatches.assessmentId, assessmentId))
@@ -172,7 +172,9 @@ export default async function AssessmentEditor({
             assessmentId={assessmentId}
             submitted={attempts.length}
             unconfirmed={unconfirmed}
-            released={Boolean(a.resultsReleasedAt) || state === "closed"}
+            closed={state === "closed"}
+            releasedForAll={Boolean(a.resultsReleasedAt)}
+            batches={audience.map((b) => ({ id: b.id, name: b.name, released: b.releasedAt != null, mine: b.teacherId === user.id }))}
           />
         </div>
         {!attempts || attempts.length === 0 ? (
@@ -186,7 +188,7 @@ export default async function AssessmentEditor({
               const grade = one(t.grade as Grade | Grade[] | null);
               const review = one(t.review as { status: string } | { status: string }[] | null);
               const status = grade
-                ? `${grade.published_at ? "Released" : t.confirmed ? "Confirmed, not released yet" : "AI marked, needs your confirmation"}: ${Number(grade.final_score)} / ${Number(grade.final_max)}`
+                ? `${t.confirmed ? "Confirmed" : "AI marked, needs your confirmation"}: ${Number(grade.final_score)} / ${Number(grade.final_max)} · ${grade.published_at ? "corrected sheet released" : "corrected sheet not released yet"}`
                 : review?.status === "done"
                   ? "AI reviewed · needs your marks"
                   : review?.status === "running" || review?.status === "pending"

@@ -205,14 +205,31 @@ describe("assessments and answer keys", () => {
     expect(paper).not.toHaveProperty("answer");
     expect(paper).not.toHaveProperty("explanation");
   });
-  it("grades are hidden from the student until published", async () => {
-    const g = { studentId: "s1", courseId: "c1", publishedAt: null };
-    expect(await p.canReadGrade(db, S1, g)).toBe(false);
+  it("a student reads their own overall mark at once, nobody else's", async () => {
+    const g = { studentId: "s1", courseId: "c1" };
+    expect(await p.canReadGrade(db, S1, g)).toBe(true);
     expect(await p.canReadGrade(db, T1, g)).toBe(true);
-    expect(await p.canReadGrade(db, S1, { ...g, publishedAt: new Date() })).toBe(true);
-    expect(await p.canReadGrade(db, S2, { ...g, publishedAt: new Date() })).toBe(false);
+    expect(await p.canReadGrade(db, S2, g)).toBe(false);
+    expect(await p.canReadGrade(db, T2, g)).toBe(false);
   });
-  it("even after publishing, the student never gets the answer key (score and feedback only)", async () => {
+  it("the corrected sheet: the student only after release, their teacher any time", async () => {
+    const x = { id: "a-batch", courseId: "c1", closesAt: null, resultsReleasedAt: null };
+    await db.insert(t.assessmentAttempts).values({ id: "att-b", assessmentId: "a-batch", studentId: "s1", answers: {}, score: 0, maxScore: 1 });
+    await db.insert(t.assessmentBatches).values({ assessmentId: "a-batch", batchId: "b1" });
+    expect(await p.canSeeCorrectedSheet(db, S1, x, "s1")).toBe(false);
+    expect(await p.canSeeCorrectedSheet(db, T1, x, "s1")).toBe(true);
+    expect(await p.canSeeCorrectedSheet(db, T2, x, "s1")).toBe(false);
+    expect(await p.canReleaseSheet(db, T1, { courseId: "c1", batchId: "b1" })).toBe(true);
+    expect(await p.canReleaseSheet(db, T2, { courseId: "c1", batchId: "b1" })).toBe(false);
+    const { eq } = await import("drizzle-orm");
+    await db.update(t.assessmentBatches).set({ releasedAt: new Date() }).where(eq(t.assessmentBatches.assessmentId, "a-batch"));
+    expect(await p.canSeeCorrectedSheet(db, S1, x, "s1")).toBe(true);
+    expect(await p.canSeeCorrectedSheet(db, S2, x, "s1")).toBe(false);
+    // Closed for everyone (past the submit grace) releases it too.
+    const closed = { ...x, id: "a-open", closesAt: new Date(Date.now() - 5 * 60_000) };
+    expect(await p.canSeeCorrectedSheet(db, S1, closed, "s1")).toBe(true);
+  });
+  it("the full answer key stays with staff even after results are published", async () => {
     const { eq } = await import("drizzle-orm");
     await db.update(t.attemptGrades).set({ publishedAt: new Date() }).where(eq(t.attemptGrades.attemptId, "att1"));
     expect(await p.resultsPublished(db, S1, "a-open")).toBe(true);
@@ -379,8 +396,8 @@ describe("batches: a teacher sees only their own batches' students", () => {
     expect(await p.canGradeStudent(db, admin, w)).toBe(true);
     expect(await p.canGradeStudent(db, S5, w)).toBe(false);
     expect(await p.canGradeSubmission(db, T1, w)).toBe(false);
-    expect(await p.canReadGrade(db, T1, { ...w, publishedAt: null })).toBe(false);
-    expect(await p.canReadGrade(db, T4, { ...w, publishedAt: null })).toBe(true);
+    expect(await p.canReadGrade(db, T1, w)).toBe(false);
+    expect(await p.canReadGrade(db, T4, w)).toBe(true);
   });
   it("doubts go to the batch's teacher only", async () => {
     const d = { studentId: "s5", courseId: "c1", teacherId: "t4" };

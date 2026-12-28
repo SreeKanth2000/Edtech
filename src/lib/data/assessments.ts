@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc as ascOrder, desc, eq, exists, inArray, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { buildPaper, paperDeadline, quizState, relabel, SUBMIT_GRACE_MS, partGroup } from "@/lib/quiz-window";
-import { canSeeAnswerKey, canTakeAssessment, hasAttempted, toPaperQuestion, type Actor } from "@/lib/permissions";
+import { canReleaseSheet, canSeeAnswerKey, canSeeCorrectedSheet, canTakeAssessment, hasAttempted, toPaperQuestion, type Actor } from "@/lib/permissions";
 import type { Db } from "@/db";
 import { t } from "@/db";
 
@@ -52,10 +52,10 @@ export async function studentAssessments(db: Db, studentId: string, courseId: st
 }
 
 /**
- * A student's attempts with their grade, but the grade only once published
- * (the old RLS "staff or published" on attempt_grades).
+ * A student's attempts with their overall mark, as soon as it is marked (by the AI or the teacher).
+ * released_at says whether their corrected sheet has been released yet.
  */
-export async function studentAttemptsWithPublishedGrades(db: Db, studentId: string) {
+export async function studentAttemptsWithMarks(db: Db, studentId: string) {
   const rows = await db
     .select({
       assessment_id: t.assessmentAttempts.assessmentId,
@@ -70,7 +70,7 @@ export async function studentAttemptsWithPublishedGrades(db: Db, studentId: stri
   return rows.map((r) => ({
     assessment_id: r.assessment_id,
     attempt_id: r.attempt_id,
-    grade: r.published_at ? { final_score: r.final_score!, final_max: r.final_max!, published_at: r.published_at } : null,
+    grade: r.final_score != null ? { final_score: r.final_score, final_max: r.final_max ?? 0, released_at: r.published_at } : null,
   }));
 }
 
@@ -126,7 +126,9 @@ export async function startPaper(db: Db, actor: Actor, assessmentId: string, now
     paper = await db.select().from(P).where(and(eq(P.assessmentId, assessmentId), eq(P.studentId, actor.id))).get();
   }
   if (!paper) return null;
-  if (paper.deadlineAt && now.getTime() > paper.deadlineAt.getTime() + SUBMIT_GRACE_MS) return null;
+  // The earlier of the student's own deadline and the close time now (a teacher may have moved it).
+  const deadline = paper.deadlineAt && a.closesAt ? (paper.deadlineAt < a.closesAt ? paper.deadlineAt : a.closesAt) : (paper.deadlineAt ?? a.closesAt);
+  if (deadline && now.getTime() > deadline.getTime() + SUBMIT_GRACE_MS) return null;
   const byId = new Map(rows.map((q) => [q.id, q]));
   const groups: string[] = [];
   const questions = paper.questionIds.flatMap((id) => {
@@ -141,26 +143,34 @@ export async function startPaper(db: Db, actor: Actor, assessmentId: string, now
     const options = order ? order.map((oid) => all.find((o) => o.id === oid)).filter((o): o is Opt => Boolean(o)) : all;
     return [{ ...pq, prompt: relabel(pq.prompt, groups.indexOf(g) + 1), options }];
   });
-  return { questions, deadlineAt: paper.deadlineAt, closesAt: a.closesAt, startedAt: paper.startedAt };
+  return { questions, deadlineAt: deadline, closesAt: a.closesAt, startedAt: paper.startedAt };
 }
 
 /**
- * Releases results that are due: confirmed marks (checked by a teacher) of quizzes that have closed
- * for everyone, or that the teacher released early. Run by the hourly job and when a results page loads.
+ * Marks the corrected sheets that are now due as released (attempt_grades.published_at): the
+ * assessment has closed, its results were released to everyone, or the teacher released it for the
+ * student's batch. Teacher confirmation is not needed: an AI mark is released as it stands, and the
+ * teacher can still change it afterwards. Students' access is checked again on every read
+ * (canSeeCorrectedSheet); this column keeps lists and badges quick.
  */
 export async function releaseDueResults(db: Db, now = new Date(), assessmentId?: string) {
   const G = t.attemptGrades;
+  const AT = t.assessmentAttempts;
+  const A = t.assessments;
+  const AB = t.assessmentBatches;
+  const batchReleased = exists(
+    db
+      .select({ x: sql`1` })
+      .from(AB)
+      .innerJoin(t.enrolments, eq(t.enrolments.batchId, AB.batchId))
+      .where(and(eq(AB.assessmentId, A.id), isNotNull(AB.releasedAt), eq(t.enrolments.studentId, AT.studentId), eq(t.enrolments.courseId, A.courseId))),
+  );
   const due = db
-    .select({ id: t.assessmentAttempts.id })
-    .from(t.assessmentAttempts)
-    .innerJoin(t.assessments, eq(t.assessments.id, t.assessmentAttempts.assessmentId))
-    .where(
-      and(
-        assessmentId ? eq(t.assessments.id, assessmentId) : undefined,
-        or(lte(t.assessments.closesAt, now), isNotNull(t.assessments.resultsReleasedAt)),
-      ),
-    );
-  await db.update(G).set({ publishedAt: now }).where(and(isNull(G.publishedAt), isNotNull(G.gradedBy), inArray(G.attemptId, due)));
+    .select({ id: AT.id })
+    .from(AT)
+    .innerJoin(A, eq(A.id, AT.assessmentId))
+    .where(and(assessmentId ? eq(A.id, assessmentId) : undefined, or(lte(A.closesAt, new Date(now.getTime() - SUBMIT_GRACE_MS)), isNotNull(A.resultsReleasedAt), batchReleased)));
+  await db.update(G).set({ publishedAt: now }).where(and(isNull(G.publishedAt), inArray(G.attemptId, due)));
 }
 
 /**
@@ -192,6 +202,46 @@ export async function answerKey(db: Db, actor: Actor, assessmentId: string) {
     .orderBy(ascOrder(Q.position));
 }
 
+/**
+ * One student's corrected sheet: the questions on their paper with the correct answer, mark scheme
+ * and reason for each. Null unless the caller may see it (canSeeCorrectedSheet): for the student,
+ * only after release. The marks and feedback themselves are in attempt_grades.
+ */
+export async function correctedSheet(db: Db, actor: Actor, assessmentId: string, studentId: string, now = new Date()) {
+  const a = await loadAssessment(db, assessmentId);
+  if (!a || !(await canSeeCorrectedSheet(db, actor, a, studentId, now))) return null;
+  const Q = t.assessmentQuestions;
+  const rows = await db
+    .select({ id: Q.id, type: Q.type, prompt: Q.prompt, options: Q.options, answer: Q.answer, explanation: Q.explanation, marks: Q.marks })
+    .from(Q)
+    .where(eq(Q.assessmentId, assessmentId))
+    .orderBy(ascOrder(Q.position));
+  const own = await paperQuestionIds(db, assessmentId, studentId);
+  return own ? own.flatMap((id) => rows.filter((q) => q.id === id)) : rows;
+}
+
+/**
+ * "Release corrected sheet" for the given batches of an assessment it was posted to (only batches the
+ * caller may release: canReleaseSheet). Their students see their corrected sheets from now on, even
+ * before it closes. Marks the teacher hasn't confirmed are released as marked and can still be
+ * changed. Returns the batches released.
+ */
+export async function releaseSheetForBatches(db: Db, actor: Actor, assessmentId: string, batchIds: string[], now = new Date()) {
+  const a = await loadAssessment(db, assessmentId);
+  if (!a) return [];
+  const AB = t.assessmentBatches;
+  const posted = await db.select({ batchId: AB.batchId }).from(AB).where(eq(AB.assessmentId, assessmentId));
+  const released: string[] = [];
+  for (const batchId of [...new Set(batchIds)]) {
+    if (!posted.some((p) => p.batchId === batchId)) continue;
+    if (!(await canReleaseSheet(db, actor, { courseId: a.courseId, batchId }))) continue;
+    await db.update(AB).set({ releasedAt: now }).where(and(eq(AB.assessmentId, assessmentId), eq(AB.batchId, batchId), isNull(AB.releasedAt)));
+    released.push(batchId);
+  }
+  if (released.length) await releaseDueResults(db, now, assessmentId);
+  return released;
+}
+
 export class SubmitError extends Error {}
 
 /**
@@ -217,7 +267,9 @@ export async function submitAttempt(
     .where(and(eq(t.assessmentPapers.assessmentId, assessmentId), eq(t.assessmentPapers.studentId, actor.id)))
     .get();
   if (!paper) throw new SubmitError("Open the quiz first to get your paper.");
-  const latest = (paper.deadlineAt ?? a.closesAt)?.getTime();
+  // The earlier of the student's own deadline and the close time now (a teacher may have moved it).
+  const ends = [paper.deadlineAt, a.closesAt].filter((d): d is Date => d != null).map((d) => d.getTime());
+  const latest = ends.length ? Math.min(...ends) : undefined;
   if (a.opensAt && now < a.opensAt) throw new SubmitError("This quiz hasn't opened yet.");
   if (latest && now.getTime() > latest + SUBMIT_GRACE_MS) throw new SubmitError("Time is up: this quiz can't be submitted any more.");
 
@@ -304,10 +356,10 @@ export async function studentAssessmentOverview(db: Db, studentId: string) {
       closesAt: a.closesAt,
       timeLimitMinutes: a.timeLimitMinutes,
       submittedAt: at?.submittedAt ?? null,
-      // Only a published grade reaches the student (canReadGrade).
+      // The overall mark as soon as it is marked; the comment only with the corrected sheet (canReadGrade).
       grade:
-        at?.publishedAt && at.finalScore != null
-          ? { score: at.finalScore, max: at.finalMax ?? 0, comment: at.teacherComment, byTeacher: at.gradedBy != null }
+        at?.finalScore != null
+          ? { score: at.finalScore, max: at.finalMax ?? 0, comment: at.publishedAt ? at.teacherComment : null, byTeacher: at.gradedBy != null, released: at.publishedAt != null }
           : null,
     };
   });

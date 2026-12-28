@@ -344,7 +344,7 @@ function Results({ round, host, saved, error }: { round: Round; host: HostProps;
 
       {host.mission && (
         <p className="mt-5 rounded-2xl bg-mint/15 p-3 text-center text-sm text-ink">
-          Saved to Assignments{saved && "marks" in saved ? ` (${(saved as { marks: { score: number; max: number } }).marks.score} of ${(saved as { marks: { score: number; max: number } }).marks.max} marks)` : ""}. Your teacher checks it; the full results come after the mission closes.
+          Saved to Assignments{saved && "marks" in saved ? ` (${(saved as { marks: { score: number; max: number } }).marks.score} of ${(saved as { marks: { score: number; max: number } }).marks.max} marks)` : ""}. Your teacher checks it; your corrected sheet comes when the mission closes or your teacher releases it.
         </p>
       )}
 

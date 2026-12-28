@@ -144,10 +144,10 @@ describe("the student's Assignments list", () => {
     expect(mc?.grade).toMatchObject({ score: 1, max: 2, byTeacher: false });
     expect(wr?.grade).toMatchObject({ score: 5, byTeacher: true });
   });
-  it("never shows a grade that isn't published", async () => {
-    await db.update(t.attemptGrades).set({ publishedAt: null }).where(eq(t.attemptGrades.attemptId, "at-mc"));
+  it("shows the overall mark before release, but not the teacher's comment", async () => {
+    await db.update(t.attemptGrades).set({ publishedAt: null, teacherComment: "See me" }).where(eq(t.attemptGrades.attemptId, "at-mc"));
     const mc = (await studentAssessmentOverview(db, "s1")).find((p) => p.id === "mc");
-    expect(mc?.grade).toBeNull();
+    expect(mc?.grade).toMatchObject({ score: 1, max: 2, released: false, comment: null });
     expect(mc?.submittedAt).toBeTruthy();
   });
   it("lists nothing for a student in no course", async () => {

@@ -24,7 +24,15 @@ export function quizState(a: QuizTimes, now: Date): QuizState {
 
 /** Results reach students once the quiz has closed for everyone, or the teacher released them early. */
 export function resultsDue(a: QuizTimes, now: Date): boolean {
-  return Boolean(a.resultsReleasedAt) || Boolean(a.closesAt && now >= a.closesAt);
+  return Boolean(a.resultsReleasedAt) || closedForAll(a.closesAt, now);
+}
+
+/**
+ * Closed for everyone: past the close time plus the submit grace, so no late submission can still
+ * come in once corrected sheets are out.
+ */
+export function closedForAll(closesAt: Date | null, now: Date): boolean {
+  return Boolean(closesAt && now.getTime() >= closesAt.getTime() + SUBMIT_GRACE_MS);
 }
 
 /** A student's deadline: the time limit from when they start, never later than the close time. */

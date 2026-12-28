@@ -3,6 +3,7 @@ import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, notExists, or, 
 import type { Db } from "@/db";
 import { t } from "@/db";
 import { canTakeAssessment, type Actor } from "@/lib/permissions";
+import { releaseDueResults } from "@/lib/data/assessments";
 import { buildPaper, paperDeadline, quizState, SUBMIT_GRACE_MS } from "@/lib/quiz-window";
 import type { Item, Level, Subject } from "./content";
 import { ArenaError, applyToProfile } from "./data";
@@ -188,6 +189,7 @@ export async function finishMission(
     : [];
   const byId = new Map(questions.map((q) => [q.id, q]));
   const answers: Record<string, string> = {};
+  const questionMarks: Record<string, { marks: number; comment: string | null }> = {};
   let score = 0;
   let max = 0;
   for (const [playKey, k] of Object.entries(fresh.key)) {
@@ -200,15 +202,35 @@ export async function finishMission(
     answers[q.id] = q.type === "true_false" ? (norm(given) === "true" ? "true" : norm(given) === "false" ? "false" : given) : (opt?.id ?? given);
     if (answers[q.id] === q.answer) score += q.marks;
   }
+  for (const k of Object.values(fresh.key)) {
+    const q = byId.get(k.q);
+    if (!q || questionMarks[q.id]) continue;
+    const right = answers[q.id] === q.answer;
+    questionMarks[q.id] = { marks: right ? q.marks : 0, comment: answers[q.id] === undefined ? "Not answered." : right ? "Correct." : "Not correct." };
+  }
 
   const AT = t.assessmentAttempts;
+  const G = t.attemptGrades;
   const existing = await db.select({ id: AT.id, score: AT.score }).from(AT).where(and(eq(AT.assessmentId, run.assessmentId), eq(AT.studentId, actor.id))).get();
+  // The mark goes to Assignments at once, marked from the answer key ("Marked by AI" until the teacher
+  // confirms it); the corrected sheet follows the same release rules as a quiz.
+  const grade = { questionMarks, finalScore: score, finalMax: max, teacherComment: null, gradedBy: null, gradedAt: now };
+  let attemptId: string | null = null;
   if (!existing) {
-    await db.insert(AT).values({ id: crypto.randomUUID(), assessmentId: run.assessmentId, studentId: actor.id, answers, score, maxScore: max }).onConflictDoNothing();
+    const id = crypto.randomUUID();
+    const added = await db.insert(AT).values({ id, assessmentId: run.assessmentId, studentId: actor.id, answers, score, maxScore: max }).onConflictDoNothing().returning({ id: AT.id });
+    if (added.length) attemptId = id;
   } else if (score > existing.score) {
     // A better later attempt replaces the grade, unless the teacher has already confirmed it.
-    const graded = await db.select({ by: t.attemptGrades.gradedBy }).from(t.attemptGrades).where(eq(t.attemptGrades.attemptId, existing.id)).get();
-    if (!graded?.by) await db.update(AT).set({ answers, score, maxScore: max, submittedAt: now }).where(eq(AT.id, existing.id));
+    const graded = await db.select({ by: G.gradedBy }).from(G).where(eq(G.attemptId, existing.id)).get();
+    if (!graded?.by) {
+      await db.update(AT).set({ answers, score, maxScore: max, submittedAt: now }).where(eq(AT.id, existing.id));
+      attemptId = existing.id;
+    }
+  }
+  if (attemptId) {
+    await db.insert(G).values({ attemptId, ...grade, publishedAt: null }).onConflictDoUpdate({ target: G.attemptId, set: grade, setWhere: isNull(G.gradedBy) });
+    await releaseDueResults(db, now, run.assessmentId);
   }
 
   const tz = Math.max(-720, Math.min(840, Math.round(Number(input.tzOffset) || 0)));

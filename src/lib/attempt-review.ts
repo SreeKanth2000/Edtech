@@ -4,7 +4,7 @@ import { meteredAi } from "@/lib/ai-run";
 import { readStoredFile } from "@/lib/student-uploads";
 import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { getDb, t } from "@/db";
-import { paperQuestionIds } from "@/lib/data/assessments";
+import { paperQuestionIds, releaseDueResults } from "@/lib/data/assessments";
 
 /** Keeps one request well under the API's 32 MB limit once files are base64-encoded. */
 const MAX_TOTAL_PAGE_BYTES = 18 * 1024 * 1024;
@@ -131,9 +131,9 @@ export async function runAiReview(attemptId: string, teacherId: string | null = 
 /**
  * Marks the attempt automatically: by the AI against the mark scheme (or, without an AI review,
  * only when every question is multiple choice or true/false, from the answer key). Stored with no
- * grader ("Marked by AI") and NOT released: it waits in the grading queue for the teacher to
- * confirm or change, and students see it only after the quiz closes (or results are released).
- * A teacher's own grade is never replaced.
+ * grader ("Marked by AI"): the student sees the overall mark at once, and it waits in the grading
+ * queue for the teacher to confirm or change. The corrected sheet (per-question marks, feedback,
+ * correct answers) reaches the student only once released. A teacher's own grade is never replaced.
  */
 export async function publishAutoGrade(attemptId: string, aiMarks: Record<string, { marks: number; comment: string }> | null = null): Promise<boolean> {
   const db = getDb();
@@ -166,11 +166,13 @@ export async function publishAutoGrade(attemptId: string, aiMarks: Record<string
   }
   const G = t.attemptGrades;
   const now = new Date();
-  const values = { questionMarks, finalScore: score, finalMax: max, teacherComment: null, gradedBy: null, gradedAt: now, publishedAt: null };
+  const values = { questionMarks, finalScore: score, finalMax: max, teacherComment: null, gradedBy: null, gradedAt: now };
   await db
     .insert(G)
-    .values({ attemptId, ...values })
-    // Only an earlier AI grade is refreshed; a teacher's grade wins.
+    .values({ attemptId, ...values, publishedAt: null })
+    // Only an earlier AI grade is refreshed (its release stays as it was); a teacher's grade wins.
     .onConflictDoUpdate({ target: G.attemptId, set: values, setWhere: isNull(G.gradedBy) });
+  // Marked after the sheet was already due (closed, or released for the batch): released now.
+  await releaseDueResults(db, now, attempt.assessmentId);
   return true;
 }

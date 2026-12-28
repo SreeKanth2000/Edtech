@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, gt, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { visibleInCourse } from "@/lib/resources/visibility";
+import { closedForAll } from "@/lib/quiz-window";
 import type { Db } from "@/db";
 import * as t from "@/db/schema";
 import type { Role } from "@/db/schema";
@@ -229,11 +230,71 @@ export async function canReadAssessment(db: Db, a: Actor, x: AssessmentLike) {
 }
 
 /**
- * The answer key (correct answers, mark schemes, reasons): the course's teachers and admins only.
- * Students never get it, before or after results are published: they see their score and feedback.
+ * The full answer key of an assessment (every question's correct answer, mark scheme and reason):
+ * the course's teachers and admins only. A student gets the key only for the questions on their own
+ * paper, as part of their corrected sheet, and only once it is released (canSeeCorrectedSheet).
  */
 export async function canSeeAnswerKey(db: Db, a: Actor, x: { id: string; courseId: string }) {
   return canManageCourse(db, a, x.courseId);
+}
+
+/**
+ * Has the corrected sheet of an assessment been released to this student? Yes when it has closed,
+ * when its results were released to everyone, or when the teacher released it for the student's
+ * batch in the course ("Release corrected sheet"), whichever comes first.
+ */
+export async function sheetReleasedFor(
+  db: Db,
+  studentId: string,
+  x: { id: string; courseId: string; closesAt: Date | null; resultsReleasedAt: Date | null },
+  now = new Date(),
+) {
+  if (x.resultsReleasedAt || closedForAll(x.closesAt, now)) return true;
+  const row = await db
+    .select({ id: t.assessmentBatches.batchId })
+    .from(t.assessmentBatches)
+    .innerJoin(t.enrolments, eq(t.enrolments.batchId, t.assessmentBatches.batchId))
+    .where(
+      and(
+        eq(t.assessmentBatches.assessmentId, x.id),
+        isNotNull(t.assessmentBatches.releasedAt),
+        eq(t.enrolments.studentId, studentId),
+        eq(t.enrolments.courseId, x.courseId),
+      ),
+    )
+    .get();
+  return Boolean(row);
+}
+
+/**
+ * "Release corrected sheet" for one batch of a course: an admin, or that batch's own teacher.
+ */
+export async function canReleaseSheet(db: Db, a: Actor, w: { courseId: string; batchId: string }) {
+  if (!a) return false;
+  const batch = await db
+    .select({ teacherId: t.batches.teacherId })
+    .from(t.batches)
+    .where(and(eq(t.batches.id, w.batchId), eq(t.batches.courseId, w.courseId)))
+    .get();
+  if (!batch) return false;
+  return isAdmin(a) || (a.role === "teacher" && batch.teacherId === a.id);
+}
+
+/**
+ * A student's corrected sheet (each answer right or wrong, the correct answers, marks, mark scheme
+ * and feedback): the student only after they have submitted AND it is released for them; their
+ * batch's teacher and admins any time. Before release a student gets only their overall mark.
+ */
+export async function canSeeCorrectedSheet(
+  db: Db,
+  a: Actor,
+  x: { id: string; courseId: string; closesAt: Date | null; resultsReleasedAt: Date | null },
+  studentId: string,
+  now = new Date(),
+) {
+  if (!a) return false;
+  if (a.id !== studentId) return canGradeStudent(db, a, { studentId, courseId: x.courseId });
+  return (await hasAttempted(db, a, x.id)) && (await sheetReleasedFor(db, studentId, x, now));
 }
 
 /**
@@ -250,14 +311,14 @@ export async function canReadAttempt(db: Db, a: Actor, attempt: { studentId: str
 }
 /** Course-wide assessment work (questions, publishing the course's quizzes): staff of the course. */
 export const canGrade = canManageCourse;
-/** attempt_grades select: the student's batch teacher or an admin, or the student once published. */
-export async function canReadGrade(
-  db: Db,
-  a: Actor,
-  g: { studentId: string; courseId: string; publishedAt: Date | null },
-) {
+/**
+ * attempt_grades select: the student's batch teacher or an admin; the student their own OVERALL mark
+ * as soon as it is marked. The per-question marks and feedback go to the student only with the
+ * corrected sheet (canSeeCorrectedSheet).
+ */
+export async function canReadGrade(db: Db, a: Actor, g: { studentId: string; courseId: string }) {
   if (await canGradeStudent(db, a, g)) return true;
-  return Boolean(a) && a!.id === g.studentId && g.publishedAt != null;
+  return Boolean(a) && a!.id === g.studentId;
 }
 
 /**

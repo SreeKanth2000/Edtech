@@ -6,8 +6,8 @@ import { freshDb } from "./helpers/db";
 /*
  * Stopping answer sharing between students: quizzes go to chosen batches only, open and close at set
  * times, each student gets their own shuffled paper (optionally a random subset), one attempt, and
- * nothing but "Submitted" until the teacher confirms the marks and the quiz closes (or results are
- * released early). Also the badge counts and the contents-page reader.
+ * only their overall mark until the corrected sheet is released (when the quiz closes for everyone,
+ * or the teacher releases it). Also the badge counts and the contents-page reader.
  */
 
 let db: Db;
@@ -178,20 +178,20 @@ describe("taking a quiz", () => {
 });
 
 describe("releasing results", () => {
-  it("keeps marks back until confirmed and the quiz has closed", async () => {
+  it("releases corrected sheets when the quiz has closed for everyone, confirmed or not", async () => {
     const at = (await db.select().from(t.assessmentAttempts).where(eq(t.assessmentAttempts.studentId, "s1")).get())!;
     await db.insert(t.attemptGrades).values({ attemptId: at.id, questionMarks: {}, finalScore: 4, finalMax: 4, gradedBy: null, publishedAt: null });
     const published = async () => (await db.select().from(t.attemptGrades).where(eq(t.attemptGrades.attemptId, at.id)).get())!.publishedAt;
 
-    // AI-marked only, quiz still open: nothing released.
+    // AI-marked, quiz still open: nothing released.
     await releaseDueResults(db);
     expect(await published()).toBeNull();
-    // Teacher confirmed, but still open: still nothing.
-    await db.update(t.attemptGrades).set({ gradedBy: "tch" }).where(eq(t.attemptGrades.attemptId, at.id));
-    await releaseDueResults(db);
-    expect(await published()).toBeNull();
-    // Closed for everyone: released.
+    // Just closed, but a late submission can still come in: still nothing.
     await db.update(t.assessments).set({ closesAt: new Date(Date.now() - 1000) }).where(eq(t.assessments.id, "q"));
+    await releaseDueResults(db);
+    expect(await published()).toBeNull();
+    // Closed for everyone: released as the AI marked it.
+    await db.update(t.assessments).set({ closesAt: new Date(Date.now() - 2 * 60_000) }).where(eq(t.assessments.id, "q"));
     await releaseDueResults(db);
     expect(await published()).not.toBeNull();
   });

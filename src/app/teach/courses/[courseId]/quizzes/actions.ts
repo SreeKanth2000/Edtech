@@ -10,13 +10,12 @@ import {
 import { runAiReview } from "@/lib/attempt-review";
 import { aiModel } from "@/lib/ai";
 import { meteredAi } from "@/lib/ai-run";
-import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, count, eq, inArray, ne } from "drizzle-orm";
 import { t, type Db } from "@/db";
 import { canGradeStudent } from "@/lib/permissions";
-import { myStudentIds } from "@/lib/data/batches";
 import { publishAssessmentTo } from "@/lib/data/publish";
-import { releaseDueResults } from "@/lib/data/assessments";
-import { resultsDue, type PublishInput } from "@/lib/quiz-window";
+import { releaseDueResults, releaseSheetForBatches } from "@/lib/data/assessments";
+import type { PublishInput } from "@/lib/quiz-window";
 import { defaultAssessmentTitle, isAssessmentKind, type AssessmentKind } from "@/lib/assessment-kinds";
 import { errorMessage, loadLessons, teacherForCourse, UserError } from "@/lib/teaching/access";
 
@@ -335,17 +334,15 @@ export async function gradeAttempt(
     };
     // Saved without confirming: kept as the teacher's draft marks (not counted as confirmed).
     const confirmed = publish ? values : { ...values, gradedBy: null };
-    const times = await db.select({ status: A.status, opensAt: A.opensAt, closesAt: A.closesAt, resultsReleasedAt: A.resultsReleasedAt }).from(A).where(eq(A.id, assessmentId)).get();
-    const releaseNow = publish && times && resultsDue(times, new Date()) ? new Date() : null;
-    await db
-      .insert(G)
-      .values({ attemptId, ...confirmed, publishedAt: releaseNow })
-      .onConflictDoUpdate({ target: G.attemptId, set: { ...confirmed, publishedAt: releaseNow } });
+    // The student's overall mark changes at once; whether their corrected sheet is released is kept
+    // as it was (and released now if it is already due).
+    await db.insert(G).values({ attemptId, ...confirmed, publishedAt: null }).onConflictDoUpdate({ target: G.attemptId, set: confirmed });
+    await releaseDueResults(db, new Date(), assessmentId);
     revalidatePath(`${path(courseId, assessmentId)}/attempts/${attemptId}`);
     revalidatePath(path(courseId, assessmentId));
     revalidatePath("/teach/grading");
     revalidatePath("/teach");
-    if (publish) revalidatePath("/learn", "layout");
+    revalidatePath("/learn", "layout");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -353,27 +350,29 @@ export async function gradeAttempt(
 }
 
 /**
- * "Release results": confirms the marks of this teacher's students that are still waiting (as the
- * AI marked them) and releases this quiz's results to students now, before it closes.
+ * "Release corrected sheet" for some of this quiz's batches (only ones this teacher teaches): their
+ * students see their marked answers, the correct answers and the feedback now, before it closes.
+ * Marks not confirmed yet are released as the AI marked them and stay in the grading queue.
+ * A quiz posted before batch lists existed (no batches listed) is released for everyone.
  */
-export async function releaseResults(courseId: string, assessmentId: string): Promise<Result<{ count: number }>> {
+export async function releaseCorrectedSheet(courseId: string, assessmentId: string, batchIds: string[]): Promise<Result<{ count: number }>> {
   try {
-    const { db, user } = await loadAssessment(courseId, assessmentId);
-    const G = t.attemptGrades;
-    const mine = await myStudentIds(db, user.id, courseId);
-    const ids = mine.length
-      ? (
-          await db
-            .select({ id: t.assessmentAttempts.id })
-            .from(t.assessmentAttempts)
-            .where(and(eq(t.assessmentAttempts.assessmentId, assessmentId), inArray(t.assessmentAttempts.studentId, mine)))
-        ).map((r) => r.id)
-      : [];
+    const { db, actor } = await loadAssessment(courseId, assessmentId);
     const now = new Date();
-    if (ids.length) await db.update(G).set({ gradedBy: user.id }).where(and(inArray(G.attemptId, ids), isNull(G.gradedBy)));
-    await db.update(A).set({ resultsReleasedAt: now }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
-    await releaseDueResults(db, now, assessmentId);
-    const [released] = ids.length ? await db.select({ n: count() }).from(G).where(and(inArray(G.attemptId, ids), eq(G.publishedAt, now))) : [{ n: 0 }];
+    const listed = await db.select({ id: t.assessmentBatches.batchId }).from(t.assessmentBatches).where(eq(t.assessmentBatches.assessmentId, assessmentId));
+    if (listed.length === 0) {
+      await db.update(A).set({ resultsReleasedAt: now }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
+      await releaseDueResults(db, now, assessmentId);
+    } else {
+      const done = await releaseSheetForBatches(db, actor, assessmentId, batchIds, now);
+      if (done.length === 0) return { ok: false, error: "Choose a batch you teach that this was posted to." };
+    }
+    const G = t.attemptGrades;
+    const [released] = await db
+      .select({ n: count() })
+      .from(G)
+      .innerJoin(t.assessmentAttempts, eq(t.assessmentAttempts.id, G.attemptId))
+      .where(and(eq(t.assessmentAttempts.assessmentId, assessmentId), eq(G.publishedAt, now)));
     revalidatePath(path(courseId, assessmentId));
     revalidatePath("/teach/grading");
     revalidatePath("/teach");

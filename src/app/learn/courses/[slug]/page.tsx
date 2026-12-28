@@ -14,7 +14,7 @@ import { studentCourseResources } from "@/lib/data/course-resources";
 import { CATEGORY, isCategory } from "@/lib/resources/categories";
 import { levelLabel } from "@/lib/resources/tag-options";
 import { kindLabel } from "@/lib/assessment-kinds";
-import { studentAssessments, studentAttemptsWithPublishedGrades } from "@/lib/data/assessments";
+import { studentAssessments, studentAttemptsWithMarks } from "@/lib/data/assessments";
 import { markSeen } from "@/lib/data/badges";
 
 export const metadata: Metadata = { title: "Course" };
@@ -90,7 +90,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
   // Published assessments for this student (RLS limits them to their batch), plus any already taken.
   const [assessments, attempts, study, resources] = await Promise.all([
     studentAssessments(db, user.id, course.id),
-    studentAttemptsWithPublishedGrades(db, user.id),
+    studentAttemptsWithMarks(db, user.id),
     // Notes and flashcards the course's teachers published (drafts stay hidden), for everyone or this student's batch.
     db
       .select({ id: t.aiDrafts.id, title: t.aiDrafts.title, tool: t.aiDrafts.tool })
@@ -291,10 +291,10 @@ function ResourceRow({ r, i, compact = false }: { r: StudentResource; i: number;
 const FILE_KIND: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "PowerPoint", txt: "Text" };
 const fileSize = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-type PublishedGrade = { final_score: number; final_max: number; published_at: string | null };
+type PublishedGrade = { final_score: number; final_max: number; released_at: Date | null };
 
-/** The mark once the teacher has published it (RLS hides unpublished grades). */
+/** The overall mark as soon as it is marked; the corrected sheet comes later. */
 function resultLabel(grade: unknown): string {
   const g = (Array.isArray(grade) ? grade[0] : grade) as PublishedGrade | null | undefined;
-  return g?.published_at ? `${Number(g.final_score)} of ${Number(g.final_max)} marks` : "Submitted · results pending";
+  return g ? `${Number(g.final_score)} of ${Number(g.final_max)} marks${g.released_at ? "" : " · corrected sheet not released yet"}` : "Submitted · being marked";
 }

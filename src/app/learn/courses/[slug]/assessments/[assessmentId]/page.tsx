@@ -9,7 +9,7 @@ import { attemptFilesFor } from "@/lib/attempt-files";
 import { requireRole } from "@/lib/auth";
 import { and, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
-import { assessmentPaper, paperQuestionIds, releaseDueResults, startPaper, studentAssessments } from "@/lib/data/assessments";
+import { correctedSheet, paperQuestionIds, releaseDueResults, startPaper, studentAssessments } from "@/lib/data/assessments";
 import { quizState } from "@/lib/quiz-window";
 import { isEnrolled } from "@/lib/permissions";
 import { kindLabel } from "@/lib/assessment-kinds";
@@ -47,7 +47,7 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
   );
 
   if (attempt) {
-    // The grade only once the teacher has published it (canReadGrade).
+    // The overall mark as soon as it is marked (canReadGrade); everything else only with the corrected sheet.
     const [gradeRow, files] = await Promise.all([
       db
         .select({
@@ -56,14 +56,14 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
           final_max: t.attemptGrades.finalMax,
           teacher_comment: t.attemptGrades.teacherComment,
           graded_by: t.attemptGrades.gradedBy,
-          published_at: t.attemptGrades.publishedAt,
         })
         .from(t.attemptGrades)
         .where(eq(t.attemptGrades.attemptId, attempt.id))
         .get(),
       attemptFilesFor(db, [attempt.id]),
     ]);
-    const grade = gradeRow?.published_at ? gradeRow : null;
+    // Null until released for this student (closed, or released for their batch): canSeeCorrectedSheet.
+    const sheet = gradeRow ? await correctedSheet(db, actor, assessmentId, user.id) : null;
     const pages = files[attempt.id] ?? [];
     const answers = attempt.answers ?? {};
     const handwritten = pages.length > 0 && (
@@ -72,36 +72,43 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
         <DoubtAttachments files={pages} />
       </div>
     );
+    const mark = gradeRow ? `${Number(gradeRow.final_score)}/${Number(gradeRow.final_max)}` : null;
+    const markedBy = gradeRow?.graded_by ? "Checked by your teacher" : "Marked by AI against the mark scheme";
 
-    if (!grade?.published_at) {
-      // Until results are released: only "Submitted". No marks, answers or feedback, so nothing can be passed on.
+    if (!gradeRow || !sheet) {
+      // Before release: only "Submitted" and the overall mark. No per-question results, correct
+      // answers, mark scheme or feedback, so nothing can be passed on while others are still answering.
+      const due = a.closesAt ? `when it closes on ${when(a.closesAt)}, or earlier if your teacher releases it` : "when your teacher releases it";
       return (
         <>
           <PageHeader title={a.title} description={`${kindLabel(a.kind)} · ${course.title}`} />
           <div className="mb-6">{back}</div>
-          <div className="rounded-2xl border border-line bg-surface p-6 space-y-1">
+          <div className="rounded-2xl border border-line bg-surface p-6 space-y-2">
             <h2 className="font-semibold">Submitted</h2>
+            {mark ? (
+              <p className="text-3xl font-semibold tabular-nums">
+                {mark} <span className="text-sm font-normal text-muted">· {markedBy}</span>
+              </p>
+            ) : (
+              <p className="text-sm">Your answers are being marked. Your mark appears here shortly.</p>
+            )}
             <p className="text-sm text-muted">
-              Sent {when(attempt.submitted_at)}. Your mark and feedback appear here and in Assignments
-              {a.closesAt ? ` after the quiz closes on ${when(a.closesAt)}` : " once your teacher releases the results"}.
+              Sent {when(attempt.submitted_at)}. Your corrected sheet (which answers were right, the correct answers and feedback) appears {due}.
             </p>
           </div>
         </>
       );
     }
 
-    // Published: the score, each question's marks and feedback, and the student's own answers.
-    // Never the answer key or the reasons: those stay with the teacher (canSeeAnswerKey).
-    const all = (await assessmentPaper(db, actor, assessmentId)) as PaperQuestion[];
-    const own = await paperQuestionIds(db, assessmentId, user.id);
-    const questions = own ? own.flatMap((id) => all.filter((q) => q.id === id)) : all;
+    // Released: the corrected sheet. Each answer right or wrong, the correct answer or mark scheme,
+    // the marks and the feedback, for the questions on this student's own paper only.
+    const grade = gradeRow;
     const marks = (grade.question_marks as Record<string, QuestionGrade>) ?? {};
+    const optionLabel = (q: (typeof sheet)[number], id: string) =>
+      q.type === "true_false" ? (id === "true" ? "True" : id === "false" ? "False" : id) : ((q.options as { id: string; label: string }[] | null)?.find((o) => o.id === id)?.label ?? id);
     return (
       <>
-        <PageHeader
-          title={a.title}
-          description={`Your mark: ${Number(grade.final_score)} of ${Number(grade.final_max)} · ${grade.graded_by ? "Checked by your teacher" : "Marked by AI against the mark scheme"}`}
-        />
+        <PageHeader title={a.title} description={`Your mark: ${mark} · ${markedBy}`} />
         <div className="mb-6">{back}</div>
         {grade.teacher_comment && (
           <div className="mb-6 rounded-2xl border border-line bg-surface p-6">
@@ -111,20 +118,31 @@ export default async function TakeAssessmentPage({ params }: { params: Promise<{
         )}
         {handwritten}
         <div className="rounded-2xl border border-line bg-surface p-6">
-          <h2 className="mb-4 font-semibold">Your answers and marks</h2>
-          <ol className="space-y-5">
-            {questions.map((q, i) => {
+          <h2 className="mb-4 font-semibold">Corrected sheet</h2>
+          <ol className="space-y-6">
+            {sheet.map((q, i) => {
               const given = answers[q.id] ?? "";
-              const shown = q.type === "short_answer" ? given : (q.options.find((o) => o.id === given)?.label ?? given);
+              const written = q.type === "short_answer";
+              const shown = written ? given : given ? optionLabel(q, given) : "";
               const m = marks[q.id];
+              const got = m ? Number(m.marks) : 0;
+              const verdict = got >= q.marks ? "Right" : got > 0 ? "Partly right" : "Wrong";
+              const tone = got >= q.marks ? "text-success" : got > 0 ? "text-brand-strong" : "text-danger";
               return (
                 <li key={q.id} className="space-y-1.5">
                   <QuestionHead n={i + 1} prompt={q.prompt} />
-                  <p className="text-sm"><span className="text-muted">Your answer:</span> <span className="whitespace-pre-wrap">{shown || "—"}</span></p>
+                  <p className="text-sm"><span className="text-muted">Your answer:</span> <span className="whitespace-pre-wrap">{shown || "No answer"}</span></p>
                   <p className="text-sm">
-                    <span className="font-semibold tabular-nums">{m ? Number(m.marks) : 0} / {q.marks} mark{q.marks === 1 ? "" : "s"}</span>
-                    {m?.comment && <span className="text-muted"> · {m.comment}</span>}
+                    <span className={`font-semibold ${tone}`}>{verdict}</span>
+                    <span className="font-semibold tabular-nums"> · {got} / {q.marks} mark{q.marks === 1 ? "" : "s"}</span>
                   </p>
+                  {written ? (
+                    q.answer && <p className="text-sm whitespace-pre-wrap"><span className="text-muted">Mark scheme:</span> {q.answer}</p>
+                  ) : (
+                    <p className="text-sm"><span className="text-muted">Correct answer:</span> {optionLabel(q, q.answer ?? "")}</p>
+                  )}
+                  {m?.comment && <p className="text-sm whitespace-pre-wrap"><span className="text-muted">Feedback:</span> {m.comment}</p>}
+                  {q.explanation && <p className="text-sm text-muted whitespace-pre-wrap">{q.explanation}</p>}
                 </li>
               );
             })}
