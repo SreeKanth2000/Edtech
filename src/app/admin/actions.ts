@@ -14,6 +14,7 @@ import {
   releaseTeacher,
   setBatchTeacher,
 } from "@/lib/data/batches";
+import { parseInstant } from "@/lib/dates";
 
 /*
  * Admin writes the browser used to make straight to Supabase. Each checks the
@@ -55,7 +56,8 @@ export async function createCoupon(input: {
       percentOff: input.type === "percent" ? n : null,
       amountOffPaise: input.type === "amount" ? Math.round(n * 100) : null,
       maxUses,
-      validUntil: input.validUntil ? new Date(input.validUntil) : null,
+      // A date from the form: valid to the end of that day, India time.
+      validUntil: parseInstant(input.validUntil),
     });
     revalidatePath("/admin/coupons");
     return { ok: true };

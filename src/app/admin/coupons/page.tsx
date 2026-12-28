@@ -5,6 +5,7 @@ import { desc } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { CreateCouponForm } from "./create-coupon-form";
 import { ToggleCouponButton } from "./toggle-coupon-button";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Coupons" };
 
@@ -45,7 +46,7 @@ export default async function AdminCoupons() {
                   {c.usedCount}{c.maxUses != null ? ` / ${c.maxUses}` : ""}
                 </td>
                 <td className="px-5 py-3 text-muted hidden md:table-cell">
-                  {c.validUntil ? c.validUntil.toLocaleDateString() : "No expiry"}
+                  <When date={c.validUntil} fallback="No expiry" />
                 </td>
                 <td className="px-5 py-3">
                   <ToggleCouponButton couponId={c.id} active={c.active} />

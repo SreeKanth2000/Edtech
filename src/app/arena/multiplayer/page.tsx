@@ -10,8 +10,8 @@ import { roomSeconds } from "@/lib/arena/room-core";
 import { topicsFor, topicTitle } from "@/lib/arena/topics";
 import { Glyph } from "@/components/arena/icons";
 import { CreateRoomForm } from "@/components/arena/create-room-form";
+import { When } from "@/components/when";
 
-const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default async function MultiplayerPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireRole("student");
@@ -59,7 +59,7 @@ export default async function MultiplayerPage({ searchParams }: { searchParams: 
                       {g?.name ?? r.gameId} · {subject} · {level} · {r.topic ? topicTitle(r.topic) : "Mixed topics"}
                     </p>
                     <p className="text-sm text-muted">
-                      {r.hosting ? (r.hasFriend ? "You invited a friend" : "Waiting for a friend") : "A friend invited you"} · {DATE.format(r.createdAt)}
+                      {r.hosting ? (r.hasFriend ? "You invited a friend" : "Waiting for a friend") : "A friend invited you"} · <When date={r.createdAt} />
                     </p>
                   </div>
                   {r.live ? (

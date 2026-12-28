@@ -9,6 +9,7 @@ import { isAiConfigured } from "@/lib/ai";
 import { isAiGeneration } from "@/lib/ai-mode";
 import { BudgetForm, TeacherLimitForm } from "./budget-forms";
 import { requireRole } from "@/lib/auth";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "AI usage" };
 
@@ -176,7 +177,7 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
         </p>
       ) : settings.creditErrorAt ? (
         <p role="alert" className="mb-6 rounded-2xl bg-coral/15 px-4 py-3 text-sm text-ink">
-          <strong>The AI account is out of credits</strong> (since {settings.creditErrorAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}). Teachers are getting drafts without AI. Add credits in the Claude Console under Plans &amp; Billing; the site tries AI again within 30 minutes.
+          <strong>The AI account is out of credits</strong> (since <When date={settings.creditErrorAt} />). Teachers are getting drafts without AI. Add credits in the Claude Console under Plans &amp; Billing; the site tries AI again within 30 minutes.
         </p>
       ) : null}
 

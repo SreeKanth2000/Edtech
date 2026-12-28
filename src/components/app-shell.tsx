@@ -3,6 +3,8 @@ import Link from "@/components/app-link";
 import { CountUp } from "./dashboard-motion";
 import { Owl } from "./form-controls";
 import { Logo } from "./marketing/logo";
+import { TimeZoneProvider } from "./time-zone";
+import { viewerTimeZone } from "@/lib/viewer-tz";
 import type { CurrentUser, Role } from "@/lib/auth";
 import { signOut } from "@/app/(auth)/actions";
 import { NavLinks, type NavItem } from "./nav-links";
@@ -39,7 +41,8 @@ const NAV: Record<Role, NavItem[]> = {
 
 const ROLE_LABEL: Record<Role, string> = { student: "Student", teacher: "Teacher", admin: "Admin" };
 
-export function AppShell({ user, counts, children }: { user: CurrentUser; counts?: Record<string, number>; children: React.ReactNode }) {
+export async function AppShell({ user, counts, children }: { user: CurrentUser; counts?: Record<string, number>; children: React.ReactNode }) {
+  const tz = await viewerTimeZone();
   const items = NAV[user.role].map((i) => ({ ...i, count: counts?.[i.href] }));
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
@@ -63,7 +66,9 @@ export function AppShell({ user, counts, children }: { user: CurrentUser; counts
       </aside>
       <main className="app-main px-5 py-8 lg:px-10 lg:py-10">
         <div className="mx-auto max-w-6xl">
-          <PageTransition>{children}</PageTransition>
+          <PageTransition>
+            <TimeZoneProvider tz={tz}>{children}</TimeZoneProvider>
+          </PageTransition>
         </div>
         <form action={signOut} className="mt-12 lg:hidden">
           <button className="text-sm font-semibold text-muted hover:text-ink">Log out</button>

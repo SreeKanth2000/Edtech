@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { desc, eq } from "drizzle-orm";
 import { getDb, t } from "@/db";
 import { RoleSelect } from "./role-select";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Users" };
 
@@ -40,7 +41,7 @@ export default async function AdminUsers() {
                   <RoleSelect userId={p.id} current={p.role} />
                 </td>
                 <td className="px-5 py-3 text-muted hidden md:table-cell">
-                  {p.createdAt.toLocaleDateString()}
+                  <When date={p.createdAt} />
                 </td>
               </tr>
             ))}

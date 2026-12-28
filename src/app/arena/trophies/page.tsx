@@ -4,8 +4,8 @@ import { analytics } from "@/lib/arena/data";
 import { MASTERY } from "@/lib/arena/progress";
 import { SUBJECT_LABEL, type Subject } from "@/lib/arena/content";
 import { Glyph } from "@/components/arena/icons";
+import { When } from "@/components/when";
 
-const when = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 /** Trophy Hall: every badge (earned ones lit), plus mastered topics as chapter crowns. */
 export default async function TrophiesPage() {
@@ -33,7 +33,7 @@ export default async function TrophiesPage() {
               <span>
                 <span className="block font-display text-lg text-ink">{b.name}</span>
                 <span className="block text-sm text-muted">{b.how}</span>
-                {at && <span className="block text-xs font-semibold text-ink">Earned {when(at)}</span>}
+                {at && <span className="block text-xs font-semibold text-ink">Earned <When date={at} /></span>}
               </span>
             </li>
           );

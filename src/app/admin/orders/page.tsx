@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { desc, eq } from "drizzle-orm";
 import { statusLabel } from "@/lib/labels";
 import { getDb, t } from "@/db";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Orders" };
 
@@ -73,7 +74,7 @@ export default async function AdminOrders() {
                     </span>
                   </td>
                   <td className="px-5 py-3 text-muted hidden lg:table-cell">
-                    {o.createdAt.toLocaleDateString()}
+                    <When date={o.createdAt} />
                   </td>
                 </tr>
               );

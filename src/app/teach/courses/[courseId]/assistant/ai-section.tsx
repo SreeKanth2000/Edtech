@@ -12,8 +12,8 @@ import { visibleInCourse } from "@/lib/resources/visibility";
 import { courseAiContext } from "./context";
 import { DraftEditor, type DraftView } from "./draft-editor";
 import { TOOL_INFO } from "./tools";
+import { When } from "@/components/when";
 
-const when = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
 /**
  * Everything a course section needs for its AI tools (Quizzes, Slides,
@@ -117,7 +117,7 @@ export function AiDrafts({
               >
                 <span className="line-clamp-2 text-sm font-medium">{d.title}</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-                  {TOOL_INFO[d.tool].label} · {when(d.createdAt)}
+                  {TOOL_INFO[d.tool].label} · <When date={d.createdAt} />
                   {d.status === "published" && <span className="rounded-full bg-success/10 px-1.5 text-success">Published</span>}
                 </span>
               </Link>

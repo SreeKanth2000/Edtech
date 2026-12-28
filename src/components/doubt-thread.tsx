@@ -4,6 +4,7 @@ import { DoubtAttachments } from "@/components/doubt-attachments";
 import { DoubtAiReview, RefreshWhileAiWorks } from "@/components/doubt-ai-review";
 import { DOUBT_STATUS_LABEL, type DoubtAi, type DoubtStatus, type DoubtThread, type ThreadMessage } from "@/lib/data/doubts";
 import type { DoubtFiles } from "@/lib/doubt-attachments";
+import { When } from "@/components/when";
 
 const STATUS_STYLE: Record<DoubtStatus, string> = {
   open: "bg-accent/25 text-ink",
@@ -66,8 +67,6 @@ function AiAnswer({ d, viewer }: { d: DoubtThread; viewer: "student" | "teacher"
   );
 }
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 function Message({ m, files, mine }: { m: ThreadMessage; files?: DoubtFiles["byReply"][string]; mine: boolean }) {
   return (
@@ -81,7 +80,7 @@ function Message({ m, files, mine }: { m: ThreadMessage; files?: DoubtFiles["byR
           {m.by === "teacher" ? (mine ? "Your reply" : `Teacher's reply · ${m.author}`) : mine ? "You" : m.author}
         </span>
         {" · "}
-        {when(m.created_at)}
+        <When date={m.created_at} />
       </p>
       <p className="text-sm whitespace-pre-wrap">{m.body}</p>
       <DoubtAttachments files={files} />
@@ -153,7 +152,7 @@ export function DoubtThreadCard({
         <div className="space-y-3">
           <div className="space-y-2 rounded-xl border border-line bg-bg p-3">
             <p className="text-xs font-semibold text-muted">
-              <span className="text-ink">{viewer === "student" ? "You" : d.student.name}</span> asked · {when(d.created_at)}
+              <span className="text-ink">{viewer === "student" ? "You" : d.student.name}</span> asked · <When date={d.created_at} />
             </p>
             <p className="font-medium whitespace-pre-wrap">{d.question}</p>
             <DoubtAttachments files={files.byDoubt[d.id]} />

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "@/components/app-link";
 import { myLessonDoubts, postDoubt, type LessonDoubt } from "@/app/learn/doubts/actions";
+import { When } from "@/components/when";
 
 type Doubt = LessonDoubt;
 
@@ -76,7 +77,7 @@ export function DoubtsPanel({
         <div key={d.id} className="rounded-xl border border-line p-4 space-y-2">
           <p className="text-sm font-medium">{d.question}</p>
           <p className="text-xs text-muted">
-            {new Date(d.created_at).toLocaleDateString()} ·{" "}
+            <When date={d.created_at} /> ·{" "}
             <span className={d.status === "open" ? "font-semibold text-ink" : "text-brand-strong"}>
               {d.status === "open" ? (d.ai_state === "answered" ? "AI answered · your teacher will check it" : "Waiting for teacher") : d.status === "answered" ? "Answered" : "Closed"}
             </span>

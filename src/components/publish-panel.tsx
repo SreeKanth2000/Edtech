@@ -3,6 +3,8 @@
 import { useId, useState, useTransition } from "react";
 import type { GameOption } from "@/lib/arena/mission-games";
 import { GAME_TINT, GamePreview } from "@/components/arena/cabinets";
+import { DEFAULT_TIME_ZONE, fromZonedInput, toZonedInput } from "@/lib/dates";
+import { useTimeZone } from "./time-zone";
 
 export type PublishBatch = { id: string; name: string };
 export type PublishValues = {
@@ -19,11 +21,6 @@ type Result = { ok: true } | { ok: false; error: string };
 
 const field = "w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand";
 
-/** A Date as the value of a datetime-local input, in the teacher's own time zone. */
-function localInput(d: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 /**
  * The batch picker used everywhere something is published to students: one or more batches of the
@@ -60,8 +57,10 @@ export function PublishPanel({
 }) {
   const uid = useId();
   const [chosen, setChosen] = useState<string[]>(initial?.batchIds?.filter((id) => batches.some((b) => b.id === id)) ?? (batches.length === 1 ? [batches[0].id] : []));
-  const [opens, setOpens] = useState(() => localInput(initial?.opensAt ?? new Date()));
-  const [closes, setCloses] = useState(() => localInput(initial?.closesAt ?? new Date(Date.now() + 7 * 24 * 3600_000)));
+  // The times are typed in the teacher's own time zone and sent as UTC.
+  const tz = useTimeZone();
+  const [opens, setOpens] = useState(() => toZonedInput(initial?.opensAt ?? new Date(), tz));
+  const [closes, setCloses] = useState(() => toZonedInput(initial?.closesAt ?? new Date(Date.now() + 7 * 24 * 3600_000), tz));
   const [limit, setLimit] = useState(initial?.timeLimitMinutes ? String(initial.timeLimitMinutes) : "");
   const [per, setPer] = useState(initial?.questionsPerStudent ? String(initial.questionsPerStudent) : "");
   const [error, setError] = useState("");
@@ -80,8 +79,8 @@ export function PublishPanel({
     if (!chosen.length) return setError("Choose at least one batch.");
     const v: PublishValues = {
       batchIds: chosen,
-      opensAt: new Date(opens).toISOString(),
-      closesAt: new Date(closes).toISOString(),
+      opensAt: fromZonedInput(opens, tz)?.toISOString() ?? "",
+      closesAt: fromZonedInput(closes, tz)?.toISOString() ?? "",
       timeLimitMinutes: limit.trim() ? Number(limit) : null,
       questionsPerStudent: per.trim() ? Number(per) : null,
       games: offerGames && asGame ? games : [],
@@ -180,6 +179,7 @@ export function PublishPanel({
 
       {(withTimes || (offerGames && asGame)) && (
         <div className="grid gap-3 sm:grid-cols-2">
+          <p className="text-xs text-muted sm:col-span-2">Times are in {tz === DEFAULT_TIME_ZONE ? "India time (IST)" : tz.replace(/_/g, " ")}.</p>
           <label className="space-y-1" htmlFor={`${uid}-opens`}>
             <span className="font-semibold">Opens</span>
             <input id={`${uid}-opens`} type="datetime-local" value={opens} onChange={(e) => setOpens(e.target.value)} className={field} />
@@ -187,7 +187,7 @@ export function PublishPanel({
           <label className="space-y-1" htmlFor={`${uid}-closes`}>
             <span className="font-semibold">Closes</span>
             <input id={`${uid}-closes`} type="datetime-local" value={closes} onChange={(e) => setCloses(e.target.value)} className={field} />
-            <span className="block text-xs text-muted">Results reach students after this, once you&apos;ve confirmed the marks.</span>
+            <span className="block text-xs text-muted">Students see their mark as soon as it&apos;s marked; corrected sheets after this, or when you release them.</span>
           </label>
           <label className="space-y-1" htmlFor={`${uid}-limit`}>
             <span className="font-semibold">Time limit (minutes, optional)</span>

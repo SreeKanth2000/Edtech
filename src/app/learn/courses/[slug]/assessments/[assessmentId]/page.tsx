@@ -14,14 +14,17 @@ import { quizState } from "@/lib/quiz-window";
 import { isEnrolled } from "@/lib/permissions";
 import { kindLabel } from "@/lib/assessment-kinds";
 import { StartPaper, TakeForm, type PaperQuestion } from "./take-form";
+import { formatDateTime } from "@/lib/dates";
+import { viewerTimeZone } from "@/lib/viewer-tz";
 
-const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "");
 
 export const metadata: Metadata = { title: "Assessment" };
 
 export default async function TakeAssessmentPage({ params }: { params: Promise<{ slug: string; assessmentId: string }> }) {
   const { slug, assessmentId } = await params;
   const user = await requireRole("student");
+  const tz = await viewerTimeZone();
+  const when = (d: Date | null) => formatDateTime(d, tz);
   const db = getDb();
   const actor = { id: user.id, role: user.role };
 

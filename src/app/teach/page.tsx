@@ -13,6 +13,7 @@ import { taughtBy, teacherCourseCounts } from "@/lib/data/roster";
 import { doubtThreads, sortForTeacher } from "@/lib/data/doubts";
 import { getCatalogue } from "@/lib/programmes";
 import { courseContext } from "@/lib/course-label";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Teacher dashboard" };
 
@@ -96,7 +97,7 @@ export default async function TeacherDashboard() {
                 <p className="text-xs text-muted">
                   {d.student.name} · {d.course.title}
                   {d.lesson ? ` › ${d.lesson.title}` : ""} · waiting since{" "}
-                  {new Date(d.waiting_since ?? d.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}
+                  <When date={d.waiting_since ?? d.created_at} />
                 </p>
                 <p className="font-medium whitespace-pre-wrap line-clamp-3">{d.question}</p>
                 {last?.by === "student" && <p className="text-sm text-muted line-clamp-2">Follow-up: {last.body}</p>}

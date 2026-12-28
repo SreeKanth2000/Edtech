@@ -1,3 +1,4 @@
+import { parseInstant } from "@/lib/dates";
 /**
  * When a published quiz, test or assessment can be taken, and each student's own paper. Pure:
  * no database, so it is shared by the server and the tests.
@@ -128,8 +129,9 @@ export type PublishInput = {
 export function checkPublishInput(input: PublishInput, totalQuestions: number, now: Date) {
   const batchIds = [...new Set((input.batchIds ?? []).filter((b) => typeof b === "string" && b))];
   if (!batchIds.length) return { ok: false as const, error: "Choose at least one batch." };
-  const opensAt = new Date(input.opensAt);
-  const closesAt = new Date(input.closesAt);
+  // Sent as UTC by the form; a time without a zone is read as India time, never as UTC.
+  const opensAt = parseInstant(input.opensAt) ?? new Date(NaN);
+  const closesAt = parseInstant(input.closesAt) ?? new Date(NaN);
   if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) return { ok: false as const, error: "Choose when it opens and when it closes." };
   if (closesAt <= opensAt) return { ok: false as const, error: "The close time must be after the open time." };
   if (closesAt <= now) return { ok: false as const, error: "The close time has already passed." };

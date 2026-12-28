@@ -5,10 +5,11 @@ import { requireRole } from "@/lib/auth";
 import { gameById } from "@/lib/arena/games";
 import { studentMissions, type MissionRow } from "@/lib/arena/missions";
 import { Glyph } from "@/components/arena/icons";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Missions Board" };
 
-const when = (d: Date | null) => (d ? d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "no close time");
+
 
 const HUE: Record<string, string> = { brand: "bg-brand/12 text-brand-strong", coral: "bg-coral/15 text-ink", mint: "bg-mint/20 text-ink", accent: "bg-accent/25 text-ink" };
 
@@ -60,7 +61,8 @@ function MissionList({ heading, rows, live = false }: { heading: string; rows: M
               {live && m.played === 0 && <span className="shrink-0 rounded-full bg-coral px-2.5 py-0.5 text-xs font-bold text-white">New</span>}
             </div>
             <p className="text-sm text-muted">
-              {m.state === "upcoming" ? `Opens ${when(m.opensAt)}` : m.state === "closed" ? `Closed ${when(m.closesAt)}` : `Closes ${when(m.closesAt)}`}
+              {m.state === "upcoming" ? "Opens " : m.state === "closed" ? "Closed " : "Closes "}
+              <When date={m.state === "upcoming" ? m.opensAt : m.closesAt} fallback="no close time" />
               {" · "}
               {m.played >= m.allowed ? "Played" : m.allowed > 1 ? `${m.allowed - m.played} of ${m.allowed} attempts left` : "One attempt"}
             </p>

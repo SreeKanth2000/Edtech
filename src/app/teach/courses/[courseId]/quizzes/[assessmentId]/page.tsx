@@ -19,6 +19,8 @@ import { missionBlocker, missionGameOptions } from "@/lib/arena/mission-games";
 import { gameById } from "@/lib/arena/games";
 import { publishTargets } from "@/lib/data/publish";
 import { quizState, wholeQuestions } from "@/lib/quiz-window";
+import { formatDateTime } from "@/lib/dates";
+import { viewerTimeZone } from "@/lib/viewer-tz";
 
 export const metadata: Metadata = { title: "Assessment" };
 
@@ -121,7 +123,8 @@ export default async function AssessmentEditor({
   const qs = questions as (KeyQuestion & { position: number; difficulty: string; source_lesson_id: string | null })[];
   const chapter = one(a.chapter as { title: string } | { title: string }[] | null);
   const state = quizState(a, new Date());
-  const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "");
+  const tz = await viewerTimeZone();
+  const when = (d: Date | null) => formatDateTime(d, tz);
   const unconfirmed = attempts.filter((x) => x.grade && !x.confirmed).length;
 
   return (
@@ -200,7 +203,7 @@ export default async function AssessmentEditor({
                     <summary className="flex cursor-pointer flex-wrap justify-between gap-2 px-5 py-4">
                       <span className="font-medium">{profile?.full_name || "Student"}</span>
                       <span className="text-sm text-muted">
-                        {status} · {new Date(t.submitted_at).toLocaleString()}
+                        {status} · {formatDateTime(t.submitted_at, tz)}
                       </span>
                     </summary>
                     <div className="border-t border-line p-5 space-y-4">

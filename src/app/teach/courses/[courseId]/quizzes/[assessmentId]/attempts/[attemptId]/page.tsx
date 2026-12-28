@@ -12,6 +12,8 @@ import { getDb, t as T } from "@/db";
 import { canGradeStudent, teaches } from "@/lib/permissions";
 import { AiReviewPanel, type ReviewStatus } from "./ai-review";
 import { MarkForm } from "./mark-form";
+import { formatDateTime } from "@/lib/dates";
+import { viewerTimeZone } from "@/lib/viewer-tz";
 
 export const metadata: Metadata = { title: "Mark attempt" };
 
@@ -24,6 +26,7 @@ export default async function MarkAttemptPage({
 }) {
   const { courseId, assessmentId, attemptId } = await params;
   const user = await requireRole("teacher");
+  const tz = await viewerTimeZone();
   const db = getDb();
   // Only a teacher assigned to this course.
   if (!(await teaches(db, { id: user.id, role: user.role }, courseId))) notFound();
@@ -90,10 +93,8 @@ export default async function MarkAttemptPage({
       </nav>
       <PageHeader
         title={`${profile?.full_name || "Student"} · ${a.title}`}
-        description={`${kindLabel(a.kind)} · ${batch?.name ?? "All batches of this course"} · submitted ${new Date(
-          t.submitted_at,
-        ).toLocaleString()}${
-          grade ? ` · ${published ? "published" : "marked (not published)"} ${(grade.published_at ?? grade.graded_at).toLocaleString()}` : ""
+        description={`${kindLabel(a.kind)} · ${batch?.name ?? "All batches of this course"} · submitted ${formatDateTime(t.submitted_at, tz)}${
+          grade ? ` · ${published ? "published" : "marked (not published)"} ${formatDateTime(grade.published_at ?? grade.graded_at, tz)}` : ""
         }`}
       />
 

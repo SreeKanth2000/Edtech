@@ -9,6 +9,8 @@ import { ArenaEnter } from "@/components/arena/portal";
 import { PlayerHud } from "@/components/arena/player-hud";
 import { ArenaNav } from "@/components/arena/arena-nav";
 import { Glyph } from "@/components/arena/icons";
+import { TimeZoneProvider } from "@/components/time-zone";
+import { viewerTimeZone } from "@/lib/viewer-tz";
 
 export const metadata: Metadata = { title: "Brain Arena" };
 
@@ -45,7 +47,9 @@ export default async function ArenaLayout({ children }: { children: React.ReactN
         </div>
         <ArenaNav missions={missions} />
       </header>
-      <main className="mx-auto max-w-6xl px-4 pt-6 pb-16">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 pt-6 pb-16">
+        <TimeZoneProvider tz={await viewerTimeZone()}>{children}</TimeZoneProvider>
+      </main>
     </ArenaEnter>
   );
 }

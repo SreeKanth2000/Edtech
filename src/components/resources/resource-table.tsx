@@ -3,6 +3,7 @@ import { ResourceRowActions } from "./row-actions";
 import { ShareControl, type Share } from "./share-control";
 import { TagEditor } from "./tag-editor";
 import { levelLabel, tagSummary, type TagOptions } from "@/lib/resources/tag-options";
+import { When } from "@/components/when";
 
 export type ResourceRow = {
   id: string;
@@ -48,7 +49,6 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 const KIND: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "PowerPoint", txt: "Text" };
 
 const size = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
-const date = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 /** The resource list, shared by the teacher's course page and the admin's all-courses view. */
 export function ResourceTable({
@@ -116,7 +116,7 @@ export function ResourceTable({
                 </td>
                 {showCourse && <td className="px-4 py-3 text-muted">{r.courseTitle}</td>}
                 <td className="px-4 py-3 text-muted">
-                  <p>{date(r.createdAt)}</p>
+                  <p><When date={r.createdAt} /></p>
                   {r.uploader && <p className="text-xs">{r.uploader}</p>}
                 </td>
                 <td className="px-4 py-3">

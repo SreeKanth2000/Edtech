@@ -9,6 +9,7 @@ import { teaches } from "@/lib/permissions";
 import { LessonEditForm } from "./lesson-edit-form";
 import { LessonSummaryPanel } from "@/components/lesson-summary";
 import { isAiConfigured } from "@/lib/ai";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Edit lesson" };
 
@@ -59,7 +60,7 @@ export default async function EditLesson({
         <div className="mt-8 rounded-2xl border border-line bg-surface p-6 space-y-2">
           <h2 className="font-semibold">Assignment settings</h2>
           <p className="text-sm text-muted">Max marks: {assignment.max_marks}</p>
-          <p className="text-sm text-muted">Due: {assignment.due_at ? new Date(assignment.due_at).toLocaleDateString() : "No deadline"}</p>
+          <p className="text-sm text-muted">Due: <When date={assignment.due_at} fallback="No deadline" /></p>
           <p className="text-sm text-muted whitespace-pre-wrap">{assignment.instructions}</p>
         </div>
       )}

@@ -14,10 +14,14 @@ import { courseBatchBase } from "@/lib/data/batches";
 import { batchName } from "@/lib/batch-names";
 import { lastOutlineImport } from "@/lib/outline/import";
 import { OutlinePanel } from "./outline-panel";
+import { When } from "@/components/when";
+import { formatDateTime } from "@/lib/dates";
+import { viewerTimeZone } from "@/lib/viewer-tz";
 
 export const metadata: Metadata = { title: "Edit course" };
 
 export default async function AdminCourseEdit({ params }: { params: Promise<{ courseId: string }> }) {
+  const tz = await viewerTimeZone();
   const { courseId } = await params;
   await requireRole("admin");
   const db = await getDb();
@@ -225,7 +229,7 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
                     </td>
                     <td className="py-3 pr-4">{waitingDoubts.find((w) => w.studentId === st.id)?.n ?? 0}</td>
                     <td className="hidden py-3 text-muted sm:table-cell">
-                      {st.since.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}
+                      <When date={st.since} />
                     </td>
                   </tr>
                 ))}
@@ -240,7 +244,7 @@ export default async function AdminCourseEdit({ params }: { params: Promise<{ co
           courseId={courseId}
           last={
             outlineRun
-              ? `Last filled ${outlineRun.createdAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })} from "${outlineRun.bookTitle}": ${outlineRun.chaptersAdded} chapters and ${outlineRun.lessonsAdded} lessons added.`
+              ? `Last filled ${formatDateTime(outlineRun.createdAt, tz)} from "${outlineRun.bookTitle}": ${outlineRun.chaptersAdded} chapters and ${outlineRun.lessonsAdded} lessons added.`
               : null
           }
         />

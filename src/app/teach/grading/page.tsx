@@ -8,6 +8,7 @@ import { getDb, t as T } from "@/db";
 import { teacherCourseIds } from "@/lib/data/courses";
 import { taughtBy } from "@/lib/data/roster";
 import { GradeForm } from "./grade-form";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Grading queue" };
 
@@ -151,7 +152,7 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
                     <p className="font-semibold">{profile?.full_name || "Student"}</p>
                     <p className="text-xs text-muted">
                       {course?.title ?? "Course"} › {a.title} · {batch?.name ?? "No batch yet"} · submitted{" "}
-                      {new Date(t.submitted_at).toLocaleDateString()}
+                      <When date={t.submitted_at} />
                       {pages > 0 ? ` · ${pages} handwritten page${pages === 1 ? "" : "s"}` : ""}
                     </p>
                     {t.ai && (
@@ -190,7 +191,7 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
                   <div>
                     <p className="text-xs text-muted">{course?.title ?? "Course"} › {lesson?.title ?? "Assignment"}</p>
                     <p className="font-semibold">{profile?.full_name ?? "Student"}</p>
-                    <p className="text-xs text-muted">Submitted {new Date(s.submitted_at).toLocaleDateString()}</p>
+                    <p className="text-xs text-muted">Submitted <When date={s.submitted_at} /></p>
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-medium">Max: {asgn?.max_marks ?? "?"} marks</p>

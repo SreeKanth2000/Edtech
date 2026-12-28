@@ -6,12 +6,11 @@ import { getDb, t } from "@/db";
 import { requireRole } from "@/lib/auth";
 import { kindOf } from "@/lib/bank/import";
 import { AutoRefresh, PaperKindSelect, UpdateBankButtons } from "./bank-controls";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Question bank" };
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
-const when = (d: Date | null) =>
-  d ? d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—";
 
 export default async function QuestionBankPage() {
   await requireRole("admin");
@@ -165,7 +164,7 @@ export default async function QuestionBankPage() {
                       <td className="px-4 py-2.5 text-right tabular-nums">
                         {f.bankedAt ? `${fmt(f.bankCount)} ${(f.paperKind ?? f.kind) === "mark_scheme" ? "answers" : "questions"}` : <span className="text-muted">Not read yet</span>}
                       </td>
-                      <td className="px-4 py-2.5 text-muted">{when(f.bankedAt)}</td>
+                      <td className="px-4 py-2.5 text-muted"><When date={f.bankedAt} fallback="—" /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -183,7 +182,7 @@ export default async function QuestionBankPage() {
               {runs.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 text-sm">
                   <span>
-                    <span className="font-medium">{when(r.createdAt)}</span>
+                    <span className="font-medium"><When date={r.createdAt} fallback="—" /></span>
                     <span className="text-muted"> · by {r.by ?? "an admin"}</span>
                   </span>
                   <span className="tabular-nums">

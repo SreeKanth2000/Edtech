@@ -7,13 +7,13 @@ import { getDb, t } from "@/db";
 import { studentAssessmentOverview } from "@/lib/data/assessments";
 import { kindLabel } from "@/lib/assessment-kinds";
 import { gameById } from "@/lib/arena/games";
+import { When } from "@/components/when";
 
 export const metadata: Metadata = { title: "Assignments" };
 
 type Overview = Awaited<ReturnType<typeof studentAssessmentOverview>>[number];
 /** Open and not done first, then upcoming, then submitted and graded. */
 const rank = (p: Overview) => (!p.submittedAt && p.state === "open" ? 0 : !p.submittedAt && p.state === "upcoming" ? 1 : p.submittedAt && !p.grade ? 2 : 3);
-const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
 const DESCRIPTION = "Quizzes, tests, assessments and assignments from your teachers, with your grades and feedback.";
 
@@ -110,7 +110,7 @@ export default async function AssignmentsPage() {
                       </span>
                     )}
                     {a.due_at && (
-                      <p className="text-xs text-muted mt-0.5">Due {new Date(a.due_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-muted mt-0.5">Due <When date={a.due_at} /></p>
                     )}
                   </div>
                 </div>
@@ -174,7 +174,7 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
                       </p>
                       <p className="text-xs text-muted">{p.grade.byTeacher ? "Checked by your teacher" : "Marked by AI"}</p>
                       {!p.grade.released && (
-                        <p className="text-xs text-muted">{p.closesAt && p.state !== "closed" ? `Corrected sheet after ${when(p.closesAt)}` : "Corrected sheet soon"}</p>
+                        <p className="text-xs text-muted">{p.closesAt && p.state !== "closed" ? <>Corrected sheet after <When date={p.closesAt} /></> : "Corrected sheet soon"}</p>
                       )}
                     </>
                   ) : p.submittedAt ? (
@@ -183,7 +183,7 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
                       <p className="text-xs text-muted">Being marked</p>
                     </>
                   ) : p.state === "upcoming" ? (
-                    <span className="text-xs font-semibold text-muted">Opens {when(p.opensAt)}</span>
+                    <span className="text-xs font-semibold text-muted">Opens <When date={p.opensAt} /></span>
                   ) : p.state === "closed" ? (
                     <span className="text-xs font-semibold text-muted">Closed · not submitted</span>
                   ) : (
@@ -198,7 +198,7 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
                         </Link>
                       )}
                       <p className="mt-1.5 text-xs text-muted">
-                        {p.closesAt ? `Closes ${when(p.closesAt)}` : "Open"}
+                        {p.closesAt ? <>Closes <When date={p.closesAt} /></> : "Open"}
                         {p.timeLimitMinutes ? ` · ${p.timeLimitMinutes} min` : ""}
                       </p>
                     </>
