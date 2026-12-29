@@ -9,12 +9,15 @@ import { teacherCourseIds } from "@/lib/data/courses";
 import { taughtBy } from "@/lib/data/roster";
 import { GradeForm } from "./grade-form";
 import { When } from "@/components/when";
+import { HistoryTab, type HistorySearch } from "./history";
 
 export const metadata: Metadata = { title: "Grading queue" };
 
-export default async function GradingQueue({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
-  const [user, { course }] = await Promise.all([requireRole("teacher"), searchParams]);
+export default async function GradingQueue({ searchParams }: { searchParams: Promise<{ course?: string; tab?: string } & HistorySearch> }) {
+  const [user, q] = await Promise.all([requireRole("teacher"), searchParams]);
+  const { course } = q;
   const db = getDb();
+  const history = q.tab === "history";
   const allCourseIds = await teacherCourseIds(db, user.id);
   // ?course= narrows the queue to one of the teacher's courses (from its course page).
   const courseIds = course && allCourseIds.includes(course) ? [course] : allCourseIds;
@@ -112,17 +115,52 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
   const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
   type AttemptAssessment = { id: string; title: string; kind: string; course_id: string; course: unknown; batch: unknown };
 
+  const pending = toMark.length + mine.length;
+  const tabHref = (tab: "pending" | "history") => {
+    const p = new URLSearchParams();
+    if (course) p.set("course", course);
+    if (tab === "history") p.set("tab", "history");
+    const qs = p.toString();
+    return `/teach/grading${qs ? `?${qs}` : ""}`;
+  };
+
   return (
     <>
       <PageHeader
         title="Grading queue"
-        description={`${toMark.length} quiz and test attempt${toMark.length === 1 ? "" : "s"} to confirm · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"} from your students`}
+        description={
+          history
+            ? "Everything you've marked and confirmed, with the AI's mark, your changes and whether students can see the result."
+            : `${toMark.length} quiz and test attempt${toMark.length === 1 ? "" : "s"} to confirm · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"} from your students`
+        }
       />
-      {filtered && (
-        <p className="-mt-5 mb-6 text-sm">
+      <nav aria-label="Grading queue" className="mb-6 flex gap-1 rounded-full border border-line bg-surface p-1 text-sm font-semibold w-fit">
+        {(["pending", "history"] as const).map((tab) => {
+          const on = (tab === "history") === history;
+          return (
+            <Link
+              key={tab}
+              href={tabHref(tab)}
+              aria-current={on ? "page" : undefined}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 transition-[background-color,color,scale] duration-[var(--dur-ui)] active:scale-[0.97] ${on ? "bg-ink text-bg" : "text-muted hover:text-ink"}`}
+            >
+              {tab === "pending" ? "Pending" : "History"}
+              {tab === "pending" && pending > 0 && (
+                <span className={`rounded-full px-1.5 text-xs tabular-nums ${on ? "bg-bg/20" : "bg-brand/10 text-brand-strong"}`}>{pending}</span>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+      {filtered && !history && (
+        <p className="-mt-3 mb-6 text-sm">
           <Link href="/teach/grading" className="font-semibold text-brand-strong hover:underline">Show all my courses</Link>
         </p>
       )}
+      {history ? (
+        <HistoryTab teacherId={user.id} search={q} />
+      ) : (
+      <>
 
       <h2 className="mb-3 font-semibold">Tests and quizzes to mark</h2>
       {toMark.length === 0 ? (
@@ -211,6 +249,8 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
             );
           })}
         </ul>
+      )}
+      </>
       )}
     </>
   );
