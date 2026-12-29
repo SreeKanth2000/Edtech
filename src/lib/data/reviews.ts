@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, avg, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Db } from "@/db";
 import * as t from "@/db/schema";
 import { canModerateReviews, canReviewCourse, lessonsDone, REVIEW_MIN_LESSONS, type Actor } from "@/lib/permissions";
@@ -127,6 +127,17 @@ export type PublicReview = {
 const TOP_SCORE = 0.85;
 /** The Brain Arena "Champion" badge: 10 wins against friends. */
 const CHAMPION_WINS = 10;
+
+/** All approved reviews: how many, and their average rating rounded to the nearest half star. */
+export async function reviewSummary(db: Db): Promise<{ count: number; average: number }> {
+  const row = await db
+    .select({ n: count(), avg: avg(t.courseReviews.rating) })
+    .from(t.courseReviews)
+    .where(eq(t.courseReviews.status, "approved"))
+    .get();
+  const n = Number(row?.n ?? 0);
+  return { count: n, average: n ? Math.round(Number(row?.avg ?? 0) * 2) / 2 : 0 };
+}
 
 /** Approved reviews for the public site, newest approval first. */
 export async function publicReviews(db: Db, limit = 6): Promise<PublicReview[]> {

@@ -1350,3 +1350,64 @@ html[data-lowfx] .app-backdrop {
     animation-name: quiz-fade;
   }
 }
+
+/* Floating cards ("What our students say" / "Why students choose us"). Three layers so motions
+   never fight: the slot is offset for the staggered layout, the card drifts on `translate`, and
+   hover uses `scale` plus a shadow fade. Reduced motion: no drift, just the hover shadow. */
+.float-slot {
+  transition: translate var(--dur-panel, 400ms) var(--ease-out);
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  .float-grid > li:nth-child(even) > .float-slot {
+    translate: 0 2.25rem;
+  }
+}
+@media (min-width: 1280px) {
+  .float-grid > li:nth-child(3n + 2) > .float-slot {
+    translate: 0 2.75rem;
+  }
+  .float-grid > li:nth-child(3n) > .float-slot {
+    translate: 0 1.25rem;
+  }
+}
+.float-card {
+  position: relative;
+  box-shadow:
+    0 1px 2px rgb(27 35 64 / 0.04),
+    0 14px 36px -18px rgb(27 35 64 / 0.28);
+  animation: card-drift 7s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -1.3s);
+  transition: scale var(--dur-ui) var(--ease-out);
+}
+.float-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 28px 56px -24px rgb(27 35 64 / 0.42);
+  opacity: 0;
+  transition: opacity var(--dur-ui) var(--ease-out);
+  pointer-events: none;
+}
+@keyframes card-drift {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -8px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .float-card:hover {
+    scale: 1.025;
+  }
+  .float-card:hover::after {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .float-card {
+    animation: none;
+  }
+}
