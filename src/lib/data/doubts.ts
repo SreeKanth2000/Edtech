@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db";
 import { t } from "@/db";
@@ -39,6 +39,31 @@ export type DoubtThread = {
   messages: ThreadMessage[];
 };
 
+/**
+ * How long an AI answer may take. A doubt still "pending" or "working" after this (the background
+ * job never ran, or the Worker stopped part-way) is shown, and then stored, as "unavailable", so it
+ * waits for the teacher instead of showing "The AI is reading…" for ever.
+ */
+export const DOUBT_AI_TIMEOUT_MS = 5 * 60_000;
+
+/** The state to show: a stuck pending/working answer counts as unavailable. */
+export function effectiveAiState(state: DoubtAiState, since: Date | null, now = Date.now()): DoubtAiState {
+  if ((state === "pending" || state === "working") && since && now - since.getTime() > DOUBT_AI_TIMEOUT_MS) return "unavailable";
+  return state;
+}
+
+/** Marks every stuck AI answer as unavailable (run hourly); returns how many. */
+export async function expireStuckDoubtAi(db: Db, now = new Date()): Promise<number> {
+  const before = new Date(now.getTime() - DOUBT_AI_TIMEOUT_MS);
+  const D = t.doubts;
+  const rows = await db
+    .update(D)
+    .set({ aiState: "unavailable", aiAt: now })
+    .where(and(inArray(D.aiState, ["pending", "working"]), lt(sql`coalesce(${D.aiAt}, ${D.createdAt})`, before)))
+    .returning({ id: D.id });
+  return rows.length;
+}
+
 /** Labels for the three states, in the words students and teachers see. */
 export const DOUBT_STATUS_LABEL: Record<DoubtStatus, string> = { open: "Waiting", answered: "Answered", closed: "Closed" };
 
@@ -69,6 +94,7 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
       teacher_name: teacherProfile.fullName,
       batch: t.batches.name,
       ai_state: D.aiState,
+      ai_at: D.aiAt,
       ai_answer: D.aiAnswer,
       ai_sources: D.aiSources,
       ai_edited: D.aiEdited,
@@ -115,7 +141,7 @@ export async function doubtThreads(db: Db, where: SQL, limit = 500): Promise<Dou
     teacher: r.teacher_id ? { id: r.teacher_id, name: r.teacher_name || "Your teacher" } : null,
     ai: r.ai_state
       ? {
-          state: r.ai_state,
+          state: effectiveAiState(r.ai_state, r.ai_at ?? r.created_at),
           answer: r.ai_answer,
           sources: (r.ai_sources ?? []).map((s) => ({ title: s.title, chapter: s.chapter ?? null, pageLabel: s.pageLabel })),
           reviewedBy: r.ai_reviewed_by ? r.ai_reviewer || "Your teacher" : null,

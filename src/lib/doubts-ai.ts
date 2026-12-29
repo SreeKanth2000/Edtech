@@ -41,28 +41,38 @@ export async function answerDoubt(db: Db, doubtId: string): Promise<string | nul
     .returning({ id: D.id, courseId: D.courseId, question: D.question, lessonId: D.lessonId })
     .get();
   if (!claimed) return null;
+  // One line per doubt in Workers Logs: what was searched, what was found, and why it ended as it did.
+  const trace: Trace = { doubtId, courseId: claimed.courseId, lessonId: claimed.lessonId, passages: null, reason: null };
   const finish = async (state: "answered" | "not_covered" | "unavailable", answer: string | null = null, sources: ReturnType<typeof sourcesForViewer> | null = null) => {
     await db.update(D).set({ aiState: state, aiAnswer: answer, aiSources: sources, aiAt: new Date() }).where(eq(D.id, doubtId));
+    console.log(JSON.stringify({ event: "doubt.ai", ...trace, state }));
     return state;
   };
 
   try {
-    return await answerClaimed(db, claimed, finish);
+    return await answerClaimed(db, claimed, finish, trace);
   } catch (err) {
     console.error("AI answer to doubt failed", err);
+    trace.reason = `error: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300);
     return finish("unavailable");
   }
 }
 
+type Trace = { doubtId: string; courseId: string; lessonId: string | null; passages: number | null; reason: string | null };
 type Claimed = { id: string; courseId: string; question: string; lessonId: string | null };
 type Finish = (state: "answered" | "not_covered" | "unavailable", answer?: string | null, sources?: ReturnType<typeof sourcesForViewer> | null) => Promise<string>;
 
-async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<string> {
-  if (!doubtAiEnabled()) return finish("unavailable");
-  if (!(await checkSchoolAiGate(db, new Date(), maxCallCostUsd(aiModelFor("ask"), toolMaxTokens("ask", 1, "student")))).ok) return finish("unavailable");
+async function answerClaimed(db: Db, claimed: Claimed, finish: Finish, trace: Trace): Promise<string> {
+  const stop = (reason: string, state: "not_covered" | "unavailable" = "unavailable") => {
+    trace.reason = reason;
+    return finish(state);
+  };
+  if (!doubtAiEnabled()) return stop("AI generation is off or not set up");
+  const gate = await checkSchoolAiGate(db, new Date(), maxCallCostUsd(aiModelFor("ask"), toolMaxTokens("ask", 1, "student")));
+  if (!gate.ok) return stop(`AI budget gate: ${gate.reason}`);
 
   const course = await db.select({ title: t.courses.title, offeringId: t.courses.offeringId }).from(t.courses).where(eq(t.courses.id, claimed.courseId)).get();
-  if (!course) return finish("unavailable");
+  if (!course) return stop("course not found");
   const lesson = claimed.lessonId
     ? await db.select({ chapterId: t.lessons.chapterId }).from(t.lessons).where(eq(t.lessons.id, claimed.lessonId)).get()
     : null;
@@ -72,7 +82,8 @@ async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<
   if (passages.length === 0 && lesson?.chapterId) {
     passages = await searchCourse(db, claimed.courseId, claimed.question, { owner: null, limit: 4, instance: aiSearchBinding() });
   }
-  if (passages.length === 0) return finish("not_covered");
+  trace.passages = passages.length;
+  if (passages.length === 0) return stop("no matching passages in the course's Library files", "not_covered");
 
   const catalogue = await getCatalogue();
   const offering = course.offeringId ? catalogue.offerings.find((o) => o.id === course.offeringId) : undefined;
@@ -87,15 +98,15 @@ async function answerClaimed(db: Db, claimed: Claimed, finish: Finish): Promise<
     );
     ok = true;
     if (!(usage as AiUsage | null)?.cached) await clearCreditError(db);
-    if (result.content.tool !== "ask" || !result.content.covered) return finish("not_covered");
+    if (result.content.tool !== "ask" || !result.content.covered) return stop("the AI said the passages don't cover it", "not_covered");
     const text = result.content.answer.map((a) => a.text.trim()).filter(Boolean).join("\n\n");
-    if (!text) return finish("not_covered");
+    if (!text) return stop("the AI returned an empty answer", "not_covered");
     // Students and teachers see each source's title, chapter and page, never the file or its text.
     return finish("answered", text.slice(0, 8000), sourcesForViewer(result.sources));
   } catch (err) {
     if (err instanceof AiCreditError) {
       await recordCreditError(db, err.message);
-      return finish("unavailable");
+      return stop("out of AI credits");
     }
     throw err;
   } finally {

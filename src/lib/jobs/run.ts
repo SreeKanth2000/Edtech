@@ -8,6 +8,7 @@ import { retagResource } from "@/lib/resources/retag";
 import { runBankStep } from "@/lib/bank/run";
 import { answerDoubt } from "@/lib/doubts-ai";
 import { releaseDueResults } from "@/lib/data/assessments";
+import { expireStuckDoubtAi } from "@/lib/data/doubts";
 import { enqueue } from "./queue";
 
 /** Runs one job. Throwing makes the queue retry it (with backoff, then the dead-letter queue). */
@@ -30,6 +31,8 @@ export async function runJob(job: Job): Promise<void> {
       ]);
       // Quizzes that have closed: confirmed marks reach students.
       await releaseDueResults(db, now);
+      // Doubts whose AI answer never finished: they wait for the teacher.
+      await expireStuckDoubtAi(db, now);
       return;
     }
     case "resource.retag": {

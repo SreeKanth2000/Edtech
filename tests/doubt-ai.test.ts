@@ -46,7 +46,7 @@ vi.mock("@/lib/ai-course", async (importOriginal) => ({
 const { postDoubt } = await import("@/app/learn/doubts/actions");
 const { reviewDoubtAi } = await import("@/app/teach/actions");
 const { answerDoubt } = await import("@/lib/doubts-ai");
-const { doubtThreads, needsAiReview } = await import("@/lib/data/doubts");
+const { doubtThreads, needsAiReview, expireStuckDoubtAi } = await import("@/lib/data/doubts");
 const { AiCreditError } = await import("@/lib/ai");
 const { eq } = await import("drizzle-orm");
 
@@ -175,6 +175,24 @@ describe("AI answers a student's doubt", () => {
     expect(enqueued.some((j) => j.type !== "doubt.ai")).toBe(true); // admins were emailed about the credits
     const [latest] = await db.select().from(t.doubts).where(eq(t.doubts.question, "Price elasticity again?"));
     expect(latest.aiState).toBeNull();
+  });
+});
+
+describe("an AI answer that never finishes", () => {
+  it("shows Waiting for teacher after 5 minutes, and the hourly job stores that", async () => {
+    const stuck = await ask("What is price elasticity used for?");
+    const fresh = await ask("Price elasticity of supply?");
+    // The Worker stopped part-way: claimed ("working") 10 minutes ago and never finished.
+    await db.update(t.doubts).set({ aiState: "working", aiAt: new Date(Date.now() - 10 * 60_000) }).where(eq(t.doubts.id, stuck));
+
+    const [a] = await doubtThreads(db, eq(t.doubts.id, stuck));
+    const [b] = await doubtThreads(db, eq(t.doubts.id, fresh));
+    expect(a.ai!.state).toBe("unavailable"); // no endless "The AI is reading…"
+    expect(b.ai!.state).toBe("pending"); // a new one is still being answered
+
+    expect(await expireStuckDoubtAi(db)).toBe(1);
+    expect((await doubt(stuck)).aiState).toBe("unavailable");
+    expect((await doubt(fresh)).aiState).toBe("pending");
   });
 });
 
