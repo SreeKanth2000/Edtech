@@ -15,6 +15,8 @@ import { ExploreCard } from "./explore/course-card";
 import { EnrolledNotice } from "./courses/enrolled-notice";
 import { newResourcesByCourse } from "@/lib/data/badges";
 import { ArenaPortalCard } from "@/components/arena/portal-card";
+import { ReviewForm } from "@/components/review-form";
+import { myCourseReviews } from "@/lib/data/reviews";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -84,6 +86,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   // Every published course; ones the student is enrolled in are marked.
   const explore = (published as OpenCourse[]).slice(0, 6);
   const joined = enrolled ? courses.find((c) => c.slug === enrolled) : undefined;
+  const reviews = courses.length ? await myCourseReviews(db, user.id) : [];
 
   return (
     <>
@@ -149,6 +152,47 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
             );
           })}
         </ul>
+      )}
+
+      {reviews.length > 0 && (
+        <section className="mt-10" aria-labelledby="review-heading">
+          <h2 id="review-heading" className="text-xl font-semibold">
+            Review your courses
+          </h2>
+          <p className="mt-1 mb-4 text-sm text-muted">Your review appears on our website once an admin has checked it.</p>
+          <ul className="grid gap-4 lg:grid-cols-2">
+            {reviews.map((r) => (
+              <li key={r.courseId} className="rounded-2xl border border-line bg-surface p-5">
+                <p className="flex flex-wrap items-center gap-2 font-semibold">
+                  {r.label}
+                  {r.review && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        r.review.status === "approved" ? "bg-success/15 text-success" : r.review.status === "rejected" ? "bg-line text-muted" : "bg-accent/30 text-ink"
+                      }`}
+                    >
+                      {r.review.status === "approved" ? "On the website" : r.review.status === "rejected" ? "Not published" : "Waiting for approval"}
+                    </span>
+                  )}
+                </p>
+                {r.toGo > 0 ? (
+                  <p className="mt-2 text-sm text-muted">
+                    {r.total === 0
+                      ? "You can review this course once its lessons are added."
+                      : `Finish ${r.toGo} more lesson${r.toGo === 1 ? "" : "s"} (${r.done} of ${r.total} done) to review this course.`}
+                  </p>
+                ) : (
+                  <details className="group mt-2" open={!r.review}>
+                    <summary className="cursor-pointer text-sm font-semibold text-brand-strong">{r.review ? "Edit your review" : "Write a review"}</summary>
+                    <div className="mt-3">
+                      <ReviewForm courseId={r.courseId} label={r.label} initial={r.review} />
+                    </div>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {explore.length > 0 && (

@@ -18,7 +18,13 @@ export type Catalogue = {
 
 /** For the Courses menu: each programme with its subjects and their board/code chips. */
 export type MenuProgramme = Programme & {
-  subjects: { id: string; name: string; href: string; chips: { board: string; code: string | null }[] }[];
+  subjects: {
+    id: string;
+    name: string;
+    href: string;
+    /** One per board: its short name, syllabus code(s) and levels (SL/HL, AS/A Level…). */
+    chips: { board: string; code: string | null; levels: string[] }[];
+  }[];
 };
 
 const byPos = <T extends { position: number }>(a: T, b: T) => a.position - b.position;
@@ -96,6 +102,7 @@ export async function getMenu(): Promise<MenuProgramme[]> {
               board: board.get(o.boardId)?.shortName ?? o.boardId,
               // Edexcel IAL shows both level codes (XEC11/YEC11).
               code: o.levels.filter((l) => l.code).length > 1 && new Set(o.levels.map((l) => l.code)).size > 1 ? o.levels.map((l) => l.code).join("/") : o.code,
+              levels: o.levels.map((l) => l.label),
             })),
         })),
       };

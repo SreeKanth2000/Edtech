@@ -6,7 +6,6 @@ const PAGES: Record<string, string> = {
   pricing: "Pricing",
   about: "About",
   contact: "Contact",
-  faq: "FAQ",
   terms: "Terms of Use",
   privacy: "Privacy Policy",
   refunds: "Refund Policy",

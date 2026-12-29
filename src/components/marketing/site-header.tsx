@@ -13,9 +13,8 @@ import { SoundToggle } from "./sound-toggle";
 
 const LINKS = [
   { href: "/courses", label: "Courses" },
-  { href: "/#how-it-works", label: "How it works" },
   { href: "/pricing", label: "Pricing" },
-  { href: "/#faq", label: "FAQ" },
+  { href: "/faq", label: "FAQ" },
 ];
 
 /**

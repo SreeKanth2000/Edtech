@@ -6,14 +6,20 @@ import { BoardsTicker } from "@/components/marketing/boards-ticker";
 import { ChapterBreak } from "@/components/marketing/chapter-break";
 import { Faq } from "@/components/marketing/faq";
 import { FinalCta } from "@/components/marketing/final-cta";
-import { FeaturedCourses } from "@/components/marketing/featured-courses";
 import { Hero, HERO_SUB } from "@/components/marketing/hero";
-import { HowItWorks } from "@/components/marketing/how-it-works";
 import { Journey } from "@/components/marketing/journey";
 import { PricingPreview } from "@/components/marketing/pricing-preview";
 import { StoryWorld } from "@/components/marketing/story-world";
 import { isFreeEnrolment } from "@/lib/enrolment-mode";
 import { Subjects } from "@/components/marketing/subjects";
+import { StudentReviews } from "@/components/marketing/student-reviews";
+import { faqSections } from "@/lib/faq";
+import { getMenu } from "@/lib/programmes";
+import { isAiConfigured } from "@/lib/ai";
+import { isAiGeneration } from "@/lib/ai-mode";
+
+/** The programmes, reviews and FAQ come from D1; refreshed hourly and whenever the catalogue changes. */
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: { absolute: `${brand.name}: Economics, Business & Accounting for IGCSE, A Level, IB and AP` },
@@ -27,8 +33,10 @@ export const metadata: Metadata = {
  * section; chapter breaks carry the camera between its places. Night
  * chapters switch the page palette with data-tone so text stays readable.
  */
-export default function Home() {
+export default async function Home() {
   const free = isFreeEnrolment();
+  const programmes = await getMenu();
+  const faq = faqSections({ programmes, free, ai: isAiGeneration() && isAiConfigured() }).flatMap((s) => s.items.filter((x) => x.home));
   return (
     <StoryWorld>
       <div data-seg="0" data-tone="day">
@@ -39,21 +47,20 @@ export default function Home() {
 
       <ChapterBreak seg={1} numeral="II" title="Among the *s*tars" line="Every syllabus is a world of its own." tone="night" long />
       <div data-seg="2" data-tone="night">
-        <Subjects />
+        <Subjects programmes={programmes} />
       </div>
 
       <ChapterBreak seg={3} numeral="III" title="The whispering *f*orest" line="Follow the path, one small step at a time." tone="night" long />
       <div data-seg="4" data-tone="night">
-        <HowItWorks />
-        <FeaturedCourses />
+        <StudentReviews programmes={programmes} free={free} ai={isAiGeneration() && isAiConfigured()} />
       </div>
 
       <ChapterBreak seg={5} numeral="IV" title="First *l*ight" line="Every syllabus, every topic, ready when you are." tone="day" />
       <div data-seg="6" data-tone="day">
-        <AtAGlance />
+        <AtAGlance programmes={programmes} />
         <BoardsTicker />
         {!free && <PricingPreview />}
-        <Faq free={free} />
+        <Faq items={faq} />
       </div>
 
       <ChapterBreak seg={7} numeral="V" title="The last *p*age" line="…is where your own story begins." tone="night" />

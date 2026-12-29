@@ -1041,6 +1041,35 @@ export const attemptGrades = sqliteTable("attempt_grades", {
   publishedAt: ts("published_at"), // null: the student can't see it yet
 });
 
+// ───────────────────────────── Reviews ─────────────────────────────
+
+export const REVIEW_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+/** A student's review of a course. Public only once an admin approves it. */
+export const courseReviews = sqliteTable(
+  "course_reviews",
+  {
+    id: id(),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => students.profileId, { onDelete: "cascade" }),
+    courseId: text("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    rating: integer("rating").notNull(),
+    body: text("body").notNull(),
+    /** The student agreed to show their profile picture beside the review. */
+    showPhoto: bool("show_photo").notNull().default(false),
+    status: text("status", { enum: REVIEW_STATUSES }).notNull().default("pending"),
+    reviewedBy: text("reviewed_by").references(() => profiles.id, { onDelete: "set null" }),
+    reviewedAt: ts("reviewed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("course_reviews_one").on(t.studentId, t.courseId), index("course_reviews_status_idx").on(t.status, t.reviewedAt)],
+);
+
 // ───────────────────────────── AI tools & library ─────────────────────────────
 
 export const teacherGenerations = sqliteTable(

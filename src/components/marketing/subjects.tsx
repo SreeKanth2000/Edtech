@@ -1,13 +1,24 @@
 "use client";
 
-import { qualificationHref } from "@/lib/content/catalogue";
 import Link from "@/components/app-link";
 import { useId, useRef, useState } from "react";
 import { DUR, EASE, gsap, useGSAP } from "@/lib/motion";
 import { Reveal, SplitHeading } from "./reveal";
 import { stage } from "./planet/state";
 import { bootFlags } from "./site-status";
-import { SUBJECTS } from "./subjects-data";
+import type { MenuProgramme } from "@/lib/programmes";
+import { SUBJECTS as PLANETS } from "./subjects-data";
+
+const COUNT = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+
+/** The programme's short mark on its paper tile: "IGCSE" → "IG", "AS & A Level" → "AL", "IB Diploma" → "IB". */
+function glyphFor(name: string) {
+  const caps = name.replace(/[^A-Z]/g, "");
+  return (caps.length >= 2 ? caps.slice(0, 2) : name.slice(0, 2)).toUpperCase();
+}
+
+/** Levels worth naming (a single "Full course" says nothing). */
+const namedLevels = (levels: string[]) => (levels.length > 1 ? levels : []);
 
 
 
@@ -27,11 +38,13 @@ function PaperIcon({ color, glyph }: { color: string; glyph: string }) {
 }
 
 /**
- * Subjects (spec §5): one full-width row per qualification, one open at a time. Opening a row
+ * Subjects (spec §5): one full-width row per programme from the D1 catalogue, one open at a time. Opening a row
  * unfolds its panel like paper (rotateX -90° → 0°, back.out, 0.6 s). Each row
  * is a disclosure button; its panel is a region labelled by that button.
  */
-export function Subjects() {
+export function Subjects({ programmes }: { programmes: MenuProgramme[] }) {
+  // Hovering a row turns the camera to a planet (the scene has a few; programmes share them in turn).
+  const planet = (i: number) => i % PLANETS.length;
   const root = useRef<HTMLElement>(null);
   const uid = useId();
   const [open, setOpen] = useState<number | null>(0);
@@ -70,16 +83,22 @@ export function Subjects() {
   );
 
   return (
-    <section ref={root} id="subjects" className="relative z-10 bg-bg" onMouseLeave={() => (stage.focusSubject = open ?? -1)}>
+    <section ref={root} id="subjects" className="relative z-10 bg-bg" onMouseLeave={() => (stage.focusSubject = open === null ? -1 : planet(open))}>
       <div className="container-site section-pad-compact">
-        <SplitHeading text="Three syllabi, *o*ne place." className="font-display text-h2 font-semibold tracking-tight text-ink" />
+        <SplitHeading
+          text={`${COUNT[programmes.length] ?? programmes.length} programmes, *o*ne place.`}
+          className="font-display text-h2 font-semibold tracking-tight text-ink"
+        />
+        <p className="mt-3 max-w-2xl text-body text-ink/80">
+          Economics, Business and Accounting for every major exam board. Open a programme to see its subjects, boards and syllabus codes.
+        </p>
 
         <Reveal as="ul" stagger={0.06} className="mt-8 border-t-2 border-ink/10 md:mt-10 lg:max-w-[60%]">
-          {SUBJECTS.map((s, i) => {
+          {programmes.map((s, i) => {
             const isOpen = open === i;
             const shown = isOpen || leaving === i;
             return (
-              <li key={s.slug} className="border-b-2 border-ink/10">
+              <li key={s.id} className="border-b-2 border-ink/10">
                 <h3>
                   <button
                     type="button"
@@ -87,21 +106,22 @@ export function Subjects() {
                     aria-expanded={isOpen}
                     aria-controls={`${uid}-p${i}`}
                     onClick={() => toggle(i)}
-                    onMouseEnter={() => (stage.focusSubject = i)}
-                    onFocus={() => (stage.focusSubject = i)}
+                    onMouseEnter={() => (stage.focusSubject = planet(i))}
+                    onFocus={() => (stage.focusSubject = planet(i))}
                     className="group relative flex w-full items-center gap-4 overflow-hidden py-4 text-left focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-strong md:gap-6 md:py-5"
                   >
                     {/* Hover: the subject's colour fills the row from the left. */}
                     <span
                       aria-hidden
                       className="absolute inset-0 origin-left scale-x-0 transition-transform duration-350 ease-out group-hover:scale-x-100 motion-reduce:transition-none"
-                      style={{ background: `color-mix(in oklab, ${s.color} 22%, var(--bg))` }}
+                      style={{ background: `color-mix(in oklab, ${s.accent} 22%, var(--bg))` }}
                     />
                     <span className="relative flex flex-1 items-center gap-4 transition-transform duration-350 ease-out group-hover:translate-x-3 motion-reduce:transition-none md:gap-6">
-                      <PaperIcon color={s.color} glyph={s.glyph} />
+                      <PaperIcon color={s.accent} glyph={glyphFor(s.name)} />
                       <span className="font-display text-[clamp(1.5rem,1.1rem+1.8vw,2.6rem)] leading-tight font-semibold tracking-tight text-ink">
                         {s.name}
                       </span>
+                      <span className="hidden text-sm text-muted sm:inline">{s.helper}</span>
                     </span>
                     {/* "+" that turns into "−" when open. */}
                     <span
@@ -128,33 +148,27 @@ export function Subjects() {
                   <div data-fold className="pb-7 md:pl-20">
                     <div
                       className="rounded-2xl p-5 md:max-w-3xl md:p-7"
-                      style={{ background: `color-mix(in oklab, ${s.color} 14%, var(--surface))` }}
+                      style={{ background: `color-mix(in oklab, ${s.accent} 14%, var(--surface))` }}
                     >
-                      <p className="text-body text-ink/85">{s.body}</p>
-                      <p className="mt-4 font-display text-xs font-semibold tracking-[0.14em] text-ink/70 uppercase">
-                        Syllabus units · {s.version}
+                      <p className="text-sm text-ink/80">
+                        {s.subjects.length} subject{s.subjects.length === 1 ? "" : "s"}:
                       </p>
-                      <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                        {s.units.map((u) => (
-                          <li key={u} className="flex gap-2 text-sm text-ink/85">
-                            <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
-                            {u}
+                      <ul className="mt-3 space-y-3">
+                        {s.subjects.map((sub) => (
+                          <li key={sub.id} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                            <Link href={sub.href} className="link-draw font-display text-lg font-semibold text-ink">
+                              {sub.name}
+                            </Link>
+                            {sub.chips.map((c) => (
+                              <span key={c.board + c.code} className="rounded-full bg-surface px-3 py-1 text-sm font-semibold text-ink ring-1 ring-ink/10">
+                                {c.board}
+                                {c.code ? ` ${c.code}` : ""}
+                                {namedLevels(c.levels).length > 0 && <span className="font-normal text-muted"> · {namedLevels(c.levels).join(" / ")}</span>}
+                              </span>
+                            ))}
                           </li>
                         ))}
                       </ul>
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {s.chips.map((c) => (
-                          <span key={c} className="rounded-full bg-surface px-3 py-1 font-display text-sm font-semibold text-ink ring-1 ring-ink/10">
-                            {c}
-                          </span>
-                        ))}
-                        <Link
-                          href={qualificationHref(s.slug)}
-                          className="link-draw ml-auto font-display font-semibold text-brand-strong"
-                        >
-                          View {s.name} courses <span aria-hidden>→</span>
-                        </Link>
-                      </div>
                     </div>
                   </div>
                 </div>

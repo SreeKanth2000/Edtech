@@ -12,7 +12,6 @@ const COLUMNS = [
     title: "Learn",
     links: [
       ["Courses", "/courses"],
-      ["How it works", "/#how-it-works"],
       ["Pricing", "/pricing"],
     ],
   },
@@ -21,7 +20,7 @@ const COLUMNS = [
     links: [
       ["About", "/about"],
       ["Contact", "/contact"],
-      ["FAQ", "/#faq"],
+      ["FAQ", "/faq"],
     ],
   },
   {

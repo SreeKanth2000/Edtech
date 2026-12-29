@@ -665,3 +665,32 @@ export function canEnterArenaRoom(
   if (room.guestId || room.status === "closed" || room.expiresAt.getTime() <= now.getTime() || opts.blocksInvites) return null;
   return "join";
 }
+
+// ───────────── Reviews ─────────────
+
+/** Lessons a student must finish in a course before reviewing it (every lesson, if the course has fewer). */
+export const REVIEW_MIN_LESSONS = 5;
+
+/** Lessons in a course, and how many this student has finished. */
+export async function lessonsDone(db: Db, studentId: string, courseId: string) {
+  const row = await db
+    .select({
+      total: sql<number>`count(*)`,
+      done: sql<number>`sum(case when ${t.lessonProgress.completed} = 1 then 1 else 0 end)`,
+    })
+    .from(t.lessons)
+    .leftJoin(t.lessonProgress, and(eq(t.lessonProgress.lessonId, t.lessons.id), eq(t.lessonProgress.studentId, studentId)))
+    .where(eq(t.lessons.courseId, courseId))
+    .get();
+  return { total: Number(row?.total ?? 0), done: Number(row?.done ?? 0) };
+}
+
+/** course_reviews insert/update: an enrolled student who finished the course, or at least REVIEW_MIN_LESSONS of its lessons. */
+export async function canReviewCourse(db: Db, a: Actor, courseId: string) {
+  if (a?.role !== "student" || !(await isEnrolled(db, a, courseId))) return false;
+  const { total, done } = await lessonsDone(db, a.id, courseId);
+  return total > 0 && done >= Math.min(REVIEW_MIN_LESSONS, total);
+}
+
+/** Approving or rejecting reviews (nothing is public until approved): admins only. */
+export const canModerateReviews = (a: Actor) => isAdmin(a);
