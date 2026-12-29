@@ -1315,3 +1315,38 @@ html[data-lowfx] .app-backdrop {
 .badge-pop {
   animation: pop-in var(--dur-panel) var(--ease-pop) both;
 }
+
+/* Quiz panel: one question at a time; the next slides in from the side it was asked for. */
+@keyframes quiz-q-next {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+@keyframes quiz-q-back {
+  from {
+    opacity: 0;
+    translate: -24px 0;
+  }
+}
+@keyframes quiz-fade {
+  from {
+    opacity: 0;
+  }
+}
+.quiz-q-next {
+  animation: quiz-q-next var(--dur-ui) var(--ease-out) both;
+}
+.quiz-q-back {
+  animation: quiz-q-back var(--dur-ui) var(--ease-out) both;
+}
+.quiz-progress {
+  transform-origin: left;
+  transition: transform var(--dur-panel) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .quiz-q-next,
+  .quiz-q-back {
+    animation-name: quiz-fade;
+  }
+}
