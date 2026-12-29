@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DUR, EASE, gsap, ScrollTrigger, STAGGER, useGSAP } from "@/lib/motion";
 import { Accent } from "./accent";
 import { MarketingButton } from "./button";
 import { PlanetIllustration } from "./planet/planet-illustration";
 import { stage } from "./planet/state";
-import { detectTier } from "./planet/tier";
 import { Reveal } from "./reveal";
-import { bootFlags } from "./site-status";
+import { sceneMode } from "./site-status";
 import { scrollToTarget, useLenis } from "./smooth-scroll";
 
 const STOPS = [
@@ -49,13 +48,11 @@ const STOPS = [
  * three stops while the matching text panel slides in.
  */
 export function Journey() {
-  const [pinned, setPinned] = useState(false);
-
-  useEffect(() => {
-    if (bootFlags().motionOk && detectTier() !== "low") setPinned(true);
-  }, []);
-
-  return pinned ? <PinnedJourney /> : <StaticJourney />;
+  // Pinned only while the 3D stage is actually drawing. The stage owns that decision
+  // (device tier, reduced motion, WebGL errors, frame rate), so the still planets and
+  // the 3D scene can never show at the same time.
+  const mode = useSyncExternalStore(sceneMode.subscribe, sceneMode.get, sceneMode.getServer);
+  return mode === "3d" ? <PinnedJourney /> : <StaticJourney />;
 }
 
 function Heading() {
@@ -85,8 +82,23 @@ function StopText({ stop, as: Tag = "h3" }: { stop: (typeof STOPS)[number]; as?:
 
 /** Reduced motion / low tier / no JS: three stacked sections, each with a still of its scene. */
 function StaticJourney() {
+  const ref = useRef<HTMLElement>(null);
+  // Tell the stage when this section is on screen, so the hero's planet steps aside
+  // for the stop pictures instead of floating over them.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => {
+      stage.stillJourney = e.isIntersecting || e.boundingClientRect.top < 0;
+    }, { rootMargin: "0px 0px -35% 0px" });
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      stage.stillJourney = false;
+    };
+  }, []);
   return (
-    <section id="journey" className="relative bg-bg">
+    <section ref={ref} id="journey" className="relative bg-bg">
       <div className="container-site section-pad-compact">
         <Heading />
         <div className="mt-10 space-y-16 md:space-y-20">

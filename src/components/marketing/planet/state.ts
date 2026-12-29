@@ -15,6 +15,8 @@ export const stage = {
    * home, 8 finale. Set by the story director from scroll.
    */
   story: 0,
+  /** The unpinned journey (still mode) has reached the screen: it shows its own stills, so the hero's hides. */
+  stillJourney: false,
   /** The opening book cover: 0 closed (top of the page) → 1 fully opened, the hero in place. Set by BookCover. */
   cover: 0,
   /** Subject row hovered or open in the Subjects section (index), or -1. */

@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Component, useCallback, useEffect, useState, type ReactNode, type RefObject } from "react";
 import { prefersReducedMotion } from "@/lib/motion";
-import { sceneReady } from "../site-status";
+import { sceneMode, sceneReady } from "../site-status";
 import { PlanetIllustration } from "./planet-illustration";
 import { SKY_CSS } from "./sky";
 import { detectTier, forcedTier, type Tier } from "./tier";
@@ -54,8 +54,9 @@ export function PlanetStage({
   useEffect(() => {
     const t = detectTier();
     setTier(t);
-    setFrozen(prefersReducedMotion());
-    if (t === "low") sceneReady.fire();
+    const reduce = prefersReducedMotion();
+    setFrozen(reduce);
+    if (t === "low" || reduce) sceneReady.fire();
   }, []);
 
   useEffect(() => {
@@ -81,7 +82,12 @@ export function PlanetStage({
   }, []);
   const onSelectSubject = useCallback((subject: string) => router.push(qualificationHref(subject)), [router]);
 
-  const use3D = tier !== null && tier !== "low" && !fallback;
+  // Reduced motion gets the still illustrations, like low-tier devices: the scroll journey
+  // only drives the 3D camera when it pins, and it doesn't pin with reduced motion.
+  const use3D = tier !== null && tier !== "low" && !fallback && !frozen;
+  useEffect(() => {
+    if (tier !== null) sceneMode.set(use3D ? "3d" : "still");
+  }, [tier, use3D]);
   const showIllustration = !use3D || !ready;
 
   // Lets page CSS hide stand-ins (the CSS book cover) while the 3D scene is showing.

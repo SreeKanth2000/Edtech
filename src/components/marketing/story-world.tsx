@@ -61,7 +61,8 @@ export function StoryWorld({ children }: { children: React.ReactNode }) {
           lastSky = bg;
         }
         // The illustration is the hero's stand-in: hidden on the cover (the CSS book shows there) and past Chapter I.
-        if (still) still.style.visibility = s > 1 || stage.cover < 0.5 ? "hidden" : "";
+        // It also hides once the unpinned journey arrives, which brings its own picture per stop.
+        if (still) still.style.visibility = s > 1 || stage.cover < 0.5 || stage.stillJourney ? "hidden" : "";
       };
       update();
       gsap.ticker.add(update);

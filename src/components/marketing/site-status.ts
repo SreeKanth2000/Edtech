@@ -32,6 +32,31 @@ function signal() {
 }
 
 export const sceneReady = signal();
+
+/**
+ * Whether the homepage shows the 3D scene ("3d") or still illustrations ("still").
+ * The 3D stage decides (device tier, reduced motion, WebGL errors, frame rate) and
+ * every section that depends on it (the scroll journey) follows this one value, so
+ * the two can never disagree. "pending" until the stage has decided (server render).
+ */
+export type SceneMode = "pending" | "3d" | "still";
+export const sceneMode = (() => {
+  let value: SceneMode = "pending";
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    getServer: (): SceneMode => "pending",
+    set(next: SceneMode) {
+      if (next === value) return;
+      value = next;
+      listeners.forEach((l) => l());
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+})();
 export const intro = signal();
 
 /** Flags set on <html> by the inline boot script, before first paint. */
