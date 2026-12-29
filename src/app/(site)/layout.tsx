@@ -1,5 +1,4 @@
 import "lenis/dist/lenis.css";
-import { Cursor } from "@/components/marketing/cursor";
 import { Loader } from "@/components/marketing/loader";
 import { PaperBurst } from "@/components/marketing/paper-burst";
 import { SiteFooter } from "@/components/marketing/site-footer";
@@ -14,8 +13,8 @@ import { PageTransition } from "@/components/page-transition";
 /**
  * Marketing pages (home, courses, pricing, legal…). Light theme only, per the
  * Milestone 2 brief: data-theme="light" keeps the light palette even when the
- * device is in dark mode. Heavy effects (smooth scroll, loader, cursor, 3D)
- * live here only, never in the app areas.
+ * device is in dark mode. Heavy effects (smooth scroll, loader, 3D) live here
+ * only, never in the app areas. The cursor is site-wide (root layout).
  */
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const [user, programmes] = await Promise.all([getCurrentUser(), getMenu()]);
@@ -37,7 +36,6 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <PageTransition>{children}</PageTransition>
         </main>
         <SiteFooter showPricing={!free} />
-        <Cursor />
         <PaperBurst />
       </SmoothScroll>
     </div>

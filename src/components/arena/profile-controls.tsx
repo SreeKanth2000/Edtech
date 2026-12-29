@@ -55,7 +55,7 @@ export function AvatarEditor({ avatar, level, coins, owned, items }: { avatar: A
                           });
                         else setMsg(`${i.name} unlocks at level ${i.level}.`);
                       }}
-                      className="arena-chip flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
+                      className="arena-chip flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-bg"
                     >
                       {!ok && <Glyph name={i.coins ? "coin" : "lock"} size={14} />}
                       {i.name}

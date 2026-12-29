@@ -45,8 +45,14 @@ export async function AppShell({ user, counts, children }: { user: CurrentUser; 
   const tz = await viewerTimeZone();
   const items = NAV[user.role].map((i) => ({ ...i, count: counts?.[i.href] }));
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="border-b border-line bg-surface [view-transition-name:app-sidebar] lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">
+    <div className="relative isolate min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+      {/* The soft colour field the glass surfaces float over; drifts a few pixels with the pointer. */}
+      <div aria-hidden className="app-backdrop">
+        <span data-depth="6" className="app-blob app-blob-1" />
+        <span data-depth="4" className="app-blob app-blob-2" />
+        <span data-depth="3" className="app-blob app-blob-3" />
+      </div>
+      <aside className="app-sidebar glass-panel border-b border-line [view-transition-name:app-sidebar] lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">
         <div className="flex items-center justify-between gap-3 px-5 py-4 lg:block lg:space-y-1 lg:py-6">
           <Link href={items[0].href} className="group block w-fit rounded-lg [&_.font-display]:text-xl">
             <Logo />

@@ -55,7 +55,8 @@ export function WorldMap({ missions, dailyDone }: { missions: number; dailyDone:
               className="arena-island group absolute -translate-x-1/2 -translate-y-1/2 rounded-3xl focus-visible:outline-3 focus-visible:outline-offset-4"
               style={{ left: `${z.x}%`, top: `${z.y}%`, width: `${z.w}%`, ["--i" as string]: i, ["--tint" as string]: z.tint }}
             >
-              <span className="arena-island-art block">
+              {/* Islands float at different depths, so the map tilts gently with the pointer. */}
+              <span className="arena-island-art block" data-depth={8 + (i % 3) * 5}>
                 <IslandArt kind={z.kind} tint={z.tint} />
               </span>
               <span className="arena-island-label absolute top-full left-1/2 mt-1 w-max max-w-[16rem] -translate-x-1/2 rounded-2xl bg-surface/95 px-3 py-1.5 text-center shadow-[0_6px_20px_-8px_rgb(27_35_64/0.35)]">

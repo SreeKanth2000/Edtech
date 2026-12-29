@@ -25,7 +25,7 @@ export function ArenaNav({ missions }: { missions: number }) {
             key={i.href}
             href={i.href}
             aria-current={active ? "page" : undefined}
-            className="flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition-colors duration-150 hover:bg-bg hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:text-white"
+            className="flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition-colors duration-150 hover:bg-bg hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:text-bg"
           >
             <Glyph name={i.glyph} size={16} />
             {i.label}

@@ -51,7 +51,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
             >
               {item.label}
               {item.count ? (
-                <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-coral/25 px-1.5 text-xs font-semibold tabular-nums text-ink">
+                <span key={item.count} className="badge-pop ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-coral/25 px-1.5 text-xs font-semibold tabular-nums text-ink">
                   {item.count > 99 ? "99+" : item.count}
                 </span>
               ) : null}

@@ -120,6 +120,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
               <li key={c.id} className={`rise-in${joined?.id === c.id ? " rounded-2xl ring-2 ring-success/50" : ""}`} style={{ "--i": i + 3 } as React.CSSProperties}>
                 <Link
                   href={`/learn/courses/${c.slug}`}
+                  data-cursor-label="Open"
                   className="lift group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"
                 >
                   <div className="min-w-0 flex-1">

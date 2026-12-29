@@ -11,6 +11,7 @@ import { ArenaNav } from "@/components/arena/arena-nav";
 import { Glyph } from "@/components/arena/icons";
 import { TimeZoneProvider } from "@/components/time-zone";
 import { viewerTimeZone } from "@/lib/viewer-tz";
+import { PageTransition } from "@/components/page-transition";
 
 export const metadata: Metadata = { title: "Brain Arena" };
 
@@ -33,7 +34,7 @@ export default async function ArenaLayout({ children }: { children: React.ReactN
 
   return (
     <ArenaEnter>
-      <header className="sticky top-0 z-40 border-b border-line/70 bg-surface/90 backdrop-blur-md">
+      <header className="glass-panel sticky top-0 z-40 border-b border-line/70">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 sm:gap-5">
           <Link href="/learn" className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-bg hover:text-ink" aria-label="Back to your dashboard">
             <Glyph name="back" />
@@ -47,8 +48,10 @@ export default async function ArenaLayout({ children }: { children: React.ReactN
         </div>
         <ArenaNav missions={missions} />
       </header>
-      <main className="mx-auto max-w-6xl px-4 pt-6 pb-16">
-        <TimeZoneProvider tz={await viewerTimeZone()}>{children}</TimeZoneProvider>
+      <main data-arena className="mx-auto max-w-6xl px-4 pt-6 pb-16">
+        <PageTransition>
+          <TimeZoneProvider tz={await viewerTimeZone()}>{children}</TimeZoneProvider>
+        </PageTransition>
       </main>
     </ArenaEnter>
   );

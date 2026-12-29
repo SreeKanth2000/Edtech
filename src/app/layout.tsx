@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Fredoka, Instrument_Serif, Nunito } from "next/font/google";
 import { brand } from "@/config/brand";
+import { Cursor } from "@/components/marketing/cursor";
+import { Effects } from "@/components/effects";
 import "./globals.css";
 
 // next/font self-hosts these and adds size-matched fallbacks, so text never shifts when they load.
@@ -32,7 +34,11 @@ export const viewport: Viewport = { themeColor: "#FFF8EE" };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning className={`${display.variable} ${body.variable} ${accent.variable}`}>
-      <body className="min-h-dvh antialiased">{children}</body>
+      <body className="min-h-dvh antialiased">
+        {children}
+        <Cursor />
+        <Effects />
+      </body>
     </html>
   );
 }

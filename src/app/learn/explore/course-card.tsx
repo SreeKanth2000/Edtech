@@ -9,6 +9,7 @@ export function ExploreCard({ course, enrolled, index }: { course: ExploreCourse
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <Link
         href={`/learn/explore/${course.slug}`}
+        data-cursor-label="View"
         className="lift group flex h-full flex-col rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand-strong/40"
       >
         <p className="flex items-center justify-between gap-2 text-xs font-semibold text-brand-strong">

@@ -93,6 +93,7 @@ function TiltCard({ course }: { course: CourseCardData }) {
     <Link
       ref={ref}
       href={course.href}
+      data-cursor-label="View"
       className="group relative flex h-full flex-col overflow-hidden rounded-[26px] bg-surface shadow-[0_6px_0_rgba(27,35,64,0.06),0_24px_50px_-36px_rgba(27,35,64,0.5)] ring-1 ring-ink/6 transition-shadow duration-300 [transform-style:preserve-3d] hover:shadow-[0_6px_0_rgba(27,35,64,0.06),0_40px_70px_-34px_rgba(27,35,64,0.55)] focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-brand-strong"
     >
       <div className="relative aspect-[16/9] overflow-hidden">

@@ -63,7 +63,7 @@ export function XpChart({ points }: { points: { day: string; xp: number; level: 
         )}
       </svg>
       {h && hover != null && (
-        <div className="pointer-events-none absolute top-0 rounded-xl bg-ink px-3 py-1.5 text-xs text-white shadow-lg" style={{ left: `clamp(0px, calc(${(x(hover) / W) * 100}% - 60px), calc(100% - 140px))` }}>
+        <div className="pointer-events-none absolute top-0 rounded-xl bg-ink px-3 py-1.5 text-xs text-bg shadow-lg" style={{ left: `clamp(0px, calc(${(x(hover) / W) * 100}% - 60px), calc(100% - 140px))` }}>
           <b className="block">{h.day}</b>
           {h.xp.toLocaleString("en-GB")} XP · level {h.level} · {h.games} {h.games === 1 ? "game" : "games"}
         </div>

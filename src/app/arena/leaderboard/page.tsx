@@ -21,7 +21,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
       </header>
       <nav className="mt-5 flex flex-wrap justify-center gap-1.5" aria-label="Leaderboard subject">
         {[null, ...SUBJECTS].map((s) => (
-          <Link key={s ?? "all"} href={s ? `/arena/leaderboard?subject=${s}` : "/arena/leaderboard"} aria-current={subject === s ? "page" : undefined} className="rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-ink aria-[current=page]:bg-ink aria-[current=page]:text-white">
+          <Link key={s ?? "all"} href={s ? `/arena/leaderboard?subject=${s}` : "/arena/leaderboard"} aria-current={subject === s ? "page" : undefined} className="rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-ink aria-[current=page]:bg-ink aria-[current=page]:text-bg">
             {s ? SUBJECT_LABEL[s] : "All subjects"}
           </Link>
         ))}

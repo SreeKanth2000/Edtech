@@ -149,7 +149,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className="arena-chip rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white">
+    <button type="button" aria-pressed={on} onClick={onClick} className="arena-chip rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-bg">
       {children}
     </button>
   );
@@ -162,7 +162,7 @@ export function Cabinet({ g, href, friend, note, heading: H = "h2" }: { g: Cabin
     <article className="arena-cabinet group relative flex h-full flex-col overflow-hidden rounded-[22px] bg-surface" style={{ ["--tint" as string]: tint }}>
       <div className="arena-cabinet-screen relative mx-3 mt-3 aspect-[16/8] overflow-hidden rounded-2xl">
         <GamePreview group={g.group} tint={tint} />
-        {note && <span className="absolute top-2 left-2 max-w-[70%] truncate rounded-full bg-ink/85 px-2 py-0.5 text-xs font-semibold text-white">{note}</span>}
+        {note && <span className="absolute top-2 left-2 max-w-[70%] truncate rounded-full bg-ink/85 px-2 py-0.5 text-xs font-semibold text-bg">{note}</span>}
         {g.best != null && (
           <span className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-surface/90 px-2 py-0.5 text-xs font-semibold text-ink tabular-nums">
             <Glyph name="trophy" size={13} /> Best {g.best.toLocaleString("en-GB")}
@@ -180,7 +180,7 @@ export function Cabinet({ g, href, friend, note, heading: H = "h2" }: { g: Cabin
         <div className="mt-4 flex gap-2">
           {g.open ? (
             <>
-              <Link href={href} className="arena-btn flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 font-display text-white" style={{ background: "var(--tint)" }}>
+              <Link href={href} data-cursor-label="Play" className="arena-btn flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 font-display text-white" style={{ background: "var(--tint)" }}>
                 <Glyph name="play" size={16} /> Play
               </Link>
               {g.multiplayer && (
