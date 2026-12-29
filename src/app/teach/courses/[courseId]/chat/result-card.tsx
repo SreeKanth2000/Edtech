@@ -336,7 +336,7 @@ export function ResultCard({
           : null;
   const shareable = SHAREABLE.has(draft.tool) && batches.length > 0;
   const full = `${sectionPath(courseId, draft.tool)}?draft=${draft.id}#draft`;
-  const quizHref = (id: string) => `/teach/courses/${courseId}/quizzes/${id}`;
+  const quizHref = (id: string) => `/teach/courses/${courseId}/tests/${id}`;
   const status = STATUS[draft.status];
   const names = (ids: string[]) =>
     ids.length === 0 ? "no batch" : ids.length === batches.length && batches.length > 1 ? "all your batches" : ids.map((id) => batches.find((b) => b.id === id)?.name ?? "a batch").join(", ");
@@ -364,7 +364,7 @@ export function ResultCard({
         onChange(draft.id, { status: res.status as ChatDraftView["status"], assessmentId: res.assessmentId ?? draft.assessmentId });
         setNote(
           res.assessmentId
-            ? { ok: true, text: "Approved and saved to the quiz builder (not published yet).", href: quizHref(res.assessmentId) }
+            ? { ok: true, text: "Approved and saved to Tests/Assessments (not published yet).", href: quizHref(res.assessmentId) }
             : { ok: true, text: "Approved. It's in its section, ready to share." },
         );
       },
@@ -484,7 +484,7 @@ export function ResultCard({
         )}
         {toQuiz && draft.assessmentId && (
           <Link href={quizHref(draft.assessmentId)} className="text-sm font-semibold text-brand-strong hover:underline">
-            Quiz builder →
+            Tests/Assessments →
           </Link>
         )}
       </footer>
@@ -504,5 +504,5 @@ export function ResultCard({
 }
 
 function sectionName(tool: ChatDraftView["tool"]): string {
-  return { quiz: "Quizzes", test: "Quizzes", slides: "Slides", flashcards: "Flashcards", notes: "Notes", lesson_plan: "Lesson planner", ask: "the chat" }[tool];
+  return { quiz: "Tests/Assessments", test: "Tests/Assessments", slides: "Slides", flashcards: "Flashcards", notes: "Notes", lesson_plan: "Lesson planner", ask: "the chat" }[tool];
 }

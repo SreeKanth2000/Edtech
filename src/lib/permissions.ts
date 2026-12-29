@@ -145,7 +145,7 @@ export async function canReadCourse(db: Db, a: Actor, course: CourseLike) {
 }
 export const canCreateCourse = (a: Actor) => isAdmin(a);
 export const canDeleteCourse = (a: Actor) => isAdmin(a);
-/** courses update; chapters/lessons/quizzes/assignments/assessments writes. */
+/** courses update; chapters/lessons/tests/assignments/assessments writes. */
 export const canEditCourse = canManageCourse;
 /** course_teachers writes. */
 export const canAssignTeachers = (a: Actor) => isAdmin(a);
@@ -240,8 +240,9 @@ export async function canSeeAnswerKey(db: Db, a: Actor, x: { id: string; courseI
 
 /**
  * Has the corrected sheet of an assessment been released to this student? Yes when it has closed,
- * when its results were released to everyone, or when the teacher released it for the student's
- * batch in the course ("Release corrected sheet"), whichever comes first.
+ * when its results were released to everyone, when the teacher released it for the student's
+ * batch in the course ("Release corrected sheet"), or when the teacher confirmed this student's
+ * marks with "Show the corrected sheet now", whichever comes first.
  */
 export async function sheetReleasedFor(
   db: Db,
@@ -250,6 +251,13 @@ export async function sheetReleasedFor(
   now = new Date(),
 ) {
   if (x.resultsReleasedAt || closedForAll(x.closesAt, now)) return true;
+  const own = await db
+    .select({ at: t.attemptGrades.sheetReleasedAt })
+    .from(t.attemptGrades)
+    .innerJoin(t.assessmentAttempts, eq(t.assessmentAttempts.id, t.attemptGrades.attemptId))
+    .where(and(eq(t.assessmentAttempts.assessmentId, x.id), eq(t.assessmentAttempts.studentId, studentId), isNotNull(t.attemptGrades.sheetReleasedAt)))
+    .get();
+  if (own) return true;
   const row = await db
     .select({ id: t.assessmentBatches.batchId })
     .from(t.assessmentBatches)

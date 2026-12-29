@@ -50,7 +50,7 @@ export function DetailsForm({
         setBusy("");
         return setError(res.error);
       }
-      router.push(`/teach/courses/${courseId}/quizzes`);
+      router.push(`/teach/courses/${courseId}/tests`);
     });
   };
 

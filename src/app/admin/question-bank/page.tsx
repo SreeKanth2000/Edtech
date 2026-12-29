@@ -77,7 +77,7 @@ export default async function QuestionBankPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader
           title="Question bank"
-          description="Questions read from the past papers, mark schemes and MCQ files in the Resource Library. Teachers build quizzes and papers from it in Quizzes → Paper maker. No AI is used."
+          description="Questions read from the past papers, mark schemes and MCQ files in the Resource Library. Teachers build tests and papers from it in each course's Tests/Assessments. No AI is used."
         />
         <UpdateBankButtons running={running} />
       </div>

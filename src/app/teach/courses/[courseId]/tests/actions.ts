@@ -10,9 +10,9 @@ import {
 import { runAiReview } from "@/lib/attempt-review";
 import { aiModel } from "@/lib/ai";
 import { meteredAi } from "@/lib/ai-run";
-import { and, count, eq, inArray, ne } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne } from "drizzle-orm";
 import { t, type Db } from "@/db";
-import { canGradeStudent } from "@/lib/permissions";
+import { canGradeStudent, canReleaseSheet } from "@/lib/permissions";
 import { publishAssessmentTo } from "@/lib/data/publish";
 import { releaseDueResults, releaseSheetForBatches } from "@/lib/data/assessments";
 import type { PublishInput } from "@/lib/quiz-window";
@@ -75,7 +75,7 @@ export async function createAssessment(input: {
         createdBy: user.id,
       })
       .returning({ id: A.id });
-    revalidatePath(`/teach/courses/${input.courseId}/quizzes`);
+    revalidatePath(`/teach/courses/${input.courseId}/tests`);
     return { ok: true, id: created.id };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -89,7 +89,7 @@ async function loadAssessment(courseId: string, assessmentId: string) {
   return { ...ctx, assessment: a };
 }
 
-const path = (courseId: string, assessmentId: string) => `/teach/courses/${courseId}/quizzes/${assessmentId}`;
+const path = (courseId: string, assessmentId: string) => `/teach/courses/${courseId}/tests/${assessmentId}`;
 
 export async function regenerateQuestion(courseId: string, assessmentId: string, questionId: string): Promise<Result> {
   try {
@@ -226,7 +226,7 @@ export async function setAssessmentStatus(courseId: string, assessmentId: string
     await db.update(A).set({ status, publishedAt: null }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
     await db.delete(t.assessmentBatches).where(eq(t.assessmentBatches.assessmentId, assessmentId));
     revalidatePath(path(courseId, assessmentId));
-    revalidatePath(`/teach/courses/${courseId}/quizzes`);
+    revalidatePath(`/teach/courses/${courseId}/tests`);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -240,7 +240,7 @@ export async function publishAssessment(courseId: string, assessmentId: string, 
     const res = await publishAssessmentTo(db, actor, courseId, assessmentId, input);
     if (!res.ok) return res;
     revalidatePath(path(courseId, assessmentId));
-    revalidatePath(`/teach/courses/${courseId}/quizzes`);
+    revalidatePath(`/teach/courses/${courseId}/tests`);
     revalidatePath("/learn", "layout");
     return { ok: true };
   } catch (err) {
@@ -260,7 +260,7 @@ export async function updateAssessment(
     if (!isAssessmentKind(input.kind)) return { ok: false, error: "Choose quiz, test or assessment." };
     await db.update(A).set({ title: input.title.trim().slice(0, 200), kind: input.kind }).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
     revalidatePath(path(courseId, assessmentId));
-    revalidatePath(`/teach/courses/${courseId}/quizzes`);
+    revalidatePath(`/teach/courses/${courseId}/tests`);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -272,7 +272,7 @@ export async function deleteAssessment(courseId: string, assessmentId: string): 
   try {
     const { db } = await loadAssessment(courseId, assessmentId);
     await db.delete(A).where(and(eq(A.id, assessmentId), eq(A.courseId, courseId)));
-    revalidatePath(`/teach/courses/${courseId}/quizzes`);
+    revalidatePath(`/teach/courses/${courseId}/tests`);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -281,8 +281,9 @@ export async function deleteAssessment(courseId: string, assessmentId: string): 
 
 /**
  * Saves a teacher's marks and comments for one attempt. With publish ("Confirm marks"), the marks
- * are confirmed: the student sees them once the quiz has closed for everyone (or results are
- * released), straight away if that has already happened. Never the answer key.
+ * are confirmed. The student always sees their overall mark; the corrected sheet (marks per question,
+ * correct answers, feedback) reaches them straight away with release "now", otherwise once it has
+ * closed for everyone (or results are released for their batch).
  * loadAssessment checks the teacher teaches this course; each question's
  * marks must be within its maximum.
  */
@@ -293,6 +294,7 @@ export async function gradeAttempt(
   marks: Record<string, { marks: number; comment: string }>,
   comment: string,
   publish: boolean,
+  release: "now" | "close" = "close",
 ): Promise<Result> {
   try {
     const { db, user, actor } = await loadAssessment(courseId, assessmentId);
@@ -333,7 +335,8 @@ export async function gradeAttempt(
       gradedAt: new Date(),
     };
     // Saved without confirming: kept as the teacher's draft marks (not counted as confirmed).
-    const confirmed = publish ? values : { ...values, gradedBy: null };
+    // Confirmed with "Show the corrected sheet now": released to this student at once.
+    const confirmed = publish ? (release === "now" ? { ...values, sheetReleasedAt: values.gradedAt } : values) : { ...values, gradedBy: null };
     // The student's overall mark changes at once; whether their corrected sheet is released is kept
     // as it was (and released now if it is already due).
     await db.insert(G).values({ attemptId, ...confirmed, publishedAt: null }).onConflictDoUpdate({ target: G.attemptId, set: confirmed });
@@ -344,6 +347,52 @@ export async function gradeAttempt(
     revalidatePath("/teach");
     revalidatePath("/learn", "layout");
     return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/**
+ * Confirms, in one go, every marked attempt of one batch that the teacher hasn't confirmed yet (the AI's
+ * or the automatic marks, as they stand), and says when those students get their corrected sheets:
+ * "now", or after the closing time ("close"). With "now", sheets already confirmed in the batch are
+ * released too. Attempts still being marked are left in the queue. Only the batch's own teacher (or
+ * an admin) may do this.
+ */
+export async function confirmBatchMarks(
+  courseId: string,
+  assessmentId: string,
+  batchId: string,
+  release: "now" | "close",
+): Promise<Result<{ confirmed: number; released: number; waiting: number }>> {
+  try {
+    const { db, user, actor } = await loadAssessment(courseId, assessmentId);
+    if (!(await canReleaseSheet(db, actor, { courseId, batchId }))) return { ok: false, error: "Choose a batch you teach." };
+    const G = t.attemptGrades;
+    const AT = t.assessmentAttempts;
+    const rows = await db
+      .select({ id: AT.id, graded: G.attemptId, by: G.gradedBy, sheet: G.sheetReleasedAt })
+      .from(AT)
+      .innerJoin(t.enrolments, and(eq(t.enrolments.studentId, AT.studentId), eq(t.enrolments.courseId, courseId), eq(t.enrolments.batchId, batchId)))
+      .leftJoin(G, eq(G.attemptId, AT.id))
+      .where(eq(AT.assessmentId, assessmentId));
+    const now = new Date();
+    const toConfirm = rows.filter((r) => r.graded && !r.by).map((r) => r.id);
+    const waiting = rows.filter((r) => !r.graded).length;
+    if (toConfirm.length) {
+      await db
+        .update(G)
+        .set({ gradedBy: user.id, gradedAt: now, ...(release === "now" ? { sheetReleasedAt: now } : {}) })
+        .where(and(inArray(G.attemptId, toConfirm), isNull(G.gradedBy)));
+    }
+    const toRelease = release === "now" ? rows.filter((r) => r.graded && !r.sheet).map((r) => r.id) : [];
+    if (toRelease.length) await db.update(G).set({ sheetReleasedAt: now }).where(and(inArray(G.attemptId, toRelease), isNull(G.sheetReleasedAt)));
+    await releaseDueResults(db, now, assessmentId);
+    revalidatePath(path(courseId, assessmentId));
+    revalidatePath("/teach/grading");
+    revalidatePath("/teach");
+    revalidatePath("/learn", "layout");
+    return { ok: true, confirmed: toConfirm.length, released: toRelease.length, waiting };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }

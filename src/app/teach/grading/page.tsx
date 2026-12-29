@@ -10,6 +10,10 @@ import { taughtBy } from "@/lib/data/roster";
 import { GradeForm } from "./grade-form";
 import { When } from "@/components/when";
 import { HistoryTab, type HistorySearch } from "./history";
+import { BatchConfirm } from "./batch-confirm";
+import { formatDateTime } from "@/lib/dates";
+import { viewerTimeZone } from "@/lib/viewer-tz";
+import { kindLabel } from "@/lib/assessment-kinds";
 
 export const metadata: Metadata = { title: "Grading queue" };
 
@@ -60,7 +64,9 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
             a_id: T.assessments.id,
             a_title: T.assessments.title,
             a_kind: T.assessments.kind,
+            a_closes: T.assessments.closesAt,
             course_id: T.assessments.courseId,
+            batch_id: T.batches.id,
             course_title: T.courses.title,
             batch_name: T.batches.name,
             student_name: studentProfile.fullName,
@@ -116,6 +122,28 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
   type AttemptAssessment = { id: string; title: string; kind: string; course_id: string; course: unknown; batch: unknown };
 
   const pending = toMark.length + mine.length;
+
+  // Confirm a whole batch at once: one panel per test and batch with attempts in the queue.
+  const tz = await viewerTimeZone();
+  const groups = new Map<string, { courseId: string; assessmentId: string; batchId: string; title: string; batchName: string; ready: number; waiting: number; closes: string | null }>();
+  attemptRows.forEach((r, i) => {
+    if (!r.batch_id) return;
+    const key = `${r.a_id}:${r.batch_id}`;
+    const g = groups.get(key) ?? {
+      courseId: r.course_id,
+      assessmentId: r.a_id,
+      batchId: r.batch_id,
+      title: `${r.a_title} (${kindLabel(r.a_kind)})`,
+      batchName: r.batch_name ?? "Batch",
+      ready: 0,
+      waiting: 0,
+      closes: r.a_closes ? formatDateTime(r.a_closes, tz) : null,
+    };
+    if (toMark[i].ai) g.ready++;
+    else g.waiting++;
+    groups.set(key, g);
+  });
+  const batchPanels = [...groups.values()].filter((g) => g.ready > 0);
   const tabHref = (tab: "pending" | "history") => {
     const p = new URLSearchParams();
     if (course) p.set("course", course);
@@ -131,7 +159,7 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
         description={
           history
             ? "Everything you've marked and confirmed, with the AI's mark, your changes and whether students can see the result."
-            : `${toMark.length} quiz and test attempt${toMark.length === 1 ? "" : "s"} to confirm · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"} from your students`
+            : `${toMark.length} Tests/Assessments attempt${toMark.length === 1 ? "" : "s"} to confirm · ${mine.length} ungraded assignment${mine.length === 1 ? "" : "s"} from your students`
         }
       />
       <nav aria-label="Grading queue" className="mb-6 flex gap-1 rounded-full border border-line bg-surface p-1 text-sm font-semibold w-fit">
@@ -162,9 +190,17 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
       ) : (
       <>
 
-      <h2 className="mb-3 font-semibold">Tests and quizzes to mark</h2>
+      <h2 className="mb-3 font-semibold">Tests/Assessments to mark</h2>
+      {batchPanels.length > 0 && (
+        <section aria-label="Confirm a whole batch" className="mb-4 space-y-3">
+          <p className="text-sm text-muted">Confirm a whole batch at once, or open one student below to check or change their marks.</p>
+          {batchPanels.map((g) => (
+            <BatchConfirm key={`${g.assessmentId}:${g.batchId}`} {...g} />
+          ))}
+        </section>
+      )}
       {toMark.length === 0 ? (
-        <p className="mb-10 text-sm text-muted">No quiz or test attempts waiting for you to confirm.</p>
+        <p className="mb-10 text-sm text-muted">No Tests/Assessments attempts waiting for you to confirm.</p>
       ) : (
         <ul className="mb-10 divide-y divide-line rounded-2xl border border-line bg-surface">
           {toMark.map((t) => {
@@ -183,7 +219,7 @@ export default async function GradingQueue({ searchParams }: { searchParams: Pro
             return (
               <li key={t.id}>
                 <Link
-                  href={`/teach/courses/${a.course_id}/quizzes/${a.id}/attempts/${t.id}`}
+                  href={`/teach/courses/${a.course_id}/tests/${a.id}/attempts/${t.id}`}
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-line/30"
                 >
                   <div className="min-w-0">

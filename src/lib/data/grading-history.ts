@@ -154,7 +154,7 @@ export async function gradingHistory(db: Db, teacherId: string, f: HistoryFilter
       return {
         kind: "attempt",
         id: r.id,
-        href: `/teach/courses/${r.courseId}/quizzes/${r.itemId}/attempts/${r.id}`,
+        href: `/teach/courses/${r.courseId}/tests/${r.itemId}/attempts/${r.id}`,
         studentId: r.studentId,
         studentName: r.studentName || "Student",
         courseId: r.courseId,

@@ -1039,6 +1039,8 @@ export const attemptGrades = sqliteTable("attempt_grades", {
   gradedBy: text("graded_by").references(() => profiles.id, { onDelete: "set null" }),
   gradedAt: createdAt(),
   publishedAt: ts("published_at"), // null: the student can't see it yet
+  /** The teacher chose "Show the corrected sheet to this student now" when confirming. */
+  sheetReleasedAt: ts("sheet_released_at"),
 });
 
 // ───────────────────────────── Reviews ─────────────────────────────

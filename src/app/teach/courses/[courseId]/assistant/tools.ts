@@ -16,8 +16,8 @@ export const TOOL_ORDER = Object.keys(TOOL_INFO) as AiTool[];
 /** The one page where each tool's drafts live (Ask is the course page's side panel). */
 export const TOOL_SECTION: Record<AiTool, string> = {
   ask: "",
-  quiz: "quizzes",
-  test: "quizzes",
+  quiz: "tests",
+  test: "tests",
   slides: "slides",
   flashcards: "flashcards",
   notes: "notes",

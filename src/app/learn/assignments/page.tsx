@@ -148,7 +148,7 @@ function PaperList({ papers, average }: { papers: Paper[]; average: number | nul
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold">Quizzes, tests &amp; assessments</h2>
+        <h2 className="text-lg font-semibold">Tests/Assessments</h2>
         {average != null && <p className="text-sm text-muted">Average grade <span className="font-semibold text-ink tabular-nums">{average}%</span></p>}
       </div>
       <ul className="space-y-3">

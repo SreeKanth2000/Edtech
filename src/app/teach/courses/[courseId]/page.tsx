@@ -68,7 +68,7 @@ export default async function TeacherCourse({
   const tabs = await courseTabCounts(db, user.id, courseId);
   const sections = [
     { href: `${base}/content`, label: "Content" },
-    { href: `${base}/quizzes`, label: "Quizzes", count: tabs.quizzes },
+    { href: `${base}/tests`, label: "Tests/Assessments", count: tabs.quizzes },
     { href: `${base}/slides`, label: "Slides", count: tabs.slides },
     { href: `${base}/flashcards`, label: "Flashcards", count: tabs.flashcards },
     { href: `${base}/notes`, label: "Notes", count: tabs.notes },

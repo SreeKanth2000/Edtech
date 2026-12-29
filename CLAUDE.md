@@ -14,7 +14,7 @@ Every name, label and number a student, teacher or admin sees must explain itsel
   - a doubt: its course, lesson and batch;
   - a quiz or test: its course and type (Quiz / Test / Assessment);
   - a student: their batch.
-- **One term per thing, everywhere.** Use the same word in every page, button and message: "batch" (not group or class), "course" (not subject page), "Quiz / Test / Assessment", "resource", "doubt", "Library" and "My resources".
+- **One term per thing, everywhere.** Use the same word in every page, button and message: "batch" (not group or class), "course" (not subject page), "Quiz / Test / Assessment" (types) in the "Tests/Assessments" section (never "Quizzes"), "resource", "doubt", "Library" and "My resources".
 - **Pre-select the obvious choice** in forms: the current course, batch, chapter or lesson the user is working in.
 - **Link related items** to each other: a doubt links to its lesson, a quiz to its course, a student row to their submissions.
 

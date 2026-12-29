@@ -22,6 +22,7 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/teach", label: "Dashboard" },
     { href: "/teach/courses", label: "My courses" },
     { href: "/teach/students", label: "Enrolled students" },
+    { href: "/teach/tests", label: "Tests/Assessments" },
     { href: "/teach/grading", label: "Grading queue" },
     { href: "/teach/doubts", label: "Doubts" },
     { href: "/teach/profile", label: "Profile" },

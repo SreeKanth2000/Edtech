@@ -138,7 +138,7 @@ async function chatDraft(courseId: string, draftId: string) {
   return { ...ctx, draft };
 }
 
-const SECTION: Record<string, string> = { quiz: "quizzes", test: "quizzes", slides: "slides", flashcards: "flashcards", notes: "notes", lesson_plan: "lesson-plans" };
+const SECTION: Record<string, string> = { quiz: "tests", test: "tests", slides: "slides", flashcards: "flashcards", notes: "notes", lesson_plan: "lesson-plans" };
 
 function revalidate(courseId: string, tool: string) {
   revalidatePath(`/teach/courses/${courseId}`);
@@ -210,7 +210,7 @@ export async function shareChatDraft(courseId: string, draftId: string, input: P
       assessmentId = await ensureAssessment(db, courseId, draft);
       const res = await publishAssessmentTo(db, actor, courseId, assessmentId, { ...input, batchIds });
       if (!res.ok) return res;
-      revalidatePath(`/teach/courses/${courseId}/quizzes/${assessmentId}`);
+      revalidatePath(`/teach/courses/${courseId}/tests/${assessmentId}`);
       revalidatePath("/learn/assignments");
     }
     await db.batch([

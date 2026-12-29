@@ -29,6 +29,7 @@ export function MarkForm({
   answers,
   grades,
   published,
+  closes,
   ai,
   comment: initialComment,
 }: {
@@ -40,6 +41,8 @@ export function MarkForm({
   /** The teacher's saved marks, or null before the first save. */
   grades: Record<string, QuestionGrade> | null;
   published: boolean;
+  /** When it closes ("29 Dec 2026, 3:08 pm IST"), or null with no closing time. */
+  closes: string | null;
   /** The AI's suggestions (teachers only). */
   ai: Record<string, QuestionGrade>;
   comment: string;
@@ -53,7 +56,9 @@ export function MarkForm({
   );
   const [comment, setComment] = useState(initialComment);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState<"" | "draft" | "published">("");
+  const [saved, setSaved] = useState<"" | "draft" | "published" | "released">("");
+  // Confirming asks when the student gets the corrected sheet; their overall mark they already see.
+  const [release, setRelease] = useState<"now" | "close">("close");
   const [isPending, startTransition] = useTransition();
 
   const max = questions.reduce((n, q) => n + q.marks, 0);
@@ -78,9 +83,10 @@ export function MarkForm({
         Object.fromEntries(questions.map((q) => [q.id, { marks: Number(marks[q.id]), comment: comments[q.id] ?? "" }])),
         comment,
         publish || published,
+        publish && !published ? release : "close",
       );
       if (!res.ok) return setError(res.error);
-      setSaved(publish || published ? "published" : "draft");
+      setSaved(publish && !published && release === "now" ? "released" : publish || published ? "published" : "draft");
       router.refresh();
     });
   };
@@ -157,19 +163,38 @@ export function MarkForm({
         {error && <p className="text-sm text-red-600">{error}</p>}
         {saved && (
           <p className="text-sm text-brand-strong">
-            {saved === "published"
-              ? published
-                ? "Saved: the student sees the updated marks."
-                : "Confirmed. The student sees their mark and feedback once the quiz closes for everyone, or when you release results."
-              : "Saved, not confirmed yet: the student can't see it."}{" "}
+            {saved === "released"
+              ? "Confirmed. The student can see their corrected sheet now."
+              : saved === "published"
+                ? published
+                  ? "Saved: the student sees the updated marks."
+                  : `Confirmed. The student sees their corrected sheet ${closes ? `after the closing time (${closes})` : "when you release it"}.`
+                : "Saved, not confirmed: the student sees only their overall mark."}{" "}
             <Link href="/teach/grading" className="font-semibold hover:underline">Back to the grading queue</Link>
           </p>
         )}
         <p className="text-xs text-muted">
           {published
             ? "This result has been released. Changes you save are shown to the student straight away."
-            : "The AI's marks are a suggestion: confirm them or change them. Students see their mark and feedback only after the quiz closes for everyone (or you release results), and never the answer key."}
+            : "The AI's marks are a suggestion: confirm them or change them. The student already sees their overall mark; the corrected sheet (marks per question, correct answers, feedback) waits for your choice below."}
         </p>
+        {!published && (
+          <fieldset className="space-y-2 rounded-xl border border-line p-3">
+            <legend className="px-1 text-sm font-semibold">When you confirm, show the corrected sheet to this student</legend>
+            {([
+              ["now", "Now", "As soon as you confirm."],
+              ["close", "After the closing time", closes ? `Automatically at ${closes}, or earlier if you release it for the batch.` : "When you release it for the batch (this one has no closing time)."],
+            ] as const).map(([value, label, hint]) => (
+              <label key={value} className="flex cursor-pointer items-start gap-2 text-sm">
+                <input type="radio" name={`release-${attemptId}`} value={value} checked={release === value} onChange={() => setRelease(value)} className="mt-1 accent-[var(--brand)]" />
+                <span>
+                  <span className="font-semibold">{label}</span>
+                  <span className="block text-xs text-muted">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <div className="flex flex-wrap gap-3">
           {published ? (
             <button

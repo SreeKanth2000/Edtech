@@ -170,7 +170,7 @@ export async function releaseDueResults(db: Db, now = new Date(), assessmentId?:
     .from(AT)
     .innerJoin(A, eq(A.id, AT.assessmentId))
     .where(and(assessmentId ? eq(A.id, assessmentId) : undefined, or(lte(A.closesAt, new Date(now.getTime() - SUBMIT_GRACE_MS)), isNotNull(A.resultsReleasedAt), batchReleased)));
-  await db.update(G).set({ publishedAt: now }).where(and(isNull(G.publishedAt), inArray(G.attemptId, due)));
+  await db.update(G).set({ publishedAt: now }).where(and(isNull(G.publishedAt), or(inArray(G.attemptId, due), isNotNull(G.sheetReleasedAt))));
 }
 
 /**

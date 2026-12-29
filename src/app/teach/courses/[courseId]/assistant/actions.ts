@@ -321,7 +321,7 @@ async function chapterOf(db: Db, courseId: string, chapterId: string) {
 export async function saveDraftToQuizBuilder(courseId: string, draftId: string, chapterId: string): Promise<Result<{ assessmentId: string }>> {
   try {
     const { db, draft, user } = await draftFor(courseId, draftId);
-    if (draft.tool !== "quiz" && draft.tool !== "test" && draft.tool !== "flashcards") return { ok: false, error: "Only quizzes and tests go to the quiz builder." };
+    if (draft.tool !== "quiz" && draft.tool !== "test" && draft.tool !== "flashcards") return { ok: false, error: "Only quizzes and tests go to Tests/Assessments." };
     const chapter = await chapterOf(db, courseId, chapterId);
     const content = draft.content as DraftContent;
     const questions =
@@ -378,7 +378,7 @@ export async function saveDraftToQuizBuilder(courseId: string, draftId: string, 
       ...questions.map((q, position) => db.insert(t.assessmentQuestions).values({ ...q, assessmentId, position })),
       db.update(t.aiDrafts).set({ assessmentId }).where(eq(t.aiDrafts.id, draft.id)),
     ]);
-    revalidatePath(`/teach/courses/${courseId}/quizzes`);
+    revalidatePath(`/teach/courses/${courseId}/tests`);
     revalidateCourse(courseId);
     return { ok: true, assessmentId };
   } catch (err) {

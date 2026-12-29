@@ -29,7 +29,7 @@ vi.mock("@/lib/ai-run", () => ({ meteredAi: async (_db: unknown, _m: unknown, ca
 const { publishAssessmentTo } = await import("@/lib/data/publish");
 const { answerKey, assessmentPaper, correctedSheet, releaseDueResults, startPaper, studentAssessmentOverview, submitAttempt } = await import("@/lib/data/assessments");
 const { publishAutoGrade, runAiReview } = await import("@/lib/attempt-review");
-const { gradeAttempt, releaseCorrectedSheet } = await import("@/app/teach/courses/[courseId]/quizzes/actions");
+const { gradeAttempt, releaseCorrectedSheet } = await import("@/app/teach/courses/[courseId]/tests/actions");
 const { eq } = await import("drizzle-orm");
 
 const MIN = 60_000;

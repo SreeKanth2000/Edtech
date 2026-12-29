@@ -18,7 +18,7 @@ vi.mock("@/db", async (importOriginal) => ({ ...(await importOriginal<typeof imp
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const { sectionPath, TOOL_ORDER } = await import("@/app/teach/courses/[courseId]/assistant/tools");
-const { createAssessment } = await import("@/app/teach/courses/[courseId]/quizzes/actions");
+const { createAssessment } = await import("@/app/teach/courses/[courseId]/tests/actions");
 const { kindLabel, ASSESSMENT_KINDS } = await import("@/lib/assessment-kinds");
 const { eq } = await import("drizzle-orm");
 
@@ -37,8 +37,8 @@ describe("one place per feature", () => {
   it("maps each AI tool to its course section; Ask stays on the course page", () => {
     expect(Object.fromEntries(TOOL_ORDER.map((k) => [k, sectionPath("c", k)]))).toEqual({
       ask: "/teach/courses/c",
-      quiz: "/teach/courses/c/quizzes",
-      test: "/teach/courses/c/quizzes",
+      quiz: "/teach/courses/c/tests",
+      test: "/teach/courses/c/tests",
       slides: "/teach/courses/c/slides",
       flashcards: "/teach/courses/c/flashcards",
       notes: "/teach/courses/c/notes",

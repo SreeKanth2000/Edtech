@@ -11,9 +11,15 @@ export const DEFAULT_TIME_ZONE = "Asia/Kolkata";
 /** Old names some browsers still report, and the current name. */
 const RENAMED: Record<string, string> = { "Asia/Calcutta": "Asia/Kolkata", "Asia/Katmandu": "Asia/Kathmandu", "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Rangoon": "Asia/Yangon" };
 
+/**
+ * What a browser reports when its computer has no time zone set (a fresh install, a virtual
+ * machine, some school PCs): not a real choice, so it's treated as unknown.
+ */
+const UNSET = /^(UTC|GMT|Etc\/.*|Universal|Zulu)$/i;
+
 /** A real IANA time zone name (current spelling), or the default. */
 export function safeTimeZone(tz: string | null | undefined): string {
-  if (!tz) return DEFAULT_TIME_ZONE;
+  if (!tz || UNSET.test(tz)) return DEFAULT_TIME_ZONE;
   const name = RENAMED[tz] ?? tz;
   try {
     new Intl.DateTimeFormat("en-GB", { timeZone: name });
@@ -43,12 +49,29 @@ function parts(d: Date, tz: string, withTime: boolean, withYear = true) {
   return { day: get("day"), month: get("month"), year: get("year"), hour: get("hour"), minute: get("minute"), period: get("dayPeriod").toLowerCase() };
 }
 
-/** "28 Dec 2026, 3:04 pm" in the given time zone. Empty for no date. */
+/**
+ * The time zone's short name at that moment, so a time is never ambiguous: "IST", "GMT", "EST",
+ * "GST", else an offset such as "GMT+8".
+ */
+export function zoneLabel(d: Input, tz: string = DEFAULT_TIME_ZONE): string {
+  const x = toDate(d) ?? new Date();
+  const name = (locale: string) =>
+    new Intl.DateTimeFormat(locale, { timeZone: safeTimeZone(tz), timeZoneName: "short" }).formatToParts(x).find((p) => p.type === "timeZoneName")?.value ?? "";
+  const inIndia = name("en-IN");
+  if (!/^GMT[+-]/.test(inIndia)) return inIndia;
+  const us = name("en-US");
+  return /^GMT[+-]/.test(us) ? inIndia : us;
+}
+
+/**
+ * "28 Dec 2026, 3:04 pm IST" in the given time zone: the one format for every date and time a
+ * student, teacher or admin sees. Empty for no date.
+ */
 export function formatDateTime(d: Input, tz: string = DEFAULT_TIME_ZONE): string {
   const x = toDate(d);
   if (!x) return "";
   const p = parts(x, tz, true);
-  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.period}`;
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.period} ${zoneLabel(x, tz)}`;
 }
 
 /** "28 Dec 2026" in the given time zone. */
@@ -59,12 +82,12 @@ export function formatDate(d: Input, tz: string = DEFAULT_TIME_ZONE): string {
   return `${p.day} ${p.month} ${p.year}`;
 }
 
-/** "3:04 pm" in the given time zone. */
+/** "3:04 pm IST" in the given time zone. */
 export function formatTime(d: Input, tz: string = DEFAULT_TIME_ZONE): string {
   const x = toDate(d);
   if (!x) return "";
   const p = parts(x, tz, true, false);
-  return `${p.hour}:${p.minute} ${p.period}`;
+  return `${p.hour}:${p.minute} ${p.period} ${zoneLabel(x, tz)}`;
 }
 
 /** How far the time zone is ahead of UTC at that moment, in milliseconds. */

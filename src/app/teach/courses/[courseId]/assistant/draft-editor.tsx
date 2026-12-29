@@ -430,14 +430,14 @@ export function DraftEditor({
         <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl bg-brand/5 px-4 py-3 text-sm">
           {draft.assessmentId ? (
             <span>
-              Saved to the quiz builder.{" "}
-              <Link href={`/teach/courses/${courseId}/quizzes/${draft.assessmentId}`} className="font-semibold text-brand-strong hover:underline">
+              Saved to Tests/Assessments.{" "}
+              <Link href={`/teach/courses/${courseId}/tests/${draft.assessmentId}`} className="font-semibold text-brand-strong hover:underline">
                 Open it →
               </Link>
             </span>
           ) : chapters.length ? (
             <>
-              <span>Save to the quiz builder, in</span>
+              <span>Save to Tests/Assessments, in</span>
               <select aria-label="Chapter" className={`${inputClass} !min-h-9 w-auto py-1 text-sm`} value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
                 {chapters.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -455,7 +455,7 @@ export function DraftEditor({
                   start(async () => {
                     const res = await saveDraftToQuizBuilder(courseId, draft.id, chapterId);
                     if (!res.ok) return setMessage({ ok: false, text: res.error });
-                    router.push(`/teach/courses/${courseId}/quizzes/${res.assessmentId}`);
+                    router.push(`/teach/courses/${courseId}/tests/${res.assessmentId}`);
                   })
                 }
               >

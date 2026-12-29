@@ -1,4 +1,4 @@
-/** The types in a course's Quizzes section. All share one builder, one grading flow. */
+/** The types in a course's Tests/Assessments section. All share one builder, one grading flow. */
 export const ASSESSMENT_KINDS = ["quiz", "test", "assessment"] as const;
 export type AssessmentKind = (typeof ASSESSMENT_KINDS)[number];
 
