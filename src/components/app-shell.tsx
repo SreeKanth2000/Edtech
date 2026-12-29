@@ -54,8 +54,8 @@ export async function AppShell({ user, counts, children }: { user: CurrentUser; 
         <span data-depth="4" className="app-blob app-blob-2" />
         <span data-depth="3" className="app-blob app-blob-3" />
       </div>
-      <aside className="app-sidebar glass-panel border-b border-line [view-transition-name:app-sidebar] lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 lg:block lg:space-y-1 lg:py-6">
+      <aside className="app-sidebar glass-panel border-b border-line [view-transition-name:app-sidebar] lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:border-r lg:border-b-0">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 lg:block lg:shrink-0 lg:space-y-1 lg:py-6">
           <Link href={items[0].href} className="group block w-fit rounded-lg [&_.font-display]:text-xl">
             <Logo />
           </Link>
@@ -64,7 +64,7 @@ export async function AppShell({ user, counts, children }: { user: CurrentUser; 
           </span>
         </div>
         <NavLinks items={items} />
-        <div className="hidden px-5 pb-6 lg:absolute lg:bottom-0 lg:block lg:w-full">
+        <div className="hidden px-5 pt-4 pb-6 lg:block lg:shrink-0 lg:border-t lg:border-line">
           <p className="truncate text-sm font-medium">{user.fullName}</p>
           <p className="truncate text-xs text-muted">{user.email}</p>
           <form action={signOut} className="mt-3">

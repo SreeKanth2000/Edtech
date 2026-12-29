@@ -31,7 +31,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
   }, [activeIndex]);
 
   return (
-    <nav aria-label="Main" className="overflow-x-auto px-3 pb-3 lg:px-3 lg:pb-0">
+    <nav aria-label="Main" className="overflow-x-auto px-3 pb-3 lg:min-h-0 lg:flex-1 lg:overflow-x-visible lg:overflow-y-auto lg:px-3 lg:pb-3">
       <ul ref={list} className="relative flex gap-1 lg:flex-col">
         {pill && (
           <span
