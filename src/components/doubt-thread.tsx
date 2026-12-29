@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "@/components/app-link";
 import { DoubtAttachments } from "@/components/doubt-attachments";
-import { DoubtAiReview, RefreshWhileAiWorks } from "@/components/doubt-ai-review";
+import { DoubtAiRetry, DoubtAiReview, RefreshWhileAiWorks } from "@/components/doubt-ai-review";
 import { DOUBT_STATUS_LABEL, type DoubtAi, type DoubtStatus, type DoubtThread, type ThreadMessage } from "@/lib/data/doubts";
 import type { DoubtFiles } from "@/lib/doubt-attachments";
 import { When } from "@/components/when";
@@ -36,7 +36,19 @@ function AiAnswer({ d, viewer }: { d: DoubtThread; viewer: "student" | "teacher"
       </div>
     );
   }
-  if (ai.state !== "answered" && ai.state !== "approved") return null;
+  if (ai.state !== "answered" && ai.state !== "approved") {
+    if (viewer !== "teacher") return null;
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-dashed border-line p-3 text-sm text-muted">
+        <span>
+          {ai.state === "not_covered"
+            ? "The AI couldn't answer this from the course resources. Reply yourself, or add material on it and ask again."
+            : "The AI couldn't answer this. Reply yourself, or ask again."}
+        </span>
+        <DoubtAiRetry doubtId={d.id} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 rounded-xl border border-brand/25 bg-brand/5 p-3">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-muted">

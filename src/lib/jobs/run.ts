@@ -46,7 +46,7 @@ export async function runJob(job: Job): Promise<void> {
       return;
     }
     case "doubt.ai":
-      await answerDoubt(getDb(), job.doubtId);
+      await answerDoubt(getDb(), job.doubtId, { fresh: job.fresh });
       return;
     default: {
       const unknown: never = job;

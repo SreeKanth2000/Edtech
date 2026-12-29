@@ -392,6 +392,8 @@ export async function canUpdateDoubtStatus(db: Db, a: Actor, d: DoubtLike) {
 }
 /** The AI's answer to a doubt: approved or corrected by the routed teacher or an admin. */
 export const canReviewDoubtAi = canUpdateDoubtStatus;
+/** "Ask AI again" on a doubt the AI couldn't answer (e.g. after new resources were added): the routed teacher or an admin. */
+export const canRetryDoubtAi = canUpdateDoubtStatus;
 /** doubt_attachments insert: the asking student, or the routed teacher on a reply. */
 export async function canAttachToDoubt(db: Db, a: Actor, d: DoubtLike) {
   return Boolean(a) && (a!.id === d.studentId || (await isDoubtTeacher(db, a, d)));

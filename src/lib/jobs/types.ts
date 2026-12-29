@@ -8,4 +8,4 @@ export type Job =
   /** "Update question bank": read the next few files into the bank, then hand on the rest. */
   | { type: "bank.update"; importId: string; ids: string[] }
   /** The AI's first answer to a student's doubt, from the course's Library resources. */
-  | { type: "doubt.ai"; doubtId: string };
+  | { type: "doubt.ai"; doubtId: string; fresh?: boolean };

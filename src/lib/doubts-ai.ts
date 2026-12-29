@@ -32,7 +32,7 @@ export const doubtAiEnabled = () => isAiGeneration() && isAiConfigured();
  * Answers one doubt. Runs once: it claims the doubt (pending → working) so a
  * queue redelivery doesn't answer twice. Returns the state it ended in.
  */
-export async function answerDoubt(db: Db, doubtId: string): Promise<string | null> {
+export async function answerDoubt(db: Db, doubtId: string, opts: { fresh?: boolean } = {}): Promise<string | null> {
   const D = t.doubts;
   const claimed = await db
     .update(D)
@@ -50,7 +50,7 @@ export async function answerDoubt(db: Db, doubtId: string): Promise<string | nul
   };
 
   try {
-    return await answerClaimed(db, claimed, finish, trace);
+    return await answerClaimed(db, claimed, finish, trace, opts.fresh === true);
   } catch (err) {
     console.error("AI answer to doubt failed", err);
     trace.reason = `error: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300);
@@ -62,7 +62,7 @@ type Trace = { doubtId: string; courseId: string; lessonId: string | null; passa
 type Claimed = { id: string; courseId: string; question: string; lessonId: string | null };
 type Finish = (state: "answered" | "not_covered" | "unavailable", answer?: string | null, sources?: ReturnType<typeof sourcesForViewer> | null) => Promise<string>;
 
-async function answerClaimed(db: Db, claimed: Claimed, finish: Finish, trace: Trace): Promise<string> {
+async function answerClaimed(db: Db, claimed: Claimed, finish: Finish, trace: Trace, fresh: boolean): Promise<string> {
   const stop = (reason: string, state: "not_covered" | "unavailable" = "unavailable") => {
     trace.reason = reason;
     return finish(state);
@@ -93,7 +93,7 @@ async function answerClaimed(db: Db, claimed: Claimed, finish: Finish, trace: Tr
   let ok = false;
   try {
     const result = await askCourse(
-      { question: claimed.question, passages, ctx: { courseTitle: course.title, programme }, level: "", audience: "student" },
+      { question: claimed.question, passages, ctx: { courseTitle: course.title, programme }, level: "", audience: "student", fresh },
       (u) => (usage = u),
     );
     ok = true;

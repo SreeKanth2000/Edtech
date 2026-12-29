@@ -16,7 +16,7 @@ let db: Db;
 let close: () => void;
 let current: { id: string; role: t.Role } | null = null;
 const ai = { ask: vi.fn() };
-const enqueued: { type: string; doubtId: string }[] = [];
+const enqueued: { type: string; doubtId: string; fresh?: boolean }[] = [];
 
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: async () => current,
@@ -35,7 +35,7 @@ vi.mock("@/lib/student-uploads", async (importOriginal) => ({
 }));
 vi.mock("@/lib/jobs/queue", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jobs/queue")>()),
-  enqueue: async (job: { type: string; doubtId: string }) => void enqueued.push(job),
+  enqueue: async (job: { type: string; doubtId: string; fresh?: boolean }) => void enqueued.push(job),
 }));
 vi.mock("@/lib/ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/ai")>()), isAiConfigured: () => true }));
 vi.mock("@/lib/ai-course", async (importOriginal) => ({
@@ -44,7 +44,7 @@ vi.mock("@/lib/ai-course", async (importOriginal) => ({
 }));
 
 const { postDoubt } = await import("@/app/learn/doubts/actions");
-const { reviewDoubtAi } = await import("@/app/teach/actions");
+const { retryDoubtAi, reviewDoubtAi } = await import("@/app/teach/actions");
 const { answerDoubt } = await import("@/lib/doubts-ai");
 const { doubtThreads, needsAiReview, expireStuckDoubtAi } = await import("@/lib/data/doubts");
 const { AiCreditError } = await import("@/lib/ai");
@@ -229,5 +229,41 @@ describe("the teacher checks the AI answer", () => {
     await answerDoubt(db, gap);
     current = teacher;
     expect(await reviewDoubtAi(gap)).toMatchObject({ ok: false });
+  });
+});
+
+describe("Ask AI again", () => {
+  it("the routed teacher (or an admin) asks again with a fresh request; it then answers from new material", async () => {
+    const id = await ask("What is demand?");
+    ai.ask.mockResolvedValueOnce({ content: { tool: "ask", covered: false, answer: [] }, sources: [] });
+    await answerDoubt(db, id);
+    expect((await doubt(id)).aiState).toBe("not_covered");
+
+    current = other;
+    expect((await retryDoubtAi(id)).ok).toBe(false); // not this student's teacher
+    current = student;
+    expect((await retryDoubtAi(id)).ok).toBe(false);
+
+    current = teacher;
+    expect(await retryDoubtAi(id)).toEqual({ ok: true });
+    expect((await doubt(id)).aiState).toBe("pending");
+    const job = enqueued.at(-1)!;
+    expect(job).toMatchObject({ type: "doubt.ai", doubtId: id, fresh: true });
+    expect(await retryDoubtAi(id)).toMatchObject({ ok: false }); // already working on it
+
+    ai.ask.mockResolvedValueOnce(covered("Demand is how much people want to buy at each price."));
+    await answerDoubt(db, id, { fresh: job.fresh });
+    expect(ai.ask.mock.calls.at(-1)![0]).toMatchObject({ fresh: true }); // skips the cached "not covered"
+    expect((await doubt(id)).aiState).toBe("answered");
+    expect(await retryDoubtAi(id)).toMatchObject({ ok: false }); // already answered
+  });
+});
+
+describe("the AI's own not-covered reply", () => {
+  it("is recognised from the marker, and from a mixed reply that says the resources don't cover it", async () => {
+    const { saysNotCovered, NOT_COVERED_MARK } = await import("@/lib/ai-course");
+    expect(saysNotCovered(NOT_COVERED_MARK)).toBe(true);
+    expect(saysNotCovered("PED measures how demand changes with price. The course resources don't cover what demand means on its own.")).toBe(true);
+    expect(saysNotCovered("Demand is how much people want to buy at each price, like ice cream on a hot day.")).toBe(false);
   });
 });

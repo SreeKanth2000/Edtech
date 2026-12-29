@@ -4,12 +4,15 @@ import { and, eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, t } from "@/db";
 import { getActor } from "@/lib/auth";
-import { canAttachToDoubt, canEditCourse, canGradeSubmission, canReplyToDoubt, canReviewDoubtAi, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
+import { canAttachToDoubt, canEditCourse, canGradeSubmission, canReplyToDoubt, canRetryDoubtAi, canReviewDoubtAi, canUpdateDoubtStatus, type Actor } from "@/lib/permissions";
 import { verifyUploads } from "@/lib/student-uploads";
 import { DOUBT_FILE_MAX_COUNT } from "@/lib/doubt-files";
 import { isStreamVideoId } from "@/lib/stream";
 import { bumpPublicCache } from "@/lib/public-cache";
 import { LESSON_KINDS } from "@/db/schema";
+import { doubtAiEnabled } from "@/lib/doubts-ai";
+import { enqueue } from "@/lib/jobs/queue";
+import { effectiveAiState } from "@/lib/data/doubts";
 
 /*
  * Teacher writes that the browser used to make straight to Supabase (where RLS
@@ -26,7 +29,7 @@ async function staff(): Promise<Actor> {
 
 async function routedDoubt(doubtId: string) {
   return getDb()
-    .select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId, teacherId: t.doubts.teacherId, status: t.doubts.status, aiState: t.doubts.aiState })
+    .select({ studentId: t.doubts.studentId, courseId: t.doubts.courseId, teacherId: t.doubts.teacherId, status: t.doubts.status, aiState: t.doubts.aiState, aiAt: t.doubts.aiAt, createdAt: t.doubts.createdAt })
     .from(t.doubts)
     .where(eq(t.doubts.id, doubtId))
     .get();
@@ -120,6 +123,33 @@ export async function reviewDoubtAi(doubtId: string, answer?: string): Promise<R
     .where(eq(t.doubts.id, doubtId));
   revalidatePath("/teach/doubts");
   revalidatePath("/teach");
+  revalidatePath("/learn/doubts");
+  return { ok: true };
+}
+
+/**
+ * "Ask AI again": the routed teacher (or an admin) asks the AI to answer a doubt it
+ * couldn't answer before, e.g. after uploading material on it. One fresh request,
+ * within the school's AI budget; the cost appears in Admin → AI usage.
+ */
+export async function retryDoubtAi(doubtId: string): Promise<Result> {
+  const actor = await staff();
+  const db = getDb();
+  const d = await routedDoubt(doubtId);
+  if (!d || !(await canRetryDoubtAi(db, actor, d))) return denied;
+  const state = d.aiState ? effectiveAiState(d.aiState, d.aiAt ?? d.createdAt) : null;
+  if (state === "pending" || state === "working") return { ok: false, error: "The AI is already working on this doubt." };
+  if (state === "answered" || state === "approved") return { ok: false, error: "This doubt already has an AI answer." };
+  if (!doubtAiEnabled()) return { ok: false, error: "AI answers are switched off on this site." };
+  await db.update(t.doubts).set({ aiState: "pending", aiAnswer: null, aiSources: null, aiAt: new Date() }).where(eq(t.doubts.id, doubtId));
+  try {
+    await enqueue({ type: "doubt.ai", doubtId, fresh: true });
+  } catch (error) {
+    console.error("Couldn't queue the AI answer", error);
+    await db.update(t.doubts).set({ aiState: "unavailable" }).where(eq(t.doubts.id, doubtId));
+    return { ok: false, error: "Couldn't ask the AI right now. Please try again." };
+  }
+  revalidatePath("/teach/doubts");
   revalidatePath("/learn/doubts");
   return { ok: true };
 }

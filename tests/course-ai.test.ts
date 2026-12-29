@@ -199,6 +199,22 @@ describe("the AI only sees the requested course", () => {
     expect(r.content).toMatchObject({ covered: false, answer: [] });
     expect(JSON.stringify(r.content)).not.toContain("own knowledge");
   });
+
+  it("a reply that cites one passage but says the resources don't cover the question isn't shown", async () => {
+    const passages = await searchCourse(db, "a", "price elasticity", { instance: null });
+    const cite = { type: "search_result_location", search_result_index: 0, cited_text: A_TEXT, source: "x", title: "y", start_block_index: 0, end_block_index: 1 };
+    created = {
+      stop_reason: "end_turn",
+      usage: { input_tokens: 1, output_tokens: 1 },
+      content: [
+        { type: "text", text: "PED measures how demand responds to price.", citations: [cite] },
+        { type: "text", text: " The course resources don't cover what demand means on its own.", citations: null },
+      ],
+    };
+    const r = await askCourse({ question: "What is demand?", passages, ctx: { courseTitle: "A", programme: null }, level: "", audience: "student" });
+    expect(r.content).toMatchObject({ covered: false, answer: [] });
+    expect(String((calls.at(-1)!.body.system as { text: string }[])[0].text)).toContain("[NOT COVERED]");
+  });
 });
 
 describe("per-teacher AI limit", () => {

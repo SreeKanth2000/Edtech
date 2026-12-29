@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { reviewDoubtAi } from "@/app/teach/actions";
+import { retryDoubtAi, reviewDoubtAi } from "@/app/teach/actions";
 
 const btn =
   "rounded-lg px-3 py-1.5 text-xs font-semibold transition-[background-color,color,scale] duration-[var(--dur-ui)] ease-out active:scale-95 disabled:opacity-50";
@@ -70,6 +70,33 @@ export function DoubtAiReview({ doubtId, answer, approved }: { doubtId: string; 
       </button>
       {error && <p role="alert" className="pop-in text-xs text-danger">{error}</p>}
     </div>
+  );
+}
+
+/** "Ask AI again" on a doubt the AI couldn't answer. */
+export function DoubtAiRetry({ doubtId }: { doubtId: string }) {
+  const router = useRouter();
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  return (
+    <>
+      <button
+        type="button"
+        className={`${btn} text-brand-strong hover:bg-brand/10`}
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            setError("");
+            const res = await retryDoubtAi(doubtId);
+            if (!res.ok) return setError(res.error);
+            router.refresh();
+          })
+        }
+      >
+        {pending ? "Asking…" : "Ask AI again"}
+      </button>
+      {error && <p role="alert" className="pop-in text-xs text-danger">{error}</p>}
+    </>
   );
 }
 
