@@ -39,7 +39,7 @@ export function PublishedTests({
       <h2 id="published-h" className="mb-1 text-xl font-semibold">
         Published
       </h2>
-      <p className="mb-4 text-sm text-muted">Everything you&apos;ve published to students, newest first. Times are in your time zone.</p>
+      <p className="mb-4 text-sm text-muted">Everything you&apos;ve published to students, newest first. All times are India time (IST).</p>
 
       <form action={action} method="get" className="mb-4 flex flex-wrap items-end gap-3 text-sm">
         {showCourse && (

@@ -1,5 +1,5 @@
 /**
- * Dates and times, shown in the viewer's own time zone. Everything is stored in UTC (the database
+ * Dates and times, shown in India time (IST) for everyone (see viewer-tz.ts). Everything is stored in UTC (the database
  * keeps milliseconds since 1970 UTC; the browser sends ISO UTC strings such as
  * "2026-12-28T09:34:00.000Z"). Pages are drawn on Cloudflare's servers, which run on UTC, so a time
  * is never formatted without a time zone: always pass the viewer's (useTimeZone / viewerTimeZone).

@@ -1,11 +1,10 @@
 import "server-only";
-import { cookies } from "next/headers";
-import { safeTimeZone } from "@/lib/dates";
+import { DEFAULT_TIME_ZONE } from "@/lib/dates";
 
-/** The cookie the browser sets with its own time zone (components/time-zone.tsx). */
-export const TZ_COOKIE = "tz";
-
-/** The viewer's time zone for formatting on the server; India until their browser has said. */
+/**
+ * The time zone every date and time is shown in: India (IST) for everyone, students, teachers and
+ * admins alike, so a time always reads the same on every screen whatever a browser reports.
+ */
 export async function viewerTimeZone(): Promise<string> {
-  return safeTimeZone((await cookies()).get(TZ_COOKIE)?.value);
+  return DEFAULT_TIME_ZONE;
 }
