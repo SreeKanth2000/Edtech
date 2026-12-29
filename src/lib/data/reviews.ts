@@ -5,6 +5,7 @@ import type { Db } from "@/db";
 import * as t from "@/db/schema";
 import { canModerateReviews, canReviewCourse, lessonsDone, REVIEW_MIN_LESSONS, type Actor } from "@/lib/permissions";
 import { courseBatchBase } from "@/lib/data/batches";
+import { shownTestimonials } from "@/lib/data/testimonials";
 
 export const REVIEW_MAX_CHARS = 500;
 export const REVIEW_MIN_CHARS = 10;
@@ -121,6 +122,8 @@ export type PublicReview = {
   badges: string[];
   /** Only when the student uploaded a picture and agreed to show it. */
   photoUrl: string | null;
+  /** When it was approved (course review) or added (past student's testimonial). */
+  at: number;
 };
 
 /** A "Top scorer" averages at least this share of the marks across at least two released results in the course. */
@@ -128,19 +131,42 @@ const TOP_SCORE = 0.85;
 /** The Brain Arena "Champion" badge: 10 wins against friends. */
 const CHAMPION_WINS = 10;
 
-/** All approved reviews: how many, and their average rating rounded to the nearest half star. */
+/**
+ * Everything on the website: approved course reviews plus shown past-student
+ * testimonials. How many, and their average rating rounded to the nearest half star.
+ */
 export async function reviewSummary(db: Db): Promise<{ count: number; average: number }> {
-  const row = await db
-    .select({ n: count(), avg: avg(t.courseReviews.rating) })
-    .from(t.courseReviews)
-    .where(eq(t.courseReviews.status, "approved"))
-    .get();
-  const n = Number(row?.n ?? 0);
-  return { count: n, average: n ? Math.round(Number(row?.avg ?? 0) * 2) / 2 : 0 };
+  const [r, p] = await Promise.all([
+    db.select({ n: count(), avg: avg(t.courseReviews.rating) }).from(t.courseReviews).where(eq(t.courseReviews.status, "approved")).get(),
+    db.select({ n: count(), avg: avg(t.testimonials.rating) }).from(t.testimonials).where(eq(t.testimonials.shown, true)).get(),
+  ]);
+  const rn = Number(r?.n ?? 0);
+  const pn = Number(p?.n ?? 0);
+  const n = rn + pn;
+  const sum = rn * Number(r?.avg ?? 0) + pn * Number(p?.avg ?? 0);
+  return { count: n, average: n ? Math.round((sum / n) * 2) / 2 : 0 };
 }
 
-/** Approved reviews for the public site, newest approval first. */
+/**
+ * Reviews for the public site: approved course reviews and shown past-student
+ * testimonials (marked "Past student"), newest first.
+ */
 export async function publicReviews(db: Db, limit = 6): Promise<PublicReview[]> {
+  const [own, past] = await Promise.all([courseReviewCards(db, limit), shownTestimonials(db, limit)]);
+  const pastCards: PublicReview[] = past.map((x) => ({
+    id: `t-${x.id}`,
+    firstName: x.name.trim().split(/\s+/)[0],
+    courseLabel: x.courseLabel,
+    rating: x.rating,
+    body: x.body,
+    badges: [x.courseLabel, "Past student", ...(x.detail ? [x.detail] : [])],
+    photoUrl: null,
+    at: x.createdAt.getTime(),
+  }));
+  return [...own, ...pastCards].sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+async function courseReviewCards(db: Db, limit: number): Promise<PublicReview[]> {
   const rows = await db
     .select({
       id: t.courseReviews.id,
@@ -149,6 +175,7 @@ export async function publicReviews(db: Db, limit = 6): Promise<PublicReview[]> 
       rating: t.courseReviews.rating,
       body: t.courseReviews.body,
       showPhoto: t.courseReviews.showPhoto,
+      reviewedAt: t.courseReviews.reviewedAt,
       fullName: t.profiles.fullName,
       avatarUrl: t.profiles.avatarUrl,
     })
@@ -184,6 +211,7 @@ export async function publicReviews(db: Db, limit = 6): Promise<PublicReview[]> 
       body: r.body,
       badges,
       photoUrl: r.showPhoto && r.avatarUrl && /^https:\/\//.test(r.avatarUrl) ? r.avatarUrl : null,
+      at: r.reviewedAt?.getTime() ?? 0,
     };
   });
 }

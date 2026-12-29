@@ -164,7 +164,7 @@ function Reviews({
         </p>
         <p className="text-sm text-muted">
           from {summary.count} review{summary.count === 1 ? "" : "s"} by
-          students on our courses, each checked by us before it appears here.
+          our students, each checked by us before it appears here.
         </p>
       </div>
       <Reveal as="ul" stagger={0.08} className={GRID}>
@@ -199,7 +199,7 @@ function Reviews({
                 {r.badges.length > 1 && (
                   <ul
                     className="mt-5 flex flex-wrap gap-1.5"
-                    aria-label="Earned in the app"
+                    aria-label="About this student"
                   >
                     {r.badges.slice(1).map((b) => (
                       <li

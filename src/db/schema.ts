@@ -1072,6 +1072,30 @@ export const courseReviews = sqliteTable(
   (t) => [uniqueIndex("course_reviews_one").on(t.studentId, t.courseId), index("course_reviews_status_idx").on(t.status, t.reviewedAt)],
 );
 
+/** Testimonials from past students, typed in by an admin with the student's permission. */
+export const testimonials = sqliteTable(
+  "testimonials",
+  {
+    id: id(),
+    /** First name as the student wants it shown. */
+    name: text("name").notNull(),
+    /** What they studied, e.g. "IB Economics HL". */
+    courseLabel: text("course_label").notNull(),
+    /** Optional result or year, e.g. "Grade 7, May 2025". */
+    detail: text("detail"),
+    /** 1 to 5, half stars allowed. */
+    rating: real("rating").notNull(),
+    body: text("body").notNull(),
+    /** The admin confirmed the student agreed to have their words shown. */
+    consent: bool("consent").notNull().default(false),
+    shown: bool("shown").notNull().default(true),
+    createdBy: text("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("testimonials_shown_idx").on(t.shown, t.createdAt)],
+);
+
 // ───────────────────────────── AI tools & library ─────────────────────────────
 
 export const teacherGenerations = sqliteTable(

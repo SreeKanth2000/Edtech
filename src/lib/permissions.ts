@@ -702,3 +702,5 @@ export async function canReviewCourse(db: Db, a: Actor, courseId: string) {
 
 /** Approving or rejecting reviews (nothing is public until approved): admins only. */
 export const canModerateReviews = (a: Actor) => isAdmin(a);
+/** Only admins add, edit, hide or delete past students' testimonials. */
+export const canManageTestimonials = (a: Actor) => isAdmin(a);
