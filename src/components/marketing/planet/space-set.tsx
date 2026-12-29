@@ -46,8 +46,18 @@ type RGB = [number, number, number];
 const rgb = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
+// Made once per visit: the same style and seed always give the same surface.
+const textureCache = new Map<string, THREE.CanvasTexture>();
+
+/**
+ * 128 × 64 is plenty for a planet this size on screen (with linear filtering), and a quarter of the
+ * work of 256 × 128, which froze slower phones for most of a second.
+ */
 function planetTexture(style: Style, seed: number): THREE.CanvasTexture {
-  const W = 256, H = 128;
+  const key = `${style}:${seed}`;
+  const hit = textureCache.get(key);
+  if (hit) return hit;
+  const W = 128, H = 64;
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
@@ -99,6 +109,7 @@ function planetTexture(style: Style, seed: number): THREE.CanvasTexture {
   g.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
   return tex;
 }
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { Environment, Lightformer } from "@react-three/drei";
+import { Environment, Lightformer, PerformanceMonitor } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { hasFinePointer } from "@/lib/motion";
 import { intro } from "../site-status";
@@ -40,22 +40,36 @@ export type SceneProps = {
  * subject solar system, and the forest book, far apart in one scene. Each
  * place renders only around its own chapters; the camera flies between them.
  * Loaded with next/dynamic (ssr: false), so three.js never blocks first paint.
+ *
+ * Start-up never blocks the page: only Chapter I is built at first, its shaders
+ * compile in parallel (compileAsync) while the static illustration still shows,
+ * and the solar system and the forest are built later in idle time (or as soon
+ * as the reader scrolls near them), each compiling its own shaders the same way.
+ * If the frame rate dips, the pixel ratio drops to 1 before anything else.
  */
 export default function PlanetScene({ tier, frozen, active, eventSource, onReady, onLowFrameRate, onSelectSubject }: SceneProps) {
   const budget = TIER_BUDGET[tier];
   stage.frozen = frozen;
   const interactive = !frozen;
+  const [dpr, setDpr] = useState<number>(Math.min(budget.dpr, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
 
   return (
     <Canvas
-      dpr={[1, budget.dpr]}
+      dpr={dpr}
       gl={{ antialias: budget.antialias, alpha: true, powerPreference: "high-performance" }}
       camera={{ fov: 35, position: [0, 0.6, 11], near: 0.1, far: 400 }}
       frameloop={active ? "always" : "never"}
       eventSource={eventSource as RefObject<HTMLElement>}
       eventPrefix="client"
       style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      // three.js checks every shader for errors the first time it's used, which waits for the
+      // compile to finish and undoes the parallel compile. The scene's shaders are fixed, and a
+      // broken one still falls back to the illustration through the error boundary.
+      onCreated={({ gl }) => {
+        gl.debug.checkShaderErrors = false;
+      }}
     >
+      <PerformanceMonitor onDecline={() => setDpr(1)} flipflops={1} />
       <SkyDome />
       <StoryLights />
       {/* Bright, simple light panels to reflect in glass and planets: no HDR download. */}
@@ -92,21 +106,77 @@ export default function PlanetScene({ tier, frozen, active, eventSource, onReady
 
       <Starfield count={budget.starCount} galaxy={budget.galaxy} />
 
-      {/* Chapter II: among the stars, around the globe. */}
-      <Gate show={(s) => s > 0.92 && s < 3.62}>
-        <SpaceSet asteroids={budget.asteroids} onSelectSubject={onSelectSubject} />
-      </Gate>
+      {/* Chapter II: among the stars, around the globe. Built once the page is idle, or when the reader nears it. */}
+      <Later after={2500} near={(s) => s > 0.35}>
+        <Gate show={(s) => s > 0.92 && s < 3.62}>
+          <SpaceSet asteroids={budget.asteroids} onSelectSubject={onSelectSubject} />
+        </Gate>
+      </Later>
 
       {/* Chapters III and IV: the forest book, at dusk and then at dawn. */}
-      <Gate show={(s) => s > FOREST_RANGE.from && s < FOREST_RANGE.to}>
-        <ForestSet budget={budget.forest} interactive={interactive} />
-      </Gate>
+      <Later after={6000} near={(s) => s > FOREST_RANGE.from - 1.4}>
+        <Gate show={(s) => s > FOREST_RANGE.from && s < FOREST_RANGE.to}>
+          <ForestSet budget={budget.forest} interactive={interactive} />
+        </Gate>
+      </Later>
 
       <DiveClouds />
       <CameraRig />
       <Lifecycle onReady={onReady} onLowFrameRate={onLowFrameRate} frozen={frozen} />
     </Canvas>
   );
+}
+
+/**
+ * Compiles every shader under `root` without blocking: hidden parts (other chapters, the book's
+ * extras before it opens) are shown for the synchronous part of the call only, then hidden again.
+ */
+function compileAll(gl: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene) {
+  const hidden: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    if (!o.visible) {
+      hidden.push(o);
+      o.visible = true;
+    }
+  });
+  const done = gl.compileAsync(root, camera, scene);
+  for (const o of hidden) o.visible = false;
+  return done.catch(() => undefined);
+}
+
+/**
+ * Builds a later chapter's world only when the browser is idle (`after` ms from start), or at once
+ * when the story comes near it, so its geometry and shaders never compete with the first paint.
+ */
+function Later({ after, near, children }: { after: number; near: (s: number) => boolean; children: React.ReactNode }) {
+  const [on, setOn] = useState(false);
+  const asked = useRef(false);
+  const ref = useRef<THREE.Group>(null);
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    if (on) return;
+    let idle = 0;
+    const timer = window.setTimeout(() => {
+      const ric = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1));
+      idle = ric(() => setOn(true), { timeout: 4000 });
+    }, after);
+    return () => {
+      window.clearTimeout(timer);
+      if (idle && window.cancelIdleCallback) window.cancelIdleCallback(idle);
+    };
+  }, [on, after]);
+  useFrame(() => {
+    if (!asked.current && near(stage.story)) {
+      asked.current = true;
+      setOn(true);
+    }
+  });
+  useEffect(() => {
+    if (!on || !ref.current) return;
+    const { gl, camera, scene } = get();
+    void compileAll(gl, ref.current, camera, scene);
+  }, [on, get]);
+  return on ? <group ref={ref}>{children}</group> : null;
 }
 
 /** Shows its children only while the story position passes `show` (or during the shader warm-up). */
@@ -152,17 +222,15 @@ function Parallax({ children, frozen }: { children: React.ReactNode; frozen: boo
 }
 
 /**
- * Ready signal after the first rendered frame; starts the intro (now, or when
- * the loader finishes); compiles every world's shaders once up front (so the
- * first flight never stutters); then a frame-rate check: if it averages under
+ * Start-up: the scene stays hidden (the static illustration shows) while Chapter I's shaders
+ * compile in parallel; once they're ready it shows and the ready signal cross-fades it in. Starts
+ * the intro (now, or when the loader finishes); then a frame-rate check: if it averages under
  * 30 fps over 2 s (after a settling second), ask to fall back to the static image.
  */
 function Lifecycle({ onReady, onLowFrameRate, frozen }: { onReady: () => void; onLowFrameRate: () => void; frozen: boolean }) {
   const frames = useRef(0);
   const sample = useRef({ start: 0, frames: 0, done: false });
   const gl = useThree((s) => s.gl);
-  const scene = useThree((s) => s.scene);
-  const camera = useThree((s) => s.camera);
 
   useEffect(() => intro.on(() => (stage.introAt = now())), []);
 
@@ -174,15 +242,30 @@ function Lifecycle({ onReady, onLowFrameRate, frozen }: { onReady: () => void; o
     return () => canvas.removeEventListener("webglcontextlost", lost);
   }, [gl, onLowFrameRate]);
 
+  // Hide everything, compile in parallel, then show: no frame waits on a shader.
+  const compiled = useRef(false);
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    if (compiled.current) return;
+    const { gl: renderer, scene: world, camera: eye } = get();
+    world.visible = false;
+    let gone = false;
+    void compileAll(renderer, world, eye, world).then(() => {
+      if (gone) return;
+      world.visible = true;
+      compiled.current = true;
+    });
+    return () => {
+      // Unmounted (or re-run in development) before it finished: show it rather than stay hidden.
+      gone = true;
+      world.visible = true;
+    };
+  }, [get]);
+
   useFrame(() => {
+    if (!compiled.current) return;
     frames.current += 1;
-    if (frames.current === 2) {
-      onReady();
-      stage.warm = true; // every Gate opens for the next frame…
-    } else if (frames.current === 3) {
-      gl.compile(scene, camera); // …and this compiles everything it shows
-      stage.warm = false;
-    }
+    if (frames.current === 2) onReady();
     const s = sample.current;
     if (s.done || frozen || document.hidden) return;
     const t = now();
