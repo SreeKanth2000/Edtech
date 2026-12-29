@@ -5,6 +5,8 @@ import type { SVGProps } from "react";
  * game cabinets all draw from here, so the arena never mixes in emoji or a second icon style.
  */
 const P: Record<string, string> = {
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4",
+  more: "M5 12h14M13 6l6 6-6 6",
   pad: "M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 14h-7l-1.1 1.8A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4ZM8 11v2M7 12h2M15.5 11.5h.01M17.5 13h.01",
   ten: "M5 8l2-1v10M11 7h4a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2",
   arena: "M3 20h18M5 20V10l7-5 7 5v10M9 20v-5h6v5M12 5V2l3 1-3 1",

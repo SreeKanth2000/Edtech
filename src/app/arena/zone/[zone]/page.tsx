@@ -12,12 +12,8 @@ import Link from "next/link";
 import { Glyph } from "@/components/arena/icons";
 import { Cabinets } from "@/components/arena/cabinets";
 import { IslandArt } from "@/components/arena/world-map";
+import { ZONE } from "@/lib/arena/zones";
 
-const ZONE = {
-  economics: { name: "Economics City", kind: "city", tint: "#2f80ff", line: "Markets, the central bank and the factories. Every game here runs on economics." },
-  business: { name: "Business Tower", kind: "tower", tint: "#ff6b5e", line: "Offices, the launch pad and the shop floor. Play your way through business." },
-  accounting: { name: "Accounting Vault", kind: "vault", tint: "#3dd6a3", line: "Ledgers, safes and coin stacks. Make the numbers balance." },
-} as const;
 
 export default async function ZonePage({ params, searchParams }: { params: Promise<{ zone: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { zone } = await params;

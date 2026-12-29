@@ -7,7 +7,7 @@ import { DIFFICULTY_LABEL, type Difficulty, type Level, type Subject } from "@/l
 import { playHref } from "@/lib/arena/params";
 import { Glyph } from "./icons";
 
-type G = {
+export type CabinetGame = {
   id: string;
   name: string;
   blurb: string;
@@ -26,7 +26,7 @@ export const GAME_TINT: Record<string, string> = { brand: "#2f80ff", coral: "#ff
 /** A zone's arcade: filters across the top, one cabinet per game. */
 export function Cabinets(p: {
   subject: Subject;
-  games: G[];
+  games: CabinetGame[];
   topics: { id: string; title: string; count: number }[];
   level: Level;
   levels: { id: string; label: string }[];
@@ -40,18 +40,34 @@ export function Cabinets(p: {
   const [players, setPlayers] = useState<"any" | "solo" | "multi">("any");
   const [length, setLength] = useState<"any" | "quick" | "long">("any");
   const [difficulty, setDifficulty] = useState<Difficulty | null>(null);
+  const [query, setQuery] = useState("");
 
-  const shown = useMemo(
-    () =>
-      p.games.filter(
-        (g) => (!group || g.group === group) && (players === "any" || (players === "multi" ? g.multiplayer : true)) && (length === "any" || g.length === length),
-      ),
-    [p.games, group, players, length],
-  );
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return p.games.filter(
+      (g) =>
+        (!q || g.name.toLowerCase().includes(q) || g.blurb.toLowerCase().includes(q)) &&
+        (!group || g.group === group) &&
+        (players === "any" || (players === "multi" ? g.multiplayer : true)) &&
+        (length === "any" || g.length === length),
+    );
+  }, [p.games, group, players, length, query]);
 
   return (
     <div className="mt-8">
       <div className="arena-panel space-y-3 p-4" role="group" aria-label="Filter games">
+        <label className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 focus-within:ring-2 focus-within:ring-brand">
+          <Glyph name="search" size={16} className="shrink-0 text-muted" />
+          <span className="sr-only">Search games</span>
+          <input
+            type="search"
+            name="game-search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search games, e.g. tug, ledger, break-even"
+            className="w-full bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none"
+          />
+        </label>
         <Row label="Level">
           {p.levels.map((l) => (
             <Chip key={l.id} on={p.level === l.id} onClick={() => router.replace(`${path}?level=${l.id}`, { scroll: false })}>
@@ -109,6 +125,7 @@ export function Cabinets(p: {
 
       <p className="mt-5 text-sm text-muted" aria-live="polite">
         {shown.length} {shown.length === 1 ? "game" : "games"}
+        {query.trim() && shown.length === 0 && <> · nothing matches “{query.trim()}”. Try another word or clear the filters.</>}
       </p>
       <ul className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((g, i) => (
@@ -138,12 +155,14 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-function Cabinet({ g, href, friend }: { g: G; href: string; friend: string }) {
+/** One game's arcade cabinet. note: a short reason it's shown (e.g. on the hub). */
+export function Cabinet({ g, href, friend, note, heading: H = "h2" }: { g: CabinetGame; href: string; friend: string; note?: string; heading?: "h2" | "h3" }) {
   const tint = GAME_TINT[g.hue] ?? GAME_TINT.brand;
   return (
     <article className="arena-cabinet group relative flex h-full flex-col overflow-hidden rounded-[22px] bg-surface" style={{ ["--tint" as string]: tint }}>
       <div className="arena-cabinet-screen relative mx-3 mt-3 aspect-[16/8] overflow-hidden rounded-2xl">
         <GamePreview group={g.group} tint={tint} />
+        {note && <span className="absolute top-2 left-2 max-w-[70%] truncate rounded-full bg-ink/85 px-2 py-0.5 text-xs font-semibold text-white">{note}</span>}
         {g.best != null && (
           <span className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-surface/90 px-2 py-0.5 text-xs font-semibold text-ink tabular-nums">
             <Glyph name="trophy" size={13} /> Best {g.best.toLocaleString("en-GB")}
@@ -151,7 +170,7 @@ function Cabinet({ g, href, friend }: { g: G; href: string; friend: string }) {
         )}
       </div>
       <div className="flex flex-1 flex-col p-4 pt-3">
-        <h2 className="font-display text-xl text-ink">{g.name}</h2>
+        <H className="font-display text-xl text-ink">{g.name}</H>
         <p className="mt-1 flex-1 text-sm text-muted">{g.blurb}</p>
         <p className="mt-3 flex flex-wrap gap-1.5 text-xs font-semibold text-muted">
           <span className="rounded-full bg-bg px-2 py-0.5">{g.length === "quick" ? "Quick" : "Long"}</span>
